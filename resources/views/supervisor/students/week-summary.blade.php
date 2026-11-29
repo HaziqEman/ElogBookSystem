@@ -107,7 +107,8 @@
                 </ul>
 
                 <a
-                    href="#week-entries"
+                    href="#entry-{{ $flags->first()['entry_id'] }}"
+                    x-on:click.prevent="document.getElementById('entry-{{ $flags->first()['entry_id'] }}')?.scrollIntoView({ behavior: 'smooth', block: 'center' })"
                     class="mt-3 inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[#CBD3E3] bg-white px-3 text-xs font-bold text-[#334155] transition hover:bg-[#F7F9FD]"
                 ><i class="fa-solid fa-arrow-down"></i> Show these entries</a>
             </section>

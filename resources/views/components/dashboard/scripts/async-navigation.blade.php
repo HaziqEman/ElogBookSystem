@@ -2,7 +2,6 @@
             (function() {
                 var content = document.getElementById('page-content');
                 var main = document.querySelector('main');
-                var bar = document.getElementById('nav-progress');
                 if (!content || !main) return;
 
                 var controller = null;
@@ -11,6 +10,7 @@
                 };
 
                 function progress(state) {
+                    var bar = document.getElementById('nav-progress');
                     if (!bar) return;
                     if (state === 'start') {
                         bar.style.transition = 'none';
@@ -26,6 +26,30 @@
                             bar.style.opacity = '0';
                         }, 220);
                     }
+                }
+
+                if (!window.livewireNavigationProgressBound) {
+                    window.livewireNavigationProgressBound = true;
+                    var livewireScrollTop = null;
+
+                    document.addEventListener('livewire:navigate', function() {
+                        progress('start');
+                    });
+                    document.addEventListener('livewire:navigating', function() {
+                        var main = document.querySelector('main');
+                        livewireScrollTop = main ? main.scrollTop : null;
+                    });
+                    document.addEventListener('livewire:navigated', function() {
+                        progress('done');
+
+                        var scrollTop = livewireScrollTop;
+                        livewireScrollTop = null;
+                        requestAnimationFrame(function() {
+                            var main = document.querySelector('main');
+                            if (main && scrollTop !== null) main.scrollTop = scrollTop;
+                            window.dispatchEvent(new CustomEvent('week-navigation-complete'));
+                        });
+                    });
                 }
 
                 function handles(a, e) {

@@ -56,9 +56,29 @@
     @endphp
 
     <div
-        class="space-y-5"
+        data-hard-load
+        class="space-y-5 transition-all duration-200 ease-out motion-reduce:transition-none"
+        x-data="{ loadingWeek: null, contentReady: true }"
+        x-on:week-navigation-start.window="loadingWeek = $event.detail.week"
+        x-on:week-navigation-complete.window="loadingWeek = null; contentReady = false; $nextTick(() => contentReady = true)"
+        x-bind:class="contentReady ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0'"
+        x-bind:aria-busy="loadingWeek !== null"
         style="font-family:'Plus Jakarta Sans',ui-sans-serif,system-ui,sans-serif"
     >
+        <div
+            x-cloak
+            x-show="loadingWeek !== null"
+            x-transition.opacity
+            role="status"
+            aria-live="polite"
+            class="pointer-events-none fixed inset-0 z-[90] flex items-center justify-center bg-slate-900/20 p-4 backdrop-blur-[1px]"
+        >
+            <div class="flex items-center gap-3 rounded-2xl bg-white px-5 py-4 text-sm font-bold text-[#1E293B] shadow-xl">
+                <i class="fa-solid fa-spinner fa-spin text-[#2F5BFF]" aria-hidden="true"></i>
+                Loading Week <span x-text="loadingWeek"></span>…
+            </div>
+        </div>
+
         <a
             href="/lecturer/dashboard#students"
             class="inline-flex items-center gap-2 text-sm font-bold text-[#1F45D6] hover:underline"
@@ -139,7 +159,10 @@
                             >W{{ $chip['number'] }}</span>
                         @else
                             <a
-                                href="/lecturer/students/{{ $student->student_id }}?week={{ $chip['number'] }}#logbook"
+                                href="/lecturer/students/{{ $student->student_id }}?week={{ $chip['number'] }}"
+                                wire:navigate.hover
+                                data-live-nav
+                                x-on:click="if (!{{ $active ? 'true' : 'false' }} && $event.button === 0 && !$event.metaKey && !$event.ctrlKey && !$event.shiftKey && !$event.altKey) $dispatch('week-navigation-start', { week: {{ $chip['number'] }} })"
                                 title="{{ $chipTitle }}"
                                 class="{{ $chipClass[$chip['state']] }} {{ $active ? 'ring-2 ring-[#2F5BFF] ring-offset-2' : '' }} relative flex min-h-[40px] min-w-[50px] items-center justify-center gap-1 rounded-xl px-3 text-sm font-extrabold transition"
                             >W{{ $chip['number'] }}@if ($chip['state'] === 'waiting')
@@ -294,7 +317,7 @@
                             ->map(fn ($id) => (int) $id)
                             ->all();
                     @endphp
-                    <div id="week-entries" class="space-y-2.5">
+                    <div id="week-entries" class="scroll-mt-24 space-y-2.5">
                         @foreach ($selected['days'] as $day)
                             <article
                                 id="day-{{ $day['key'] }}"
@@ -349,7 +372,7 @@
                                             @endphp
                                             <div
                                                 id="entry-{{ $entry->logbook_id }}"
-                                                class="{{ $loop->first ? '' : 'border-t border-[#EDF0F7] pt-3' }}"
+                                                class="{{ $loop->first ? '' : 'border-t border-[#EDF0F7] pt-3' }} scroll-mt-24"
                                                 data-entry
                                             >
                                                 <div class="mb-1 flex flex-wrap items-center gap-2">
@@ -482,47 +505,21 @@
                 </div>
 
                 <aside class="min-w-0">
-                    <section
-                        id="week-summary"
-                        data-url="{{ route('lecturer.weeks.summary', [$student->student_id, $selected['number']]) }}"
-                        class="rounded-[18px] border border-[#DDD0FB] bg-gradient-to-br from-[#F7F3FF] to-white p-4 shadow-[0_10px_26px_rgba(80,70,180,0.12)] min-[900px]:sticky min-[900px]:top-[110px]"
-                    >
-                        <div class="mb-2 flex items-center justify-between gap-2">
-                            <div class="flex min-w-0 items-center gap-2">
-                                <span
-                                    class="flex h-8 w-8 flex-none items-center justify-center rounded-[10px] bg-[#F0EAFF] text-[#6D28D9]"
-                                ><i class="fa-solid fa-wand-magic-sparkles text-sm"></i></span>
-                                <h3 class="truncate text-sm font-extrabold">AI Weekly Summary</h3>
-                            </div>
-                            <div class="flex flex-none items-center gap-2">
-                                <span class="rounded-full bg-white/80 px-2.5 py-1 text-[10px] font-bold text-[#5145CD]">
-                                    Week {{ $selected['number'] }}
-                                </span>
-                                <button
-                                    type="button"
-                                    data-summary-collapse
-                                    aria-controls="week-summary-body"
-                                    aria-expanded="true"
-                                    aria-label="Collapse AI weekly summary"
-                                    class="flex h-7 w-7 items-center justify-center rounded-lg text-[#6D28D9] transition hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9]"
-                                ><i class="fa-solid fa-chevron-up text-xs" aria-hidden="true"></i></button>
-                            </div>
-                        </div>
-                        <div id="week-summary-body">
-                            @if ($selected['entries']->isNotEmpty())
-                                @include('lecturer.students.week-summary', [
-                                    'summary' => $selected['summary'],
-                                    'generatedAt' => optional($selected['submission'])->ai_generated_at,
-                                    'studentId' => $student->student_id,
-                                    'week' => $selected['number'],
-                                    'canGenerateSummary' => (bool) optional($selected['submission'])->sent_at,
-                                    'summaryUrl' => route('lecturer.weeks.summary', [$student->student_id, $selected['number']]),
-                                ])
-                            @else
-                                <p class="text-sm text-[#5B6478]">No logbook entries are available to summarize for this week.</p>
-                            @endif
-                        </div>
-                    </section>
+                    @if ($selected['entries']->isNotEmpty())
+                        @php $summaryGeneratedAt = optional($selected['submission'])->ai_generated_at; @endphp
+                        <livewire:lecturer.week-summary
+                            :student-id="$student->student_id"
+                            :week="$selected['number']"
+                            :summary="$selected['summary']"
+                            :generated-at="$summaryGeneratedAt ? $summaryGeneratedAt->toIso8601String() : null"
+                            :can-generate-summary="(bool) optional($selected['submission'])->sent_at"
+                        />
+                    @else
+                        <section class="rounded-[18px] border border-[#DDD0FB] bg-gradient-to-br from-[#F7F3FF] to-white p-4 shadow-[0_10px_26px_rgba(80,70,180,0.12)] min-[900px]:sticky min-[900px]:top-[110px]">
+                            <h3 class="mb-2 text-sm font-extrabold">AI Weekly Summary</h3>
+                            <p class="text-sm text-[#5B6478]">No logbook entries are available to summarize for this week.</p>
+                        </section>
+                    @endif
                 </aside>
             </div>
 
@@ -560,32 +557,16 @@
 
     <script>
         (function() {
-            var entryModal = document.getElementById('lecturer-entry-modal');
-            var entryModalBody = document.getElementById('lecturer-entry-modal-body');
-            var entryModalMeta = document.getElementById('lecturer-entry-modal-meta');
-            var holder = document.getElementById('week-summary');
-            var body = document.getElementById('week-summary-body');
-            var collapseButton = document.querySelector('[data-summary-collapse]');
-            var running = false;
-
-            function setSummaryExpanded(expanded) {
-                if (!body || !collapseButton) return;
-
-                body.classList.toggle('hidden', !expanded);
-                collapseButton.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-                collapseButton.setAttribute('aria-label', expanded ? 'Collapse AI weekly summary' : 'Expand AI weekly summary');
-
-                var icon = collapseButton.querySelector('i');
-                if (icon) {
-                    icon.classList.toggle('fa-chevron-up', expanded);
-                    icon.classList.toggle('fa-chevron-down', !expanded);
-                }
-            }
+            if (window.lecturerWeekEntryModalBound) return;
+            window.lecturerWeekEntryModalBound = true;
 
             document.addEventListener('click', function(event) {
-                var collapse = event.target.closest ? event.target.closest('[data-summary-collapse]') : null;
-                if (collapse) {
-                    setSummaryExpanded(collapse.getAttribute('aria-expanded') !== 'true');
+                var entryModal = document.getElementById('lecturer-entry-modal');
+                var entryModalBody = document.getElementById('lecturer-entry-modal-body');
+                var entryModalMeta = document.getElementById('lecturer-entry-modal-meta');
+
+                if (event.target === entryModal && entryModal) {
+                    entryModal.close();
                     return;
                 }
 
@@ -604,60 +585,6 @@
                     entryModal.close();
                 }
             });
-
-            if (entryModal) {
-                entryModal.addEventListener('click', function(event) {
-                    if (event.target === entryModal) entryModal.close();
-                });
-            }
-
-            async function runSummary() {
-                if (!holder || !body || running) return;
-                running = true;
-                setSummaryExpanded(true);
-                body.innerHTML = '<p class="text-sm text-[#5B6478]"><i class="fa-solid fa-spinner fa-spin mr-1"></i> Writing the summary...</p>';
-
-                try {
-                    var response = await fetch(holder.getAttribute('data-url'), {
-                        method: 'POST',
-                        credentials: 'same-origin',
-                        headers: {
-                            'Accept': 'application/json',
-                            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || ''
-                        },
-                        body: new URLSearchParams({ force: '1' })
-                    });
-                    var json = await response.json().catch(function() { return {}; });
-                    if (response.status === 429) {
-                        throw new Error('Too many requests. Please wait a minute and try again.');
-                    }
-                    if (!response.ok || !json.html) {
-                        throw new Error(json.message || 'Could not write the summary.');
-                    }
-                    body.innerHTML = json.html;
-                } catch (error) {
-                    body.innerHTML = '';
-                    var message = document.createElement('p');
-                    message.className = 'text-sm text-[#9F1239]';
-                    message.textContent = error.message || 'Could not write the summary.';
-                    var retry = document.createElement('button');
-                    retry.type = 'button';
-                    retry.dataset.summaryRun = '';
-                    retry.className = 'mt-2 text-xs font-bold text-[#6D28D9] hover:underline';
-                    retry.textContent = 'Try again';
-                    body.append(message, retry);
-                } finally {
-                    running = false;
-                }
-            }
-
-            if (holder) {
-                holder.addEventListener('click', function(event) {
-                    if (event.target.closest && event.target.closest('[data-summary-run]')) {
-                        runSummary();
-                    }
-                });
-            }
         })();
     </script>
 @endsection

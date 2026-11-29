@@ -57,7 +57,7 @@
         rel="stylesheet"
         href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
     >
-    @if (request()->is('supervisor*'))
+    @if (request()->is('supervisor*') || request()->is('lecturer/students/*'))
         @livewireStyles
     @endif
 </head>
@@ -286,7 +286,7 @@
         </div>
     @endif
 
-    @if (request()->is('supervisor*'))
+    @if (request()->is('supervisor*') || request()->is('lecturer/students/*'))
         @livewireScripts
     @endif
 </body>

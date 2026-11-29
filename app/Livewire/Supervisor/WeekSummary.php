@@ -32,9 +32,6 @@ class WeekSummary extends Component
     public bool $canGenerateSummary = false;
 
     #[Locked]
-    public bool $expanded = true;
-
-    #[Locked]
     public ?string $error = null;
 
     public function mount(
@@ -53,12 +50,6 @@ class WeekSummary extends Component
         $this->canGenerateSummary = $canGenerateSummary;
 
         $this->ownedStudent();
-    }
-
-    public function toggleExpanded(): void
-    {
-        $this->ownedStudent();
-        $this->expanded = ! $this->expanded;
     }
 
     public function generateSummary(bool $force = false): void
@@ -100,7 +91,7 @@ class WeekSummary extends Component
         $this->summary = $data['summary'];
         $this->missing = $data['missing'];
         $this->generatedAt = $data['generatedAt']?->toIso8601String();
-        $this->expanded = true;
+        $this->dispatch('supervisor-week-summary-generated');
     }
 
     public function render()

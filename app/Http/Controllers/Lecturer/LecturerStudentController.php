@@ -98,6 +98,7 @@ class LecturerStudentController extends Controller
                 'week' => $week,
                 'canGenerateSummary' => true,
                 'summaryUrl' => route('lecturer.weeks.summary', [$student->student_id, $week]),
+                'livewire' => false,
             ])->render(),
         ])->header('Cache-Control', 'no-store');
     }

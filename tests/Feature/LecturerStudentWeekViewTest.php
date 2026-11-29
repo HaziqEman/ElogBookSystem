@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Events\ClarificationEntryUpdated;
 use App\Events\MessageSent;
+use App\Livewire\Lecturer\WeekSummary as LivewireLecturerWeekSummary;
 use App\Models\Attachment;
 use App\Models\Attendance;
 use App\Models\Lecturer;
@@ -20,6 +21,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class LecturerStudentWeekViewTest extends TestCase
@@ -157,12 +159,21 @@ class LecturerStudentWeekViewTest extends TestCase
             ->assertOk()
             ->assertSee('AI Weekly Summary')
             ->assertSeeInOrder(['Review status', 'AI Weekly Summary'])
+            ->assertSee('data-hard-load', false)
+            ->assertSee('wire:navigate.hover', false)
+            ->assertSee('data-live-nav', false)
+            ->assertSee('x-on:week-navigation-start.window', false)
+            ->assertSee('week-navigation-complete', false)
+            ->assertSee('Loading Week', false)
+            ->assertSee('livewire:navigating', false)
+            ->assertSee('pointer-events-none fixed inset-0', false)
+            ->assertSee('href="/lecturer/students/'.$student->student_id.'?week=1"', false)
             ->assertSee('min-[900px]:grid-cols-[minmax(0,1.35fr)_minmax(360px,1fr)]', false)
             ->assertSee('min-[900px]:grid-cols-4', false)
             ->assertSee('role="group" aria-label="Review status"', false)
-            ->assertSee('data-summary-collapse', false)
-            ->assertSee('aria-controls="week-summary-body"', false)
-            ->assertSee('aria-expanded="true"', false)
+            ->assertSee('x-on:click="expanded = ! expanded"', false)
+            ->assertSee('aria-controls="lecturer-week-summary-body"', false)
+            ->assertSee('wire:click="generateSummary(true)"', false)
             ->assertSee('min-[900px]:sticky min-[900px]:top-[110px]', false)
             ->assertDontSee('min-[900px]:overflow-y-auto', false)
             ->assertSee('Needs attention')
@@ -186,7 +197,8 @@ class LecturerStudentWeekViewTest extends TestCase
             ->assertSee('· unclear')
             ->assertSee('Request clarification')
             ->assertSee('Show these entries')
-            ->assertSee('href="#week-entries"', false)
+            ->assertSee('href="#entry-'.$thinEntry->logbook_id.'"', false)
+            ->assertSee('x-on:click.prevent=', false)
             ->assertSee('href="#entry-'.$thinEntry->logbook_id.'"', false)
             ->assertSee('Show day-by-day summary')
             ->assertSee('Files are not read')
@@ -198,6 +210,29 @@ class LecturerStudentWeekViewTest extends TestCase
             ->assertSee('data-summary-run', false)
             ->assertDontSee('name="decision[', false)
             ->assertDontSee('/supervisor/', false);
+
+        Livewire::test(LivewireLecturerWeekSummary::class, [
+            'studentId' => $student->student_id,
+            'week' => 1,
+            'summary' => $summary,
+            'generatedAt' => $submission->ai_generated_at->toIso8601String(),
+            'canGenerateSummary' => true,
+        ])
+            ->call('generateSummary', false)
+            ->assertSet('summary', $summary)
+            ->assertDispatched('lecturer-week-summary-generated');
+
+        $unrelatedLecturer = Lecturer::create([
+            'name' => 'Unrelated Lecturer',
+            'email' => 'unrelated.'.uniqid().'@example.test',
+            'password' => Hash::make('password'),
+            'faculty' => 'Other Faculty',
+        ]);
+        $this->actingAs($unrelatedLecturer, 'lecturer');
+        Livewire::test(LivewireLecturerWeekSummary::class, [
+            'studentId' => $student->student_id,
+            'week' => 1,
+        ])->assertNotFound();
 
         $this->actingAs($lecturer, 'lecturer')
             ->get('/lecturer/students/'.$student->student_id.'?week=1&clarify=1')

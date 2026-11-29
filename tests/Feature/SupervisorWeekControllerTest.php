@@ -2,13 +2,13 @@
 
 namespace Tests\Feature;
 
-use App\Models\Lecturer;
+use App\Livewire\Supervisor\WeekSummary as LivewireWeekSummary;
 use App\Models\Attachment;
+use App\Models\Lecturer;
 use App\Models\Logbook;
 use App\Models\Student;
 use App\Models\Supervisor;
 use App\Models\WeekSubmission;
-use App\Livewire\Supervisor\WeekSummary as LivewireWeekSummary;
 use App\Services\WeekSummaryService;
 use Carbon\Carbon;
 use Illuminate\Database\Schema\Blueprint;
@@ -106,9 +106,20 @@ class SupervisorWeekControllerTest extends TestCase
             ->assertOk()
             ->assertSee('AI Weekly Summary')
             ->assertSee('data-hard-load', false)
+            ->assertSee('wire:navigate.hover', false)
+            ->assertSee('data-live-nav', false)
+            ->assertSee('x-on:week-navigation-start.window', false)
+            ->assertSee('week-navigation-complete', false)
+            ->assertSee('x-show="loadingWeek !== null"', false)
+            ->assertSee('Loading Week', false)
+            ->assertSee('livewire:navigated', false)
+            ->assertSee('livewire:navigating', false)
+            ->assertSee('pointer-events-none fixed inset-0', false)
+            ->assertSee('href="/supervisor/students/'.$student->student_id.'?week=1"', false)
             ->assertSee('Your review')
             ->assertSee('min-[900px]:grid-cols-[minmax(0,1.35fr)_minmax(360px,1fr)]', false)
-            ->assertSee('wire:click="toggleExpanded"', false)
+            ->assertSee('x-on:click="expanded = ! expanded"', false)
+            ->assertSee('x-show="expanded"', false)
             ->assertSee('aria-controls="supervisor-week-summary-body"', false)
             ->assertSee('min-[900px]:sticky min-[900px]:top-[110px]', false)
             ->assertSee('role="group" aria-label="Review status"', false)
@@ -121,6 +132,8 @@ class SupervisorWeekControllerTest extends TestCase
             ->assertSee('1 of 1 entry needs more detail')
             ->assertSee('Worth a look')
             ->assertSee("in the student's own words", false)
+            ->assertSee('href="#entry-'.$entry->logbook_id.'"', false)
+            ->assertSee('x-on:click.prevent=', false)
             ->assertSee('Testing · 1 day')
             ->assertSee('Show day-by-day summary')
             ->assertSee('Files are not read')
@@ -210,8 +223,7 @@ class SupervisorWeekControllerTest extends TestCase
             ->assertSee('Generate summary with AI')
             ->call('generateSummary')
             ->assertSet('summary', $summary)
-            ->call('toggleExpanded')
-            ->assertSet('expanded', false);
+            ->assertDispatched('supervisor-week-summary-generated');
     }
 
     public function test_summary_returns_422_when_the_week_has_no_entries(): void

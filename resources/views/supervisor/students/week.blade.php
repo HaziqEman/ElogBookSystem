@@ -49,9 +49,28 @@
     @endphp
 
     <div
-        class="space-y-5"
+        class="space-y-5 transition-all duration-200 ease-out motion-reduce:transition-none"
+        x-data="{ loadingWeek: null, contentReady: true }"
+        x-on:week-navigation-start.window="loadingWeek = $event.detail.week"
+        x-on:week-navigation-complete.window="loadingWeek = null; contentReady = false; $nextTick(() => contentReady = true)"
+        x-bind:class="contentReady ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0'"
+        x-bind:aria-busy="loadingWeek !== null"
         style="font-family:'Plus Jakarta Sans',ui-sans-serif,system-ui,sans-serif"
     >
+        <div
+            x-cloak
+            x-show="loadingWeek !== null"
+            x-transition.opacity
+            role="status"
+            aria-live="polite"
+            class="pointer-events-none fixed inset-0 z-[90] flex items-center justify-center bg-slate-900/20 p-4 backdrop-blur-[1px]"
+        >
+            <div class="flex items-center gap-3 rounded-2xl bg-white px-5 py-4 text-sm font-bold text-[#1E293B] shadow-xl">
+                <i class="fa-solid fa-spinner fa-spin text-[#2F5BFF]" aria-hidden="true"></i>
+                Loading Week <span x-text="loadingWeek"></span>…
+            </div>
+        </div>
+
         <a
             href="/supervisor/dashboard"
             class="inline-flex items-center gap-2 text-sm font-bold text-[#1F45D6] hover:underline"
@@ -136,8 +155,10 @@
                             >W{{ $chip['number'] }}</span>
                         @else
                             <a
-                                href="/supervisor/students/{{ $student->student_id }}?week={{ $chip['number'] }}#logbook"
-                                data-no-ajax
+                                href="/supervisor/students/{{ $student->student_id }}?week={{ $chip['number'] }}"
+                                wire:navigate.hover
+                                data-live-nav
+                                x-on:click="if (!{{ $active ? 'true' : 'false' }} && $event.button === 0 && !$event.metaKey && !$event.ctrlKey && !$event.shiftKey && !$event.altKey) $dispatch('week-navigation-start', { week: {{ $chip['number'] }} })"
                                 title="{{ $chipTitle }}"
                                 class="{{ $chipClass[$chip['state']] }} {{ $active ? 'ring-2 ring-[#2F5BFF] ring-offset-2' : '' }} relative flex min-h-[40px] min-w-[50px] items-center justify-center gap-1 rounded-xl px-3 text-sm font-extrabold transition"
                             >W{{ $chip['number'] }}@if ($chip['state'] === 'waiting')
@@ -208,7 +229,7 @@
                 @csrf
 
                 <div class="space-y-4">
-                    <div id="logbook" class="flex flex-wrap items-end justify-between gap-2">
+                    <div id="logbook" class="scroll-mt-24 flex flex-wrap items-end justify-between gap-2">
                         <div class="min-w-0 flex-1">
                             <h2 class="text-2xl font-extrabold">Week {{ $selected['number'] }}</h2>
                             <p class="text-[13px] text-[#5B6478]">
@@ -291,7 +312,7 @@
                                             @endphp
                                             <div
                                                 id="entry-{{ $entry->logbook_id }}"
-                                                class="{{ $loop->first ? '' : 'border-t border-[#EDF0F7] pt-3' }}"
+                                                class="{{ $loop->first ? '' : 'border-t border-[#EDF0F7] pt-3' }} scroll-mt-24"
                                                 data-entry
                                             >
                                                 <div class="mb-1.5 flex flex-wrap items-center gap-2">

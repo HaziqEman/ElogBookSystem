@@ -196,6 +196,7 @@
                         >{{ $row['priority'] }}</span>
                         <a
                             href="/lecturer/students/{{ $student->student_id }}"
+                            data-no-ajax
                             class="flex min-h-9 items-center rounded-xl bg-[#2F5BFF] px-4 text-sm font-bold text-white transition hover:bg-[#1F45D6]"
                         >View</a>
                     </div>
@@ -499,6 +500,7 @@
                                     <div class="flex items-center gap-2">
                                         <a
                                             href="/lecturer/students/{{ $student->student_id }}"
+                                            data-no-ajax
                                             class="inline-flex min-h-9 items-center rounded-xl bg-[#1F45D6] px-4 text-sm font-bold text-white transition hover:bg-[#1A3BB8]"
                                         >View</a>
                                         <a

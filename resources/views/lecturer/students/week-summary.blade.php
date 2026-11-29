@@ -7,6 +7,11 @@
                 type="button"
                 data-summary-run
                 data-url="{{ $summaryUrl }}"
+                @if ($livewire ?? false)
+                    wire:click="generateSummary(true)"
+                    wire:loading.attr="disabled"
+                    wire:target="generateSummary"
+                @endif
                 class="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[#CBD3E3] bg-white px-3 text-xs font-bold text-[#334155] transition hover:bg-[#F7F9FD]"
             ><i class="fa-solid fa-wand-magic-sparkles"></i> Generate summary with AI</button>
         @else
@@ -48,6 +53,7 @@
                             @endphp
                             <a
                                 href="#entry-{{ $day['entry_id'] }}"
+                                x-on:click.prevent="document.getElementById('entry-{{ $day['entry_id'] }}')?.scrollIntoView({ behavior: 'smooth', block: 'center' })"
                                 aria-label="{{ $segmentLabel }}"
                                 title="{{ $segmentLabel }}"
                                 class="min-w-[58px] flex-1 text-center"
@@ -66,6 +72,11 @@
                         type="button"
                         data-summary-run
                         data-url="{{ $summaryUrl }}"
+                        @if ($livewire ?? false)
+                            wire:click="generateSummary(true)"
+                            wire:loading.attr="disabled"
+                            wire:target="generateSummary"
+                        @endif
                         class="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[#CBD3E3] bg-white px-3 text-xs font-bold text-[#334155] transition hover:bg-[#F7F9FD]"
                     >
                         <i class="fa-solid {{ !$summary ? 'fa-wand-magic-sparkles' : 'fa-rotate' }}"></i>
@@ -87,6 +98,7 @@
                         <li class="flex flex-wrap items-start gap-x-3 gap-y-1 py-2">
                             <a
                                 href="#entry-{{ $flag['entry_id'] }}"
+                                x-on:click.prevent="document.getElementById('entry-{{ $flag['entry_id'] }}')?.scrollIntoView({ behavior: 'smooth', block: 'center' })"
                                 class="whitespace-nowrap pt-0.5 text-xs font-bold text-[#475569] hover:text-[#1F45D6] hover:underline"
                             >{{ \Carbon\Carbon::parse($flag['date'])->format('D d M') }}</a>
                             <div class="min-w-0 flex-1">
@@ -103,7 +115,8 @@
                         class="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[#CBD3E3] bg-white px-3 text-xs font-bold text-[#334155] transition hover:bg-[#F7F9FD]"
                     ><i class="fa-regular fa-comment-dots"></i> Request clarification</a>
                     <a
-                        href="#week-entries"
+                        href="#entry-{{ $flags->first()['entry_id'] }}"
+                        x-on:click.prevent="document.getElementById('entry-{{ $flags->first()['entry_id'] }}')?.scrollIntoView({ behavior: 'smooth', block: 'center' })"
                         class="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[#CBD3E3] bg-white px-3 text-xs font-bold text-[#334155] transition hover:bg-[#F7F9FD]"
                     ><i class="fa-solid fa-arrow-down"></i> Show these entries</a>
                 </div>
@@ -136,6 +149,7 @@
                         <li class="flex flex-wrap items-start gap-x-3 gap-y-1 py-2 text-[13px]">
                             <a
                                 href="#entry-{{ $day['entry_id'] }}"
+                                x-on:click.prevent="document.getElementById('entry-{{ $day['entry_id'] }}')?.scrollIntoView({ behavior: 'smooth', block: 'center' })"
                                 class="whitespace-nowrap font-bold text-[#5B6478] hover:text-[#1F45D6] hover:underline"
                             >{{ \Carbon\Carbon::parse($day['date'])->format('D d M') }}</a>
                             <span class="min-w-0 flex-1 break-words text-[#334155]">{{ $day['summary'] }}</span>
@@ -157,7 +171,7 @@
                 Written by AI from the student's text only. Files are not read. Check the original entries below.
             @endif
             @if (!empty($generatedAt))
-                &middot; {{ $generatedAt->timezone(\App\Models\Attendance::TIMEZONE)->format('d M, H:i') }}
+                &middot; {{ \Carbon\Carbon::parse($generatedAt)->timezone(\App\Models\Attendance::TIMEZONE)->format('d M, H:i') }}
             @endif
         </span>
     </div>
