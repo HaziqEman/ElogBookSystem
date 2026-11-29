@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Student;
 
+use App\Events\ClarificationEntryUpdated;
 use App\Http\Controllers\Controller;
 use App\Models\Attachment;
+use App\Models\Conversation;
 use App\Models\Logbook;
 use App\Services\AttachmentStorage;
 use Illuminate\Http\Request;
@@ -63,6 +65,7 @@ class StudentLogbookEditController extends Controller
             'attachments.*.mimes' => 'Each attachment must be a JPG, PNG, GIF, WEBP, HEIC, HEIF, PDF or Word file.',
             'attachments.*.max' => 'Each attachment must be 10 MB or smaller.',
         ]);
+        $descriptionChanged = (string) $logbook->description !== (string) $data['description'];
 
         try {
             DB::transaction(function () use ($logbook, $data, $storage) {
@@ -98,6 +101,20 @@ class StudentLogbookEditController extends Controller
                 : 'Edit failed: your changes could not be saved. Please try again.';
 
             return $this->reply($request, false, $message, 500);
+        }
+
+        if ($descriptionChanged) {
+            $conversation = Conversation::where('student_id', $student->student_id)
+                ->whereNotNull('lecturer_id')
+                ->first();
+
+            if ($conversation) {
+                broadcast(new ClarificationEntryUpdated(
+                    (int) $conversation->conversation_id,
+                    (int) $logbook->logbook_id,
+                    (string) $logbook->description
+                ));
+            }
         }
 
         $uploadedCount = count($data['attachments'] ?? []);

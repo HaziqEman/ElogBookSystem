@@ -101,7 +101,11 @@ class AppLayoutRenderTest extends TestCase
 
         $response->assertOk()
             ->assertSee('Layout Test Lecturer')
-            ->assertSee('Faculty Evaluator');
+            ->assertSee('Faculty Evaluator')
+            ->assertSee('id="reminder-popup"', false)
+            ->assertSee('data-role="lecturer"', false)
+            ->assertSee('data-endpoint="/lecturer/dashboard/brief"', false)
+            ->assertSee('Students and summaries to review');
 
         $html = $response->getContent();
         $this->assertNavigationItems($html, [

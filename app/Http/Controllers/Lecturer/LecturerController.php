@@ -4,14 +4,27 @@ namespace App\Http\Controllers\Lecturer;
 
 use App\Http\Controllers\Controller;
 use App\Models\Attendance;
+use App\Services\LecturerBriefService;
 use App\Services\LecturerInsights;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Auth;
 
 class LecturerController extends Controller
 {
+    public function brief(): JsonResponse
+    {
+        $lecturer = Auth::guard('lecturer')->user();
+        $now = Carbon::now(Attendance::TIMEZONE);
+        $items = (new LecturerBriefService($lecturer, $now))->items();
+
+        return response()
+            ->json(['today' => $now->toDateString(), 'items' => $items])
+            ->header('Cache-Control', 'no-store');
+    }
+
     public function dashboard(Request $request)
     {
         $lecturer = Auth::guard('lecturer')->user();

@@ -64,10 +64,21 @@ class SupervisorWeekService
 
         $total = $planner->hasStart() ? $planner->totalWeeks() : 0;
         $current = $planner->hasStart() ? $planner->currentWeek() : null;
+        $attendanceByDate = collect();
 
         for ($number = 1; $number <= $total; $number++) {
             $start = $planner->weekStart($number);
             $weekRanges[$number] = [$start->toDateString(), $start->copy()->addDays(6)->toDateString()];
+        }
+
+        if ($total > 0) {
+            $attendanceByDate = Attendance::where('student_id', $student->student_id)
+                ->whereBetween('attendance_date', [
+                    $planner->weekStart(1)->toDateString(),
+                    $planner->weekStart($total)->addDays(6)->toDateString(),
+                ])
+                ->get()
+                ->keyBy(fn (Attendance $attendance) => $attendance->attendance_date->toDateString());
         }
 
         foreach (Logbook::where('student_id', $student->student_id)
@@ -95,6 +106,26 @@ class SupervisorWeekService
             $revision = $group[Logbook::SUPERVISOR_STATUS_REVISION_REQUESTED] ?? 0;
             $entries = array_sum($group);
             $sent = $submissions->has($number);
+            $attendanceGap = 0;
+            $weekStart = $planner->weekStart($number);
+            $lastCompletedDay = $now->copy()->startOfDay()->subDay();
+            $weekEnd = $weekStart->copy()->addDays(6);
+
+            if ($weekEnd->gt($lastCompletedDay)) {
+                $weekEnd = $lastCompletedDay;
+            }
+
+            for ($date = $weekStart->copy(); $date->lte($weekEnd); $date->addDay()) {
+                if (! $planner->isWorkingDay($date)) {
+                    continue;
+                }
+
+                $attendance = $attendanceByDate->get($date->toDateString());
+
+                if (! $attendance || (! $attendance->check_in && ! $attendance->isDayOff())) {
+                    $attendanceGap++;
+                }
+            }
 
             if ($sent && $pending > 0) {
                 $state = 'waiting';
@@ -110,7 +141,13 @@ class SupervisorWeekService
                 $state = 'empty';
             }
 
-            $chips[] = ['number' => $number, 'state' => $state, 'pending' => $pending, 'entries' => $entries];
+            $chips[] = [
+                'number' => $number,
+                'state' => $state,
+                'pending' => $pending,
+                'entries' => $entries,
+                'attendance_gap' => $attendanceGap,
+            ];
         }
 
         $waitingWeeks = collect($chips)->where('state', 'waiting')->pluck('number');

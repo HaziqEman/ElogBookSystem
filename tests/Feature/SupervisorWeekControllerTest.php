@@ -8,6 +8,7 @@ use App\Models\Logbook;
 use App\Models\Student;
 use App\Models\Supervisor;
 use App\Models\WeekSubmission;
+use App\Services\WeekSummaryService;
 use Carbon\Carbon;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -60,8 +61,35 @@ class SupervisorWeekControllerTest extends TestCase
     {
         $supervisor = $this->createSupervisor();
         $student = $this->createStudent($supervisor);
-        $this->createSubmission($student, 1, '2026-11-16 09:00:00');
+        $submission = $this->createSubmission($student, 1, '2026-11-16 09:00:00');
         $entry = $this->createEntry($student, 1, '2026-11-16', null);
+        $submission->update([
+            'ai_summary' => [
+                'verdict' => ['label' => 'needs_detail', 'flagged_count' => 1, 'total_count' => 1],
+                'flagged_entries' => [[
+                    'entry_id' => $entry->logbook_id,
+                    'entry_index' => 1,
+                    'date' => '2026-11-16',
+                    'quote' => 'Completed the planned implementation and testing.',
+                    'reason' => 'The result is not described.',
+                ]],
+                'topics' => [['name' => 'Testing', 'day_count' => 1, 'unclear' => true]],
+                'overview' => '1 of 1 entry needs more detail across 1 day.',
+                'days' => [[
+                    'entry_id' => $entry->logbook_id,
+                    'entry_index' => 1,
+                    'date' => '2026-11-16',
+                    'summary' => 'Completed the planned implementation and testing.',
+                    'flagged' => true,
+                    'reason' => 'The result is not described.',
+                ]],
+                'skills' => ['Testing'],
+                'flags' => [],
+                'fallback' => false,
+            ],
+            'ai_hash' => app(WeekSummaryService::class)->hash(collect([$entry])),
+            'ai_generated_at' => '2026-11-17 10:00:00',
+        ]);
         foreach (['report.pdf', 'photo.jpg'] as $fileName) {
             Attachment::create([
                 'logbook_id' => $entry->logbook_id,
@@ -74,6 +102,26 @@ class SupervisorWeekControllerTest extends TestCase
         $this->actingAs($supervisor, 'supervisor')
             ->get('/supervisor/students/'.$student->student_id.'?week=1')
             ->assertOk()
+            ->assertSee('AI Weekly Summary')
+            ->assertSee('Your review')
+            ->assertSee('min-[900px]:grid-cols-[minmax(0,1.35fr)_minmax(360px,1fr)]', false)
+            ->assertSee('data-summary-collapse', false)
+            ->assertSee('min-[900px]:sticky min-[900px]:top-[110px]', false)
+            ->assertSee('role="group" aria-label="Review status"', false)
+            ->assertSee('name="decision['.$entry->logbook_id.']"', false)
+            ->assertSee('name="comment['.$entry->logbook_id.']"', false)
+            ->assertSee('Reset all to Validate')
+            ->assertSee('data-entry-modal-open="'.$entry->logbook_id.'"', false)
+            ->assertSee('id="supervisor-entry-modal"', false)
+            ->assertSee('Open full details')
+            ->assertSee('1 of 1 entry needs more detail')
+            ->assertSee('Worth a look')
+            ->assertSee("in the student's own words", false)
+            ->assertSee('Testing · 1 day')
+            ->assertSee('Show day-by-day summary')
+            ->assertSee('Files are not read')
+            ->assertSee('Attendance gap (missing attendance)')
+            ->assertSee('bg-[#F43F5E]', false)
             ->assertSee('data-attachment-carousel', false)
             ->assertSee('1 / 2')
             ->assertSee('report.pdf')

@@ -8,6 +8,7 @@ use App\Models\Attendance;
 use App\Models\Student;
 use App\Models\Supervisor;
 use App\Services\SupervisorWeekService;
+use App\Services\WeekPlanner;
 use Carbon\Carbon;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
@@ -45,10 +46,12 @@ class SupervisorWeekController extends Controller
         $now = Carbon::now(Attendance::TIMEZONE);
         $supervisor = $this->supervisor();
         $data = $weekService->pageData($student, $now, $request->query('week'));
+        $planner = new WeekPlanner($student, $now);
 
         return view('supervisor.students.week', [
             'student' => $student,
             'supervisor' => $supervisor,
+            'planner' => $planner,
         ] + $data);
     }
 
@@ -74,6 +77,7 @@ class SupervisorWeekController extends Controller
                 'summary' => $data['summary'],
                 'missing' => $data['missing'],
                 'generatedAt' => $data['generatedAt'],
+                'canGenerateSummary' => $weekService->submission($student, (int) $week) !== null,
             ])->render(),
         ])->header('Cache-Control', 'no-store');
     }

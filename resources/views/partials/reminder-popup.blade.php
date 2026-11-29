@@ -1,4 +1,18 @@
-<div id="reminder-popup" data-student="{{ $reminderStudentId }}" class="hidden" role="region" aria-label="Student reminders" aria-live="polite"></div>
+<div
+    id="reminder-popup"
+    data-student="{{ $reminderStudentId ?? '' }}"
+    data-identity="{{ $reminderIdentity ?? $reminderStudentId ?? '' }}"
+    data-role="{{ $reminderRole ?? 'student' }}"
+    data-endpoint="{{ $reminderEndpoint ?? '/student/dashboard/reminders' }}"
+    data-eyebrow="{{ $reminderEyebrow ?? 'Your daily brief' }}"
+    data-heading="{{ $reminderHeading ?? 'A few things need you' }}"
+    data-count-label="{{ $reminderCountLabel ?? 'reminder' }}"
+    data-count-label-plural="{{ $reminderCountLabelPlural ?? 'reminders' }}"
+    class="hidden"
+    role="region"
+    aria-label="{{ ($reminderRole ?? 'student') === 'lecturer' ? 'Lecturer daily brief' : 'Student reminders' }}"
+    aria-live="polite"
+></div>
 
 <style>
     #reminder-popup {
@@ -12,6 +26,10 @@
 
     #reminder-popup > * {
         pointer-events: auto;
+    }
+
+    #reminder-popup[data-role="lecturer"] {
+        width: min(460px, calc(100vw - 2rem));
     }
 
     #reminder-popup.is-minimized {
@@ -48,8 +66,15 @@
     var box = document.getElementById('reminder-popup');
     if (!box) return;
 
-    var storeKey = 'elogbook.dismissed.' + box.getAttribute('data-student');
-    var minimizeKey = 'elogbook.reminders.minimized.' + box.getAttribute('data-student');
+    var role = box.getAttribute('data-role') || 'student';
+    var identity = box.getAttribute('data-identity') || box.getAttribute('data-student');
+    var storeKey = role === 'student'
+        ? 'elogbook.dismissed.' + identity
+        : 'elogbook.' + role + '.dismissed.' + identity;
+    var minimizeKey = role === 'student'
+        ? 'elogbook.reminders.minimized.' + identity
+        : 'elogbook.' + role + '.reminders.minimized.' + identity;
+    var endpoint = box.getAttribute('data-endpoint') || '/student/dashboard/reminders';
     var items = [];
     var today = '';
     var open = false;
@@ -67,7 +92,9 @@
         revision: { label: 'Revision', icon: 'fa-rotate-left', card: 'border-[#FED7AA]', chip: 'bg-[#FFEDD5] text-[#9A3412]', button: 'bg-[#C2410C] hover:bg-[#9A3412]' },
         overdue: { label: 'Overdue task', icon: 'fa-triangle-exclamation', card: 'border-[#F3C4BF]', chip: 'bg-[#FFE4E6] text-[#BE123C]', button: 'bg-[#BE123C] hover:bg-[#9F1239]' },
         task: { label: 'Task', icon: 'fa-list-check', card: 'border-[#C7D2FE]', chip: 'bg-[#E0E7FF] text-[#3730A3]', button: 'bg-[#2F5BFF] hover:bg-[#1F45D6]' },
-        assigned: { label: 'New task', icon: 'fa-building-user', card: 'border-[#C7D2FE]', chip: 'bg-[#E0E7FF] text-[#3730A3]', button: 'bg-[#2F5BFF] hover:bg-[#1F45D6]' }
+        assigned: { label: 'New task', icon: 'fa-building-user', card: 'border-[#C7D2FE]', chip: 'bg-[#E0E7FF] text-[#3730A3]', button: 'bg-[#2F5BFF] hover:bg-[#1F45D6]' },
+        attention: { label: 'Student attention', icon: 'fa-triangle-exclamation', card: 'border-[#F3C4BF]', chip: 'bg-[#FFE4E6] text-[#BE123C]', button: 'bg-[#BE123C] hover:bg-[#9F1239]' },
+        ai_summary: { label: 'AI weekly summary', icon: 'fa-wand-magic-sparkles', card: 'border-[#DDD0FB]', chip: 'bg-[#F0EAFF] text-[#6D28D9]', button: 'bg-[#6D28D9] hover:bg-[#5B21B6]' }
     };
 
     var KIND_STYLE = {
@@ -75,7 +102,7 @@
         logbook: 'logbook', missing: 'logbook',
         revision: 'revision',
         overdue: 'overdue', today: 'task', soon: 'task',
-        assigned: 'assigned'
+        assigned: 'assigned', attention: 'attention'
     };
 
     // Dismissed reminders: { key: 'forever' | 'YYYY-MM-DD' }. A changed situation has a new key, so it shows again.
@@ -124,8 +151,83 @@
         return node;
     }
 
+    function dismissButton(item, wrap) {
+        var close = el('button', 'absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-lg text-[#94A3B8] transition hover:bg-slate-100 hover:text-[#334155] focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400');
+        close.type = 'button';
+        close.setAttribute('aria-label', 'Hide this reminder');
+        close.setAttribute('data-dismiss', item.key);
+        close.appendChild(el('i', 'fa-solid fa-xmark text-[11px]'));
+        wrap.appendChild(close);
+    }
+
     function card(item) {
         var style = STYLES[KIND_STYLE[item.kind]] || STYLES.task;
+
+        if (item.kind === 'ai_summary') {
+            style = STYLES.ai_summary;
+            var summary = el('article', 'relative rounded-2xl border bg-white p-3.5 shadow-sm transition hover:shadow-md ' + style.card);
+            var header = el('div', 'flex items-start gap-3 pr-7');
+            var icon = el('span', 'flex h-10 w-10 flex-none items-center justify-center rounded-xl ' + style.chip);
+            icon.appendChild(el('i', 'fa-solid text-sm ' + style.icon));
+            header.appendChild(icon);
+
+            var summaryText = el('div', 'min-w-0 flex-1');
+            summaryText.appendChild(el('p', 'text-[10px] font-extrabold uppercase tracking-[.12em] text-[#64748B]', style.label));
+            summaryText.appendChild(el('p', 'mt-0.5 break-words text-sm font-bold leading-snug text-[#172554]', item.title));
+            summaryText.appendChild(el('p', 'mt-1 break-words text-xs leading-relaxed text-[#64748B]', item.text));
+            header.appendChild(summaryText);
+            summary.appendChild(header);
+
+            if (item.days && item.days.length) {
+                var quality = el('div', 'mt-3 flex gap-1.5');
+                item.days.forEach(function (day) {
+                    var segment = el('span', 'h-2 flex-1 rounded-full ' + (day.flagged ? 'bg-[#B45309]' : 'bg-[#15803D]'));
+                    segment.title = day.label + (day.flagged ? ' · needs more detail' : ' · no issue flagged');
+                    quality.appendChild(segment);
+                });
+                summary.appendChild(quality);
+            }
+
+            if (item.fallback) {
+                summary.appendChild(el('p', 'mt-3 rounded-xl bg-slate-50 px-3 py-2 text-xs text-[#64748B]', 'AI review is unavailable. Files are not read.'));
+            } else if (item.flags && item.flags.length) {
+                var quotes = el('div', 'mt-3 space-y-2');
+                item.flags.forEach(function (flag) {
+                    var quote = el('blockquote', 'rounded-xl bg-[#FFFBEB] px-3 py-2 text-xs text-[#1E293B]', '“' + flag.quote + '”');
+                    if (flag.reason) quote.appendChild(el('p', 'mt-1 text-[11px] text-[#92400E]', flag.reason));
+                    quotes.appendChild(quote);
+                });
+                if (item.total_flagged > item.flags.length) {
+                    quotes.appendChild(el('p', 'text-[11px] font-semibold text-[#92400E]', '+' + (item.total_flagged - item.flags.length) + ' more flagged entries'));
+                }
+                summary.appendChild(quotes);
+            } else if (item.title === 'AI summary ready to generate') {
+                summary.appendChild(el('p', 'mt-3 text-xs text-[#475569]', 'This submitted week is ready for an AI review.'));
+            } else {
+                summary.appendChild(el('p', 'mt-3 text-xs text-[#475569]', 'No entries were flagged for more detail. Files are not read.'));
+            }
+
+            var actions = el('div', 'mt-3 flex flex-wrap gap-2');
+            var reviewLink = el('a', 'inline-flex min-h-9 flex-1 items-center justify-between gap-2 rounded-xl px-3.5 text-xs font-extrabold text-white transition ' + style.button);
+            reviewLink.href = item.url;
+            reviewLink.appendChild(el('span', '', item.action || 'Review summary'));
+            reviewLink.appendChild(el('i', 'fa-solid fa-arrow-right text-[11px]'));
+            actions.appendChild(reviewLink);
+
+            if (item.clarification_url) {
+                var clarifyLink = el('a', 'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl border border-[#CBD3E3] bg-white px-3 text-xs font-bold text-[#334155] transition hover:bg-[#F7F9FD]');
+                clarifyLink.href = item.clarification_url;
+                clarifyLink.appendChild(el('i', 'fa-regular fa-comment-dots'));
+                clarifyLink.appendChild(el('span', '', item.clarification_action || 'Request clarification'));
+                actions.appendChild(clarifyLink);
+            }
+
+            summary.appendChild(actions);
+            dismissButton(item, summary);
+
+            return summary;
+        }
+
         var wrap = el('article', 'relative rounded-2xl border bg-white p-3.5 shadow-sm transition hover:shadow-md ' + style.card);
 
         var head = el('div', 'flex items-start gap-3 pr-7');
@@ -140,12 +242,7 @@
         head.appendChild(text);
         wrap.appendChild(head);
 
-        var close = el('button', 'absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-lg text-[#94A3B8] transition hover:bg-slate-100 hover:text-[#334155] focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400');
-        close.type = 'button';
-        close.setAttribute('aria-label', 'Hide this reminder');
-        close.setAttribute('data-dismiss', item.key);
-        close.appendChild(el('i', 'fa-solid fa-xmark text-[11px]'));
-        wrap.appendChild(close);
+        dismissButton(item, wrap);
 
         if (item.url && item.action) {
             var link = el('a', 'mt-3 flex min-h-10 items-center justify-between rounded-xl px-3.5 text-xs font-extrabold text-white transition ' + style.button);
@@ -182,7 +279,7 @@
             var restore = el('button', 'relative flex h-14 w-14 items-center justify-center rounded-l-xl bg-gradient-to-br from-[#4338CA] via-[#3B5BDB] to-[#0EA5E9] text-lg text-white shadow-lg transition hover:-translate-x-1 focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-200');
             restore.type = 'button';
             restore.setAttribute('data-restore-reminders', '1');
-            restore.setAttribute('aria-label', 'Show ' + visible.length + (visible.length === 1 ? ' reminder' : ' reminders'));
+            restore.setAttribute('aria-label', 'Show ' + visible.length + (role === 'lecturer' ? (visible.length === 1 ? ' brief item' : ' brief items') : (visible.length === 1 ? ' reminder' : ' reminders')));
             restore.title = 'Show reminders';
             restore.appendChild(el('i', 'fa-solid fa-bell'));
             restore.appendChild(el('span', 'absolute -left-2 -top-2 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-rose-500 px-1 text-[10px] font-extrabold text-white', String(visible.length)));
@@ -214,9 +311,11 @@
         toggle.appendChild(bell);
 
         var heading = el('span', 'min-w-0 flex-1');
-        heading.appendChild(el('span', 'block text-[9px] font-extrabold uppercase tracking-[.18em] text-blue-100', 'Your daily brief'));
-        heading.appendChild(el('span', 'mt-0.5 block text-sm font-extrabold leading-tight', 'A few things need you'));
-        heading.appendChild(el('span', 'mt-1 block text-[11px] font-medium text-blue-100', visible.length + (visible.length === 1 ? ' reminder' : ' reminders') + ' to take care of' + (behind ? ' · overdue included' : '')));
+        var countLabel = box.getAttribute('data-count-label') || 'reminder';
+        var pluralCountLabel = box.getAttribute('data-count-label-plural') || countLabel + 's';
+        heading.appendChild(el('span', 'block text-[9px] font-extrabold uppercase tracking-[.18em] text-blue-100', box.getAttribute('data-eyebrow') || 'Your daily brief'));
+        heading.appendChild(el('span', 'mt-0.5 block text-sm font-extrabold leading-tight', box.getAttribute('data-heading') || 'A few things need you'));
+        heading.appendChild(el('span', 'mt-1 block text-[11px] font-medium text-blue-100', visible.length + ' ' + (visible.length === 1 ? countLabel : pluralCountLabel) + (behind ? ' · overdue included' : '')));
         toggle.appendChild(heading);
 
         var chevron = el('span', 'flex h-8 w-8 flex-none items-center justify-center rounded-xl bg-white/10 text-xs transition group-hover:bg-white/20');
@@ -240,7 +339,7 @@
         panelHeading.appendChild(el('p', 'text-[10px] font-extrabold uppercase tracking-[.14em] text-[#64748B]', 'Needs your attention'));
         var closeAll = el('button', 'inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[10px] font-bold text-[#64748B] transition hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400', 'Dismiss all');
         closeAll.type = 'button';
-        closeAll.setAttribute('aria-label', 'Dismiss all reminders for today');
+        closeAll.setAttribute('aria-label', role === 'lecturer' ? 'Dismiss all brief items for today' : 'Dismiss all reminders for today');
         closeAll.setAttribute('data-dismiss-all', '1');
         closeAll.appendChild(el('i', 'fa-solid fa-xmark'));
         panelHeading.appendChild(closeAll);
@@ -264,20 +363,26 @@
     }
 
     function load() {
-        fetch('/student/dashboard/reminders', {
+        fetch(endpoint, {
             headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
             credentials: 'same-origin',
             cache: 'no-store'
         })
-            .then(function (response) { return response.ok ? response.json() : null; })
-            .then(function (data) {
-                if (!data) return;
+            .then(function (response) {
+                if (!response.ok) throw new Error('Brief request failed with status ' + response.status);
 
+                return response.json();
+            })
+            .then(function (data) {
                 items = data.items || [];
                 today = data.today || '';
                 render();
             })
-            .catch(function () {});
+            .catch(function (error) {
+                if (role === 'lecturer' && window.console && window.console.error) {
+                    window.console.error('Unable to load the lecturer daily brief.', error);
+                }
+            });
     }
 
     function soon() {

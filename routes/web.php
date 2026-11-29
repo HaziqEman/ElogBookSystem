@@ -103,9 +103,14 @@ Route::middleware('auth:student')->group(function () {
 
 Route::middleware('auth:lecturer')->group(function () {
     Route::get('/lecturer/dashboard', [LecturerController::class, 'dashboard']);
+    Route::get('/lecturer/dashboard/brief', [LecturerController::class, 'brief'])->name('lecturer.dashboard.brief');
     Route::get('/lecturer/evaluations', [EvaluationViewController::class, 'lecturerIndex']);
     Route::get('/lecturer/evaluations/{id}', [EvaluationViewController::class, 'lecturerShow'])->whereNumber('id');
     Route::get('/lecturer/students/{id}', [LecturerStudentController::class, 'show'])->whereNumber('id');
+    Route::post('/lecturer/students/{id}/weeks/{week}/summary', [LecturerStudentController::class, 'summary'])
+        ->whereNumber(['id', 'week'])->middleware('throttle:8,1')->name('lecturer.weeks.summary');
+    Route::post('/lecturer/students/{id}/weeks/{week}/clarification-draft', [LecturerStudentController::class, 'clarificationDraft'])
+        ->whereNumber(['id', 'week'])->name('lecturer.weeks.clarification-draft');
     Route::get('/lecturer/students/{id}/logbooks/pdf', [LogbookPdfController::class, 'lecturer'])->whereNumber('id')->name('lecturer.student.logbooks.pdf');
     Route::get('/lecturer/students/{id}/message', [LecturerStudentController::class, 'message'])->whereNumber('id');
     Route::redirect('/lecturer/logbook', '/lecturer/dashboard');
@@ -113,6 +118,8 @@ Route::middleware('auth:lecturer')->group(function () {
     Route::get('/lecturer/messages', [LecturerMessageController::class, 'index'])->name('lecturer.messages.index');
     Route::get('/lecturer/messages/{conversation}', [LecturerMessageController::class, 'show'])->name('lecturer.messages.show');
     Route::post('/lecturer/messages/{conversation}', [LecturerMessageController::class, 'store'])->name('lecturer.messages.store');
+    Route::post('/lecturer/messages/{conversation}/clarification', [LecturerMessageController::class, 'sendClarification'])
+        ->whereNumber('conversation')->middleware('throttle:20,1')->name('lecturer.messages.clarification');
 });
 
 // Company supervisor: the password page must stay reachable while the password is still temporary.

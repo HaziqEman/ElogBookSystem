@@ -571,6 +571,10 @@
         overflow-wrap: anywhere
     }
 
+    .cm-row.cm-request-row .cm-bubble {
+        max-width: min(92%, 720px)
+    }
+
     .cm-them .cm-bubble {
         background: #fff;
         border: 1px solid #e6ebf7;
@@ -587,6 +591,112 @@
 
     .cm-text {
         white-space: pre-wrap
+    }
+
+    .cm-clarification {
+        margin-top: 8px;
+        padding: 12px 14px;
+        border: 1px solid #dbe3f1;
+        border-radius: 14px;
+        background: #fff;
+        color: #1e293b;
+        font-size: 13px
+    }
+
+    .cm-clarification-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding-bottom: 8px;
+        font-size: 14px
+    }
+
+    .cm-clarification-head>i {
+        color: #2563eb;
+        font-size: 17px
+    }
+
+    .cm-clarification-week {
+        margin-left: auto;
+        border-radius: 999px;
+        background: #dbeafe;
+        color: #1d4ed8;
+        padding: 2px 9px;
+        font-size: 11px;
+        white-space: nowrap
+    }
+
+    .cm-clarification-help {
+        margin: 0 0 4px;
+        color: #64748b
+    }
+
+    .cm-clarification-entry {
+        display: grid;
+        grid-template-columns: 58px minmax(0, 1fr) auto;
+        align-items: start;
+        gap: 8px;
+        border-top: 1px solid #e2e8f0;
+        padding: 7px 0
+    }
+
+    .cm-clarification-date {
+        color: #64748b;
+        white-space: nowrap
+    }
+
+    .cm-clarification-quote {
+        min-width: 0;
+        overflow-wrap: anywhere
+    }
+
+    .cm-clarification-quote[href] {
+        color: #1d4ed8;
+        text-decoration: underline;
+        text-underline-offset: 2px
+    }
+
+    .cm-clarification-status {
+        border-radius: 999px;
+        background: #fde3a7;
+        color: #854d0e;
+        padding: 2px 9px;
+        font-size: 11px;
+        white-space: nowrap
+    }
+
+    .cm-clarification-status.updated {
+        background: #d1fae5;
+        color: #065f46
+    }
+
+    .cm-clarification-status.unavailable {
+        background: #e2e8f0;
+        color: #475569
+    }
+
+    .cm-clarification-status.attendance {
+        background: #fee2e2;
+        color: #991b1b
+    }
+
+    .cm-clarification-footer {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        border-top: 1px solid #e2e8f0;
+        padding-top: 8px;
+        color: #64748b;
+        font-size: 12px
+    }
+
+    .cm-me .cm-clarification-footer {
+        color: #64748b
+    }
+
+    .cm-delivery {
+        color: #e2e8f0;
+        font-size: 10px
     }
 
     .cm-me .cm-text a {
@@ -906,6 +1016,88 @@
         border-top: 1px solid var(--cm-line);
         background: #fff;
         position: relative
+    }
+
+    .cm-request-draft {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin: 0 18px;
+        padding: 10px 12px;
+        border: 1px solid #bfdbfe;
+        border-radius: 12px;
+        background: #dbeafe;
+        color: #1e40af
+    }
+
+    .cm-request-draft-icon {
+        display: grid;
+        width: 32px;
+        height: 32px;
+        flex: none;
+        place-items: center;
+        border-radius: 10px;
+        background: rgba(255, 255, 255, .7)
+    }
+
+    .cm-request-draft-copy {
+        min-width: 0;
+        flex: 1
+    }
+
+    .cm-request-draft-copy strong,
+    .cm-request-draft-copy small {
+        display: block
+    }
+
+    .cm-request-draft-copy small {
+        margin-top: 2px;
+        color: #1d4ed8;
+        font-size: 11px
+    }
+
+    .cm-request-edit {
+        border: 1px solid #93b4e8;
+        border-radius: 9px;
+        padding: 6px 12px;
+        color: #1e40af;
+        font-size: 12px;
+        font-weight: 700;
+        text-decoration: none
+    }
+
+    .cm-request-edit:hover {
+        background: rgba(255, 255, 255, .65)
+    }
+
+    @media (max-width: 520px) {
+        .cm-list {
+            padding: 14px 10px 12px
+        }
+
+        .cm-row.cm-request-row .cm-bubble {
+            max-width: 94%;
+            padding: 8px
+        }
+
+        .cm-clarification {
+            padding: 10px
+        }
+
+        .cm-clarification-entry {
+            grid-template-columns: 50px minmax(0, 1fr);
+            gap: 5px
+        }
+
+        .cm-clarification-status {
+            grid-column: 2;
+            justify-self: start
+        }
+
+        .cm-request-draft {
+            margin: 0 8px;
+            padding: 8px
+        }
     }
 
     .cm-ic {

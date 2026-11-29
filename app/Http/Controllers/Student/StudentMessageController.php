@@ -99,7 +99,7 @@ class StudentMessageController extends Controller
     protected function renderChat(Student $student, Conversation $conversation, $partner, string $partnerRole, string $partnerClass, string $formAction)
     {
         $messages = $conversation->messages()
-            ->with('sender')
+            ->with(['sender', 'conversation'])
             ->orderBy('created_at')
             ->get()
             ->reject(function ($message) {

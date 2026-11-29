@@ -99,6 +99,7 @@ function initChat() {
 
 	const me = { ...data.me, role: config.role, id: config.currentUserId };
 	const urls = config.routes;
+	let clarificationDraft = data.clarificationDraft || null;
 	const maxBytes = (data.maxMb || 10) * 1024 * 1024;
 	const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
 	const touch = window.matchMedia('(pointer: coarse)').matches;
@@ -220,7 +221,14 @@ function initChat() {
 
 	const patchMessage = (m) => { const id = String(m.message_id); state.msgs.set(id, { ...state.msgs.get(id), ...m }); rebuild(id); };
 
-	const setTicks = (id) => { const m = state.msgs.get(id); const n = state.nodes.get(id); const t = n?.querySelector('.cm-tick'); if (t && m) t.innerHTML = tickHTML(m); };
+	const setTicks = (id) => {
+		const m = state.msgs.get(id);
+		const n = state.nodes.get(id);
+		const tick = n?.querySelector('.cm-tick');
+		const delivery = n?.querySelector('.cm-delivery');
+		if (tick && m) tick.innerHTML = tickHTML(m);
+		if (delivery && m) delivery.textContent = m.read_at ? 'Seen' : 'Delivered';
+	};
 
 	/* ---------- network ---------- */
 	const headers = () => {
@@ -229,9 +237,9 @@ function initChat() {
 		return h;
 	};
 
-	const xhrSend = (fd, onProgress) => new Promise((resolve, reject) => {
+	const xhrSend = (fd, onProgress, url = urls.store) => new Promise((resolve, reject) => {
 		const x = new XMLHttpRequest();
-		x.open('POST', urls.store);
+		x.open('POST', url);
 		Object.entries(headers()).forEach(([k, v]) => x.setRequestHeader(k, v));
 		x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(e.loaded / e.total); };
 		x.onload = () => {
@@ -244,13 +252,17 @@ function initChat() {
 	});
 
 	const sendMessage = async (args, tmpId = null) => {
-		const { text = '', file = null, voice = false, duration = 0 } = args;
+		const { text = '', file = null, voice = false, duration = 0, clarification = false } = args;
 		const id = tmpId || `tmp-${++state.seq}`;
 		const blobUrl = file ? URL.createObjectURL(file) : null;
-		const kind = ! file ? 'text' : voice ? 'audio' : file.type.startsWith('image/') ? 'image' : 'file';
+		const kind = clarification ? 'clarification' : ! file ? 'text' : voice ? 'audio' : file.type.startsWith('image/') ? 'image' : 'file';
+		const requestData = clarification && clarificationDraft
+			? { ...clarificationDraft, entries: clarificationDraft.entries.map((entry) => ({ ...entry, status: 'open' })) }
+			: null;
 
 		const temp = {
 			message_id: id, sender_type: me.type, sender_id: me.id, sender_name: me.name, type: kind, message: text,
+			clarification: requestData,
 			attachment: file ? { url: blobUrl, name: file.name, size: file.size, mime: file.type, duration } : null,
 			created_at_iso: new Date().toISOString(), read_at: null, pending: true, failed: false,
 		};
@@ -263,10 +275,21 @@ function initChat() {
 		if (file) { fd.append('attachment', file, file.name); if (voice) { fd.append('voice', '1'); fd.append('duration', String(Math.round(duration))); } }
 
 		try {
-			const real = await xhrSend(fd, (p) => { const bar = state.nodes.get(id)?.querySelector('.cm-prog i'); if (bar) bar.style.width = `${Math.round(p * 100)}%`; });
+			const real = await xhrSend(
+				fd,
+				(p) => { const bar = state.nodes.get(id)?.querySelector('.cm-prog i'); if (bar) bar.style.width = `${Math.round(p * 100)}%`; },
+				clarification ? urls.clarification : urls.store,
+			);
 			const old = state.nodes.get(id);
 			state.msgs.delete(id); state.nodes.delete(id); state.retry.delete(id);
 			if (blobUrl) setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+			if (clarification) {
+				clarificationDraft = null;
+				$('cm-clarification-draft')?.remove();
+				input.placeholder = 'Type your message...';
+				$('cm-attach').hidden = false;
+				refreshButtons();
+			}
 
 			const rid = String(real.message_id);
 			if (state.msgs.has(rid)) { old?.remove(); return; }   // the broadcast beat the HTTP response
@@ -340,6 +363,24 @@ function initChat() {
 	try {
 		channel = window.Echo.private(`private-conversation.${config.conversationId}`);
 		channel.listenForWhisper('typing', () => { setTyping(true); clearTimeout(state.typingTimer); state.typingTimer = setTimeout(() => setTyping(false), 3500); });
+		channel.listen('ClarificationEntryUpdated', (event) => {
+			state.msgs.forEach((message, id) => {
+				if (message.type !== 'clarification' || !message.clarification) return;
+				const entries = message.clarification.entries || [];
+				if (!entries.some((entry) => Number(entry.entry_id) === Number(event.entry_id))) return;
+				const status = event.statuses?.[message.message_id];
+				if (!status) return;
+				patchMessage({
+					...message,
+					clarification: {
+						...message.clarification,
+						entries: entries.map((entry) => Number(entry.entry_id) === Number(event.entry_id)
+							? { ...entry, status }
+							: entry),
+					},
+				});
+			});
+		});
 	} catch (_) {}
 	const whisperTyping = () => {
 		if (! channel || Date.now() - state.lastWhisper < 2500) return;
@@ -350,7 +391,7 @@ function initChat() {
 	/* ---------- composer ---------- */
 	const autosize = () => { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 140)}px`; };
 	const refreshButtons = () => {
-		const hasContent = input.value.trim().length > 0 || state.tray.length > 0;
+		const hasContent = !! clarificationDraft || input.value.trim().length > 0 || state.tray.length > 0;
 		sendBtn.hidden = ! hasContent;
 		micBtn.hidden = hasContent || ! (navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
 	};
@@ -358,13 +399,30 @@ function initChat() {
 	input.addEventListener('input', () => { autosize(); refreshButtons(); if (input.value.trim()) whisperTyping(); });
 	input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && ! e.shiftKey && ! touch) { e.preventDefault(); form.requestSubmit(); } });
 
+	if (typeof data.draft === 'string' && data.draft.trim()) {
+		input.value = data.draft;
+		autosize();
+		refreshButtons();
+	}
+
 	form.addEventListener('submit', async (e) => {
 		e.preventDefault();
 		const text = input.value.trim();
 		const files = state.tray.splice(0);
-		if (! text && ! files.length) return;
+		if (! text && ! files.length && ! clarificationDraft) return;
 		input.value = ''; autosize(); renderTray(); refreshButtons(); input.focus();
 
+		if (clarificationDraft) {
+			if (form.dataset.clarificationSending === '1') return;
+			form.dataset.clarificationSending = '1';
+			sendBtn.disabled = true;
+			sendMessage({ text, clarification: true }).finally(() => {
+				delete form.dataset.clarificationSending;
+				sendBtn.disabled = false;
+				refreshButtons();
+			});
+			return;
+		}
 		if (! files.length) return sendMessage({ text });
 		for (let i = 0; i < files.length; i++) {
 			// eslint-disable-next-line no-await-in-loop

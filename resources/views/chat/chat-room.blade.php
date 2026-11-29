@@ -15,6 +15,7 @@
                 'since' => url("/chat/{$role}/conversations/{$cid}/messages"),
                 'read' => url("/chat/{$role}/conversations/{$cid}/read"),
                 'deleteBase' => url("/chat/{$role}/conversations/{$cid}/messages"),
+                'clarification' => $role === 'lecturer' ? url("/lecturer/messages/{$cid}/clarification") : null,
             ],
         ]
         : null;
@@ -26,6 +27,9 @@
             ],
             'partner' => $c['partner'],
             'messages' => $c['messages'],
+            'draft' => $c['draft'] ?? '',
+            'clarificationDraft' => $c['clarification_draft'] ?? null,
+            'clarificationEditUrl' => $c['clarification_edit_url'] ?? null,
             'maxMb' => 10,
         ]
         : null;
@@ -161,6 +165,30 @@
             @include('chat.message-history')
 
             @include('chat.attachment-preview')
+
+            @if (!empty($c['clarification_draft']))
+                <div
+                    id="cm-clarification-draft"
+                    class="cm-request-draft"
+                >
+                    <span class="cm-request-draft-icon"><i class="fa-regular fa-circle-question"></i></span>
+                    <span class="cm-request-draft-copy">
+                        <strong>Clarification request · Week {{ $c['clarification_draft']['week'] }}</strong>
+                        <small>
+                            {{ count($c['clarification_draft']['entries']) }}
+                            {{ \Illuminate\Support\Str::plural('entry', count($c['clarification_draft']['entries'])) }}
+                            @if ($c['clarification_draft']['attendance'])
+                                + attendance
+                            @endif
+                            · reply by {{ \Carbon\Carbon::parse($c['clarification_draft']['reply_by'])->format('D j F') }}
+                        </small>
+                    </span>
+                    <a
+                        href="{{ $c['clarification_edit_url'] }}"
+                        class="cm-request-edit"
+                    >Edit</a>
+                </div>
+            @endif
 
             @include('chat.message-composer')
         </section>

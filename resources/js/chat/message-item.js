@@ -18,6 +18,56 @@ export function createMessageItemRenderer({
 	const pauseOthers = (except) => {
 		if (state.activeAudio && state.activeAudio !== except) state.activeAudio.pause();
 	};
+	const requestDate = (value) => {
+		if (!value) return '';
+		const [year, month, day] = String(value).split('-').map(Number);
+		return new Date(year, month - 1, day).toLocaleDateString('en-GB', {
+			weekday: 'short',
+			day: '2-digit',
+			month: 'short',
+		});
+	};
+
+	const clarificationCard = (message) => {
+		const request = message.clarification;
+		const card = el('section', 'cm-clarification');
+		const head = el('div', 'cm-clarification-head');
+		const icon = el('i', 'fa-regular fa-circle-question');
+		const title = el('strong', '', 'Clarification request');
+		const week = el('span', 'cm-clarification-week', `Week ${request.week}`);
+		head.append(icon, title, week);
+		card.appendChild(head);
+		card.appendChild(el('p', 'cm-clarification-help', 'Please add what you worked on, the tools you used, and your own contribution.'));
+
+		(request.entries || []).forEach((entry) => {
+			const row = el('div', 'cm-clarification-entry');
+			const date = el('span', 'cm-clarification-date', requestDate(entry.date));
+			const entryId = Number(entry.entry_id);
+			const quote = el(me.role === 'student' && Number.isFinite(entryId) ? 'a' : 'span', 'cm-clarification-quote');
+			quote.textContent = `“${entry.quote || ''}”`;
+			if (quote.tagName === 'A') {
+				quote.href = `/student/logbook/edit/${entryId}?week=${Number(request.week)}`;
+				quote.title = 'Open this entry in the logbook';
+			}
+			const status = entry.status === 'updated' ? 'Updated' : entry.status === 'unavailable' ? 'Unavailable' : 'Open';
+			const badge = el('span', `cm-clarification-status ${entry.status || 'open'}`, status);
+			row.append(date, quote, badge);
+			card.appendChild(row);
+		});
+
+		if (request.attendance) {
+			const attendance = el('div', 'cm-clarification-entry');
+			attendance.append(
+				el('span', 'cm-clarification-date', '<i class="fa-regular fa-calendar-xmark"></i>'),
+				el('span', 'cm-clarification-quote', 'Which days were you at the company?'),
+				el('span', 'cm-clarification-status attendance', 'Attendance'),
+			);
+			card.appendChild(attendance);
+		}
+
+		card.appendChild(el('div', 'cm-clarification-footer', `◷ Reply by ${request.reply_by_label || request.reply_by || ''}`));
+		return card;
+	};
 
 	const audioNode = (attachment) => {
 		const wrap = el('div', 'cm-audio');
@@ -71,7 +121,7 @@ export function createMessageItemRenderer({
 
 	return (message) => {
 		const mine = isMine(message);
-		const row = el('div', `cm-row ${mine ? 'cm-me' : 'cm-them'}`);
+		const row = el('div', `cm-row ${mine ? 'cm-me' : 'cm-them'} ${message.type === 'clarification' ? 'cm-request-row' : ''}`);
 		row.dataset.id = message.message_id;
 
 		if (! mine) row.appendChild(el('div', `cm-avatar cm-tone-${partner.tone}`, esc(partner.initials)));
@@ -82,6 +132,13 @@ export function createMessageItemRenderer({
 		if (message.deleted) {
 			bubble.classList.add('cm-deleted');
 			bubble.appendChild(el('span', 'cm-del-text', '<i class="fa-solid fa-ban"></i> This message was deleted'));
+		} else if (message.type === 'clarification' && message.clarification) {
+			if (message.message) {
+				const text = el('div', 'cm-text');
+				linkify(message.message, text);
+				bubble.appendChild(text);
+			}
+			bubble.appendChild(clarificationCard(message));
 		} else {
 			if (attachment && isImg(message)) {
 				const img = el('img', 'cm-img');
@@ -117,7 +174,12 @@ export function createMessageItemRenderer({
 
 		const meta = el('div', 'cm-meta');
 		meta.appendChild(el('span', 'cm-time', fmtTime(message.created_at_iso)));
-		if (mine && ! message.deleted) meta.appendChild(el('span', 'cm-tick', tickHTML(message)));
+		if (mine && ! message.deleted) {
+			meta.appendChild(el('span', 'cm-tick', tickHTML(message)));
+			if (message.type === 'clarification') {
+				meta.appendChild(el('span', 'cm-delivery', message.read_at ? 'Seen' : 'Delivered'));
+			}
+		}
 		bubble.appendChild(meta);
 
 		if (message.failed) {

@@ -211,7 +211,26 @@
         </div>
 
         @if ($currentStudent)
-            @include('partials.reminder-popup', ['reminderStudentId' => $currentStudent->student_id])
+            @include('partials.reminder-popup', [
+                'reminderStudentId' => $currentStudent->student_id,
+                'reminderIdentity' => $currentStudent->student_id,
+                'reminderRole' => 'student',
+                'reminderEndpoint' => '/student/dashboard/reminders',
+                'reminderEyebrow' => 'Your daily brief',
+                'reminderHeading' => 'A few things need you',
+                'reminderCountLabel' => 'reminder',
+                'reminderCountLabelPlural' => 'reminders',
+            ])
+        @elseif ($currentLecturer)
+            @include('partials.reminder-popup', [
+                'reminderIdentity' => $currentLecturer->lecturer_id,
+                'reminderRole' => 'lecturer',
+                'reminderEndpoint' => '/lecturer/dashboard/brief',
+                'reminderEyebrow' => 'Lecturer daily brief',
+                'reminderHeading' => 'Students and summaries to review',
+                'reminderCountLabel' => 'item to review',
+                'reminderCountLabelPlural' => 'items to review',
+            ])
         @endif
 
         <script>

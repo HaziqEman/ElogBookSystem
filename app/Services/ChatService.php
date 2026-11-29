@@ -77,7 +77,7 @@ class ChatService
         $after = (int) $request->query('after', 0);
 
         $messages = $conversation->messages()
-            ->with('sender')
+            ->with(['sender', 'conversation'])
             ->where('message_id', '>', $after)
             ->orderBy('message_id')
             ->limit(100)

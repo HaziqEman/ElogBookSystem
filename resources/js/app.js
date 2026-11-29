@@ -4,7 +4,11 @@ import Pusher from 'pusher-js';
 import './chat';
 import './student-dashboard.js';
 
-if (document.querySelector('[data-attachment-carousel]')) {
+const carouselInTemplate = Array.from(document.querySelectorAll('template')).some((template) =>
+	template.content.querySelector('[data-attachment-carousel]')
+);
+
+if (document.querySelector('[data-attachment-carousel]') || carouselInTemplate) {
 	import('./attachment-carousel.js');
 }
 

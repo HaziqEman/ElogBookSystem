@@ -203,8 +203,8 @@ class LecturerInsights
         ];
 
         $issues = [];
-        $add = function (string $priority, string $text, ?string $href = null) use (&$issues) {
-            $issues[] = ['priority' => $priority, 'text' => $text, 'href' => $href];
+        $add = function (string $priority, string $text, ?string $href = null, array $meta = []) use (&$issues) {
+            $issues[] = ['priority' => $priority, 'text' => $text, 'href' => $href, 'meta' => $meta];
         };
 
         if (! $planner->hasStart()) {
@@ -334,16 +334,17 @@ class LecturerInsights
             $add(
                 $recentMissingAttendance >= 3 ? 'High' : 'Medium',
                 $recentMissingAttendance.' missing attendance '.Str::plural('day', $recentMissingAttendance).' (last 5 working days)',
-                $dayHref($latestMissingAttendance)
+                $dayHref($latestMissingAttendance),
+                array_map(fn (array $day) => Carbon::parse($day['key'])->format('D d'), $recentMissingDays)
             );
         }
 
         if ($missingEntries > 0) {
             $add(
                 $missingEntries >= 3 ? 'High' : 'Medium',
-                $missingEntries.' overdue logbook '.Str::plural('entry', $missingEntries)
-                    .($missingWeeks ? ' (Week '.implode(', ', $missingWeeks).')' : ''),
-                $missingEntryDays ? $dayHref($missingEntryDays[0]) : null
+                $missingEntries.' overdue logbook '.Str::plural('entry', $missingEntries),
+                $missingEntryDays ? $dayHref($missingEntryDays[0]) : null,
+                array_map(fn (int $week) => 'Week '.$week, $missingWeeks)
             );
         }
 

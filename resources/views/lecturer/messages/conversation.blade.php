@@ -19,6 +19,8 @@
         'empty' => 'No students assigned yet.',
         'back' => ['href' => '/lecturer/messages', 'label' => 'All conversations'],
         'messages' => $conversation->messages->map(fn ($m) => $m->toChatPayload())->values()->all(),
+        'clarification_draft' => $clarificationDraft,
+        'clarification_edit_url' => $clarificationEditUrl,
     ];
 @endphp
 

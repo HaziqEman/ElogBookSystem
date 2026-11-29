@@ -20,6 +20,7 @@ class Message extends Model
         'sender_id',
         'message',
         'type',
+        'clarification_data',
         'attachment_url',
         'attachment_public_id',
         'attachment_resource_type',
@@ -36,6 +37,7 @@ class Message extends Model
 
     protected $casts = [
         'read_at' => 'datetime',
+        'clarification_data' => 'array',
         'deleted_for_student' => 'boolean',
         'deleted_for_lecturer' => 'boolean',
         'deleted_for_supervisor' => 'boolean',
@@ -71,6 +73,7 @@ class Message extends Model
         }
 
         return match ($this->type) {
+            'clarification' => 'Clarification request',
             'image' => '📷 Photo',
             'audio' => '🎤 Voice message',
             'file' => '📎 '.($this->attachment_name ?: 'File'),
@@ -86,6 +89,9 @@ class Message extends Model
     {
         $deleted = $this->deleted_at !== null;
         $hasFile = ! $deleted && $this->attachment_url;
+        $clarification = ! $deleted && $this->type === 'clarification'
+            ? $this->currentClarificationData()
+            : null;
 
         return [
             'message_id' => $this->message_id,
@@ -93,8 +99,11 @@ class Message extends Model
             'sender_type' => $this->sender_type,
             'sender_id' => $this->sender_id,
             'sender_name' => $this->sender?->name,
-            'type' => $hasFile ? ($this->type ?: 'file') : 'text',
+            'type' => $this->type === 'clarification' && ! $deleted
+                ? 'clarification'
+                : ($hasFile ? ($this->type ?: 'file') : 'text'),
             'message' => $deleted ? null : (string) $this->message,
+            'clarification' => $clarification,
             'attachment' => $hasFile ? [
                 'url' => $this->attachment_url,
                 'name' => $this->attachment_name,
@@ -107,5 +116,50 @@ class Message extends Model
             'created_at_iso' => optional($this->created_at)->toIso8601String(),     // chat UI formats in the viewer's timezone
             'read_at' => optional($this->read_at)->toIso8601String(),
         ];
+    }
+
+    private function currentClarificationData(): ?array
+    {
+        $data = $this->clarification_data;
+
+        if (! is_array($data) || ! is_array($data['entries'] ?? null)) {
+            return null;
+        }
+
+        $conversation = $this->relationLoaded('conversation')
+            ? $this->getRelation('conversation')
+            : $this->conversation()->first();
+
+        if (! $conversation) {
+            return null;
+        }
+
+        $entryIds = collect($data['entries'])
+            ->pluck('entry_id')
+            ->filter(fn ($id) => is_numeric($id))
+            ->map(fn ($id) => (int) $id)
+            ->unique();
+        $currentEntries = Logbook::where('student_id', $conversation->student_id)
+            ->whereIn('logbook_id', $entryIds)
+            ->get(['logbook_id', 'description'])
+            ->keyBy('logbook_id');
+
+        foreach ($data['entries'] as &$entry) {
+            if (! is_array($entry)) {
+                continue;
+            }
+
+            $current = $currentEntries->get((int) ($entry['entry_id'] ?? 0));
+            $entry['status'] = ! $current
+                ? 'unavailable'
+                : (hash_equals(
+                    (string) ($entry['description_hash'] ?? ''),
+                    hash('sha256', (string) $current->description)
+                ) ? 'open' : 'updated');
+            unset($entry['description_hash']);
+        }
+        unset($entry);
+
+        return $data;
     }
 }

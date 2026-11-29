@@ -8,12 +8,13 @@
         class="cm-ic"
         type="button"
         aria-label="Attach"
+        @if (!empty($c['clarification_draft'])) hidden @endif
     ><i class="fa-solid fa-paperclip"></i></button>
     <div class="cm-field">
         <textarea
             id="cm-input"
             rows="1"
-            placeholder="Type your message..."
+            placeholder="{{ !empty($c['clarification_draft']) ? 'Add an optional personal note...' : 'Type your message...' }}"
             maxlength="1000"
             enterkeyhint="send"
         ></textarea>
@@ -36,6 +37,7 @@
         class="cm-go"
         type="button"
         aria-label="Record voice message"
+        @if (!empty($c['clarification_draft'])) hidden @endif
     ><i class="fa-solid fa-microphone"></i></button>
 
     <div
