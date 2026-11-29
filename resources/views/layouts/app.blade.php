@@ -57,6 +57,9 @@
         rel="stylesheet"
         href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
     >
+    @if (request()->is('supervisor*'))
+        @livewireStyles
+    @endif
 </head>
 
 <body
@@ -281,6 +284,10 @@
         <div class="min-h-screen">
             @yield('content')
         </div>
+    @endif
+
+    @if (request()->is('supervisor*'))
+        @livewireScripts
     @endif
 </body>
 

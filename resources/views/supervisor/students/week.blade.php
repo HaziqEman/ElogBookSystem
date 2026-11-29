@@ -137,6 +137,7 @@
                         @else
                             <a
                                 href="/supervisor/students/{{ $student->student_id }}?week={{ $chip['number'] }}#logbook"
+                                data-no-ajax
                                 title="{{ $chipTitle }}"
                                 class="{{ $chipClass[$chip['state']] }} {{ $active ? 'ring-2 ring-[#2F5BFF] ring-offset-2' : '' }} relative flex min-h-[40px] min-w-[50px] items-center justify-center gap-1 rounded-xl px-3 text-sm font-extrabold transition"
                             >W{{ $chip['number'] }}@if ($chip['state'] === 'waiting')
@@ -473,49 +474,15 @@
 
                 <aside class="min-w-0 space-y-3 min-[900px]:sticky min-[900px]:top-[110px]">
                     @if ($selected['entries']->isNotEmpty())
-                        <section
-                            id="week-summary"
-                            data-url="/supervisor/students/{{ $student->student_id }}/weeks/{{ $selected['number'] }}/summary"
-                            data-auto="{{ $selected['summary'] || !$selected['sent'] ? '0' : '1' }}"
-                            class="rounded-[18px] border border-[#DDD0FB] bg-gradient-to-br from-[#F7F3FF] to-white p-4 shadow-[0_10px_26px_rgba(80,70,180,0.12)]"
-                        >
-                            <div class="mb-2 flex items-center justify-between gap-2">
-                                <div class="flex min-w-0 items-center gap-2">
-                                    <span class="flex h-8 w-8 flex-none items-center justify-center rounded-[10px] bg-[#F0EAFF] text-[#6D28D9]"><i class="fa-solid fa-wand-magic-sparkles text-sm"></i></span>
-                                    <h3 class="truncate text-sm font-extrabold">AI Weekly Summary</h3>
-                                </div>
-                                <div class="flex flex-none items-center gap-2">
-                                    <span class="rounded-full bg-white/80 px-2.5 py-1 text-[10px] font-bold text-[#5145CD]">Week {{ $selected['number'] }}</span>
-                                    <button
-                                        type="button"
-                                        data-summary-collapse
-                                        aria-controls="week-summary-body"
-                                        aria-expanded="true"
-                                        aria-label="Collapse AI weekly summary"
-                                        class="flex h-7 w-7 items-center justify-center rounded-lg text-[#6D28D9] transition hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9]"
-                                    ><i class="fa-solid fa-chevron-up text-xs" aria-hidden="true"></i></button>
-                                </div>
-                            </div>
-                            <div id="week-summary-body">
-                                @if ($selected['summary'])
-                                    @include('supervisor.students.week-summary', [
-                                        'summary' => $selected['summary'],
-                                        'missing' => $selected['missing'],
-                                        'generatedAt' => optional($selected['submission'])->ai_generated_at,
-                                        'canGenerateSummary' => $selected['sent'],
-                                    ])
-                                @elseif($selected['sent'])
-                                    <p class="text-sm text-[#5B6478]"><i class="fa-solid fa-spinner fa-spin mr-1"></i> Writing the summary...</p>
-                                @else
-                                    @include('supervisor.students.week-summary', [
-                                        'summary' => null,
-                                        'missing' => [],
-                                        'generatedAt' => null,
-                                        'canGenerateSummary' => $selected['sent'],
-                                    ])
-                                @endif
-                            </div>
-                        </section>
+                        @php $summaryGeneratedAt = optional($selected['submission'])->ai_generated_at; @endphp
+                        <livewire:supervisor.week-summary
+                            :student-id="$student->student_id"
+                            :week="$selected['number']"
+                            :summary="$selected['summary']"
+                            :missing="$selected['missing']"
+                            :generated-at="$summaryGeneratedAt ? $summaryGeneratedAt->toIso8601String() : null"
+                            :can-generate-summary="$selected['sent']"
+                        />
                     @endif
 
                     <section class="{{ $card }} space-y-4 p-4">
@@ -693,83 +660,6 @@
                 refresh();
             });
             refresh();
-
-            // AI summary: runs once automatically for a sent week, then on demand.
-            var holder = document.getElementById('week-summary');
-            var body = document.getElementById('week-summary-body');
-            var collapseButton = document.querySelector('[data-summary-collapse]');
-            var running = false;
-
-            function setSummaryExpanded(expanded) {
-                if (!body || !collapseButton) return;
-
-                body.classList.toggle('hidden', !expanded);
-                collapseButton.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-                collapseButton.setAttribute('aria-label', expanded ?
-                    'Collapse AI weekly summary' : 'Expand AI weekly summary');
-
-                var icon = collapseButton.querySelector('i');
-                if (icon) {
-                    icon.classList.toggle('fa-chevron-up', expanded);
-                    icon.classList.toggle('fa-chevron-down', !expanded);
-                }
-            }
-
-            if (collapseButton) {
-                collapseButton.addEventListener('click', function() {
-                    setSummaryExpanded(collapseButton.getAttribute('aria-expanded') !== 'true');
-                });
-            }
-
-            async function runSummary(force) {
-                if (!holder || !body || running) return;
-                running = true;
-                setSummaryExpanded(true);
-                body.innerHTML =
-                    '<p class="text-sm text-[#5B6478]"><i class="fa-solid fa-spinner fa-spin mr-1"></i> Writing the summary...</p>';
-
-                try {
-                    var token = form.querySelector('input[name="_token"]');
-                    var data = new FormData();
-                    if (force) data.append('force', '1');
-
-                    var response = await fetch(holder.getAttribute('data-url'), {
-                        method: 'POST',
-                        body: data,
-                        credentials: 'same-origin',
-                        headers: {
-                            'Accept': 'application/json',
-                            'X-CSRF-TOKEN': token ? token.value : ''
-                        }
-                    });
-                    var json = await response.json().catch(function() {
-                        return {};
-                    });
-
-                    if (response.status === 429) throw new Error(
-                        'Too many requests. Please wait a minute and try again.');
-                    if (!response.ok || !json.html) throw new Error(json.message ||
-                        'Could not write the summary.');
-
-                    body.innerHTML = json.html;
-                } catch (error) {
-                    body.innerHTML = '<p class="text-sm text-[#9F1239]">' + (error.message ||
-                            'Could not write the summary.') + '</p>' +
-                        '<button type="button" data-summary-run class="mt-2 text-xs font-bold text-[#6D28D9] hover:underline">Try again</button>';
-                } finally {
-                    running = false;
-                }
-            }
-
-            if (holder) {
-                holder.addEventListener('click', function(event) {
-                    var button = event.target.closest ? event.target.closest(
-                        '[data-summary-run]') : null;
-                    if (button) runSummary(button.getAttribute('data-force') === '1');
-                });
-
-                if (holder.getAttribute('data-auto') === '1') runSummary(false);
-            }
         })();
     </script>
 @endsection

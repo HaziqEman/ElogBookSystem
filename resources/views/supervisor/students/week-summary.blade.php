@@ -6,6 +6,9 @@
             <button
                 type="button"
                 data-summary-run
+                wire:click="generateSummary"
+                wire:loading.attr="disabled"
+                wire:target="generateSummary"
                 class="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[#CBD3E3] bg-white px-3 text-xs font-bold text-[#334155] transition hover:bg-[#F7F9FD]"
             ><i class="fa-solid fa-wand-magic-sparkles"></i> Generate summary with AI</button>
         @else
@@ -33,6 +36,9 @@
                     type="button"
                     data-summary-run
                     data-force="1"
+                    wire:click="generateSummary(true)"
+                    wire:loading.attr="disabled"
+                    wire:target="generateSummary"
                     class="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[#CBD3E3] bg-white px-3 text-xs font-bold text-[#334155] transition hover:bg-[#F7F9FD]"
                 ><i class="fa-solid fa-rotate"></i> Try AI summary again</button>
             </div>
@@ -71,6 +77,9 @@
                         type="button"
                         data-summary-run
                         data-force="1"
+                        wire:click="generateSummary(true)"
+                        wire:loading.attr="disabled"
+                        wire:target="generateSummary"
                         class="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[#CBD3E3] bg-white px-3 text-xs font-bold text-[#334155] transition hover:bg-[#F7F9FD]"
                     ><i class="fa-solid fa-rotate"></i> Regenerate summary</button>
                 @endif
@@ -164,7 +173,7 @@
                 Written by AI from the student's text only. Files are not read. Check the original entries below.
             @endif
             @if (!empty($generatedAt))
-                &middot; {{ $generatedAt->timezone(\App\Models\Attendance::TIMEZONE)->format('d M, H:i') }}
+                &middot; {{ \Carbon\Carbon::parse($generatedAt)->timezone(\App\Models\Attendance::TIMEZONE)->format('d M, H:i') }}
             @endif
         </span>
     </div>

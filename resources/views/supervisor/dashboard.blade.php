@@ -139,6 +139,7 @@
                         @if ($kpis['weeks_waiting'] > 0)
                             <a
                                 href="{{ route('supervisor.weeks.next') }}"
+                                data-no-ajax
                                 class="inline-flex min-h-10 items-center gap-2 rounded-xl bg-white px-4 text-sm font-bold text-[#1F45D6] transition hover:bg-[#F1F4FF] sm:min-h-11 sm:px-5"
                             >
                                 <i
@@ -261,6 +262,7 @@
 
                             <a
                                 href="{{ route('supervisor.students.show', ['id' => $student->student_id, 'week' => $item['oldest_week']]) }}"
+                                data-no-ajax
                                 class="flex min-h-10 items-center gap-2 rounded-xl bg-[#2F5BFF] px-4 text-sm font-bold text-white transition hover:bg-[#1F45D6]"
                             >
                                 Review week {{ $item['oldest_week'] }}
@@ -601,6 +603,7 @@
                                         {{-- A null "week" is dropped from the query string automatically --}}
                                         <a
                                             href="{{ route('supervisor.students.show', ['id' => $student->student_id, 'week' => $row['oldest_week']]) }}"
+                                            data-no-ajax
                                             class="flex min-h-9 items-center rounded-xl bg-[#2F5BFF] px-4 text-xs font-bold text-white transition hover:bg-[#1F45D6]"
                                         >
                                             {{ $row['weeks_waiting'] > 0 ? 'Review' : 'Open' }}

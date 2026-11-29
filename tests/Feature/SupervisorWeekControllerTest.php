@@ -8,12 +8,14 @@ use App\Models\Logbook;
 use App\Models\Student;
 use App\Models\Supervisor;
 use App\Models\WeekSubmission;
+use App\Livewire\Supervisor\WeekSummary as LivewireWeekSummary;
 use App\Services\WeekSummaryService;
 use Carbon\Carbon;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class SupervisorWeekControllerTest extends TestCase
@@ -103,9 +105,11 @@ class SupervisorWeekControllerTest extends TestCase
             ->get('/supervisor/students/'.$student->student_id.'?week=1')
             ->assertOk()
             ->assertSee('AI Weekly Summary')
+            ->assertSee('data-hard-load', false)
             ->assertSee('Your review')
             ->assertSee('min-[900px]:grid-cols-[minmax(0,1.35fr)_minmax(360px,1fr)]', false)
-            ->assertSee('data-summary-collapse', false)
+            ->assertSee('wire:click="toggleExpanded"', false)
+            ->assertSee('aria-controls="supervisor-week-summary-body"', false)
             ->assertSee('min-[900px]:sticky min-[900px]:top-[110px]', false)
             ->assertSee('role="group" aria-label="Review status"', false)
             ->assertSee('name="decision['.$entry->logbook_id.']"', false)
@@ -170,6 +174,44 @@ class SupervisorWeekControllerTest extends TestCase
             $multipleCount,
             "Supervisor-week queries grew from {$singleCount} to {$multipleCount} for 20 entries."
         );
+    }
+
+    public function test_livewire_week_summary_generates_cached_summary_and_collapses(): void
+    {
+        $supervisor = $this->createSupervisor();
+        $student = $this->createStudent($supervisor);
+        $submission = $this->createSubmission($student, 1, '2026-11-16 09:00:00');
+        $entry = $this->createEntry($student, 1, '2026-11-16', null);
+        $summary = [
+            'verdict' => ['flagged_count' => 0, 'total_count' => 1],
+            'flagged_entries' => [],
+            'topics' => [],
+            'days' => [[
+                'entry_id' => $entry->logbook_id,
+                'date' => '2026-11-16',
+                'summary' => 'Completed the planned implementation and testing.',
+                'flagged' => false,
+            ]],
+            'fallback' => false,
+        ];
+        $submission->update([
+            'ai_summary' => $summary,
+            'ai_hash' => app(WeekSummaryService::class)->hash(collect([$entry])),
+            'ai_generated_at' => '2026-11-17 10:00:00',
+        ]);
+
+        $this->actingAs($supervisor, 'supervisor');
+
+        Livewire::test(LivewireWeekSummary::class, [
+            'studentId' => $student->student_id,
+            'week' => 1,
+            'canGenerateSummary' => true,
+        ])
+            ->assertSee('Generate summary with AI')
+            ->call('generateSummary')
+            ->assertSet('summary', $summary)
+            ->call('toggleExpanded')
+            ->assertSet('expanded', false);
     }
 
     public function test_summary_returns_422_when_the_week_has_no_entries(): void
