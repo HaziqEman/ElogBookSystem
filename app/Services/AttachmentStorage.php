@@ -19,14 +19,16 @@ class AttachmentStorage
      *
      * @return array{file_name: string, file_path: string}
      */
-    public function store(UploadedFile $file): array
+    public function store(UploadedFile $file, ?string $randomName = null): array
     {
         $originalName = $file->getClientOriginalName();
         $extension = strtolower($file->getClientOriginalExtension());
 
         if ($this->cloudinaryConfigured()) {
             $isImageType = in_array($extension, self::IMAGE_TYPES, true);
-            $base = Str::slug(pathinfo($originalName, PATHINFO_FILENAME)) ?: 'file';
+            $base = $randomName
+                ? Str::slug($randomName)
+                : (Str::slug(pathinfo($originalName, PATHINFO_FILENAME)) ?: 'file');
 
             // Image and PDF links get their extension from Cloudinary. Other files (Word) need it in the name.
             $publicId = $base.'-'.Str::lower(Str::random(6)).($isImageType ? '' : '.'.$extension);
@@ -77,7 +79,16 @@ class AttachmentStorage
 
     public function delete(Attachment $attachment): void
     {
-        $path = (string) $attachment->file_path;
+        $this->deleteStoredPath((string) $attachment->file_path, $attachment->attachment_id);
+    }
+
+    public function deletePath(string $path): void
+    {
+        $this->deleteStoredPath($path, null);
+    }
+
+    private function deleteStoredPath(string $path, ?int $attachmentId): void
+    {
 
         if (Str::startsWith($path, ['http://', 'https://'])) {
             $this->deleteCloudinaryFile($path);
@@ -98,9 +109,10 @@ class AttachmentStorage
         $uploadDirectory = realpath(public_path('uploads'));
 
         if (! $uploadDirectory) {
-            Log::warning('Local attachment directory is missing; removing its stale database reference.', [
-                'attachment_id' => $attachment->attachment_id,
-            ]);
+            Log::warning(
+                'Local attachment directory is missing; removing its stale database reference.',
+                $attachmentId === null ? [] : ['attachment_id' => $attachmentId]
+            );
 
             return;
         }
@@ -108,10 +120,12 @@ class AttachmentStorage
         $filePath = realpath(public_path($relativePath));
 
         if (! $filePath) {
-            Log::warning('Local attachment file is missing; removing its stale database reference.', [
-                'attachment_id' => $attachment->attachment_id,
-                'file_path' => $relativePath,
-            ]);
+            Log::warning(
+                'Local attachment file is missing; removing its stale database reference.',
+                $attachmentId === null
+                    ? ['file_path' => $relativePath]
+                    : ['attachment_id' => $attachmentId, 'file_path' => $relativePath]
+            );
 
             return;
         }

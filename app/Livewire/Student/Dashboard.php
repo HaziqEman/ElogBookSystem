@@ -4,6 +4,7 @@ namespace App\Livewire\Student;
 
 use App\Http\Controllers\Student\StudentDashboardController;
 use App\Models\Student as StudentModel;
+use App\Services\AttachmentStorage;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -77,7 +78,9 @@ class Dashboard extends Component
             : self::DEFAULT_BANNER_THEME;
         $data['bannerMotto'] = $student->banner_motto ?? '';
         $data['bannerImageUrl'] = $student->banner_image_path
-            ? Storage::disk('public')->url($student->banner_image_path)
+            ? (Str::startsWith($student->banner_image_path, ['http://', 'https://'])
+                ? $student->banner_image_path
+                : Storage::disk('public')->url($student->banner_image_path))
             : null;
         $data['bannerStickerStyle'] = (bool) $student->banner_sticker_style;
         $data['bannerImageHasAlpha'] = (bool) $student->banner_image_has_alpha;
@@ -138,11 +141,24 @@ class Dashboard extends Component
             $hasAlpha = $this->imageHasTransparency($upload);
 
             try {
-                $storedPath = $upload->storeAs(
-                    'student-banners',
-                    Str::uuid().'.'.$extension,
-                    'public'
-                );
+                $storage = app(AttachmentStorage::class);
+
+                if ($storage->cloudinaryConfigured()) {
+                    $storedPath = $storage->store($upload, Str::uuid()->toString())['file_path'];
+                } elseif (app()->environment('production')) {
+                    $this->addError(
+                        'bannerUpload',
+                        'Persistent picture storage is not configured on this server.'
+                    );
+
+                    return;
+                } else {
+                    $storedPath = $upload->storeAs(
+                        'student-banners',
+                        Str::uuid().'.'.$extension,
+                        'public'
+                    );
+                }
             } catch (Throwable $exception) {
                 Log::error('Student banner upload failed.', [
                     'student_id' => $student->student_id,
@@ -313,6 +329,21 @@ class Dashboard extends Component
 
     private function deleteBannerFile(string $path): bool
     {
+        if (Str::startsWith($path, ['http://', 'https://', 'uploads/'])) {
+            try {
+                app(AttachmentStorage::class)->deletePath($path);
+
+                return true;
+            } catch (Throwable $exception) {
+                Log::error('Student banner file could not be deleted.', [
+                    'path' => $path,
+                    'exception' => $exception,
+                ]);
+
+                return false;
+            }
+        }
+
         if (! Str::startsWith($path, 'student-banners/')) {
             Log::warning('Refused to delete a student banner outside its storage directory.', [
                 'path' => $path,

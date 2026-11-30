@@ -5,16 +5,25 @@ namespace Tests\Feature;
 use App\Livewire\Student\Dashboard;
 use App\Models\Lecturer;
 use App\Models\Student;
+use App\Services\AttachmentStorage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
+use Mockery\MockInterface;
 use Tests\TestCase;
 
 class StudentBannerCustomizationTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config(['cloudinary.url' => null]);
+    }
 
     public function test_student_can_save_and_reset_only_their_own_banner_preferences(): void
     {
@@ -126,6 +135,41 @@ class StudentBannerCustomizationTest extends TestCase
             ->assertSee('student-banner-photo--sticker-transparent', false);
 
         $this->assertTrue($student->fresh()->banner_image_has_alpha);
+    }
+
+    public function test_banner_uses_cloudinary_url_and_removes_replaced_cloudinary_image(): void
+    {
+        $student = $this->createStudent('banner-cloudinary');
+        $oldUrl = 'https://res.cloudinary.com/demo/image/upload/v123/elogbook/old-banner.jpg';
+        $newUrl = 'https://res.cloudinary.com/demo/image/upload/v124/elogbook/new-banner.jpg';
+        $student->forceFill(['banner_image_path' => $oldUrl])->save();
+
+        $this->mock(AttachmentStorage::class, function (MockInterface $mock) use ($oldUrl, $newUrl): void {
+            $mock->shouldReceive('cloudinaryConfigured')
+                ->once()
+                ->andReturn(true);
+            $mock->shouldReceive('store')
+                ->once()
+                ->withArgs(fn ($file, $randomName) => $file instanceof UploadedFile
+                    && preg_match('/^[0-9a-f-]{36}$/', $randomName) === 1)
+                ->andReturn([
+                    'file_name' => 'banner.jpg',
+                    'file_path' => $newUrl,
+                ]);
+            $mock->shouldReceive('deletePath')
+                ->once()
+                ->with($oldUrl);
+        });
+
+        $this->actingAs($student, 'student');
+
+        Livewire::test(Dashboard::class)
+            ->set('bannerUpload', UploadedFile::fake()->image('banner.jpg')->size(100))
+            ->call('saveBanner', 'blue', 'Cloud-backed banner', false)
+            ->assertHasNoErrors()
+            ->assertSee($newUrl, false);
+
+        $this->assertSame($newUrl, $student->fresh()->banner_image_path);
     }
 
     public function test_student_banner_customizer_renders_the_themes_picture_controls_and_preview(): void
