@@ -34,18 +34,18 @@ document.addEventListener('keydown', function (event) {
     // applyBannerDismiss();
   
    
-    var form = byId('logbook-form');
-    var dateInput = form ? form.querySelector('input[name="activity_date"]') : null;
-    var weekInput = form ? form.querySelector('[name="week_no"]') : null;
-    var weekHint = byId('week-hint');
-    var dateHint = byId('date-hint');
-    var submitBtn = byId('submit-entry-btn');
-    var firstMonday = form ? form.getAttribute('data-first-monday') : '';
-    var totalWeeks = form ? parseInt(form.getAttribute('data-total-weeks'), 10) || 14 : 14;
-    var todayKey = form ? form.getAttribute('data-today') : '';
-    var workingDays = form
-        ? (form.getAttribute('data-working-days') || '1,2,3,4,5').split(',').map(function (day) { return parseInt(day, 10); })
-        : [];
+    var form = null;
+    var dateInput = null;
+    var weekInput = null;
+    var weekHint = null;
+    var dateHint = null;
+    var submitBtn = null;
+    var firstMonday = '';
+    var totalWeeks = 14;
+    var todayKey = '';
+    var workingDays = [];
+    var descField = null;
+    var descError = null;
 
     function entryDates() {
         var holder = byId('entry-dates');
@@ -115,16 +115,9 @@ document.addEventListener('keydown', function (event) {
         if (submitBtn) submitBtn.disabled = !!problem;
     }
 
-    if (dateInput) {
-        dateInput.addEventListener('change', onDate);
-        onDate();
-    }
-
     window.addEventListener('pageshow', onDate);
 
     // The description is the real entry, so it needs real content. Show a red note instead of failing silently.
-    var descField = byId('description-field');
-    var descError = byId('description-error');
     var DESC_MIN = 10; // keep the same as 'min:10' in LogbookController
 
     function descProblem() {
@@ -146,24 +139,52 @@ document.addEventListener('keydown', function (event) {
         }
     }
 
-    if (form && descField) {
-        // Capture phase, so this runs before the shared async submit script and can stop it.
-        form.addEventListener('submit', function (event) {
-            var problem = descProblem();
+    function refreshLogbookForm() {
+        form = byId('logbook-form');
+        dateInput = form ? form.querySelector('input[name="activity_date"]') : null;
+        weekInput = form ? form.querySelector('[name="week_no"]') : null;
+        weekHint = byId('week-hint');
+        dateHint = byId('date-hint');
+        submitBtn = byId('submit-entry-btn');
+        firstMonday = form ? form.getAttribute('data-first-monday') : '';
+        totalWeeks = form ? parseInt(form.getAttribute('data-total-weeks'), 10) || 14 : 14;
+        todayKey = form ? form.getAttribute('data-today') : '';
+        workingDays = form
+            ? (form.getAttribute('data-working-days') || '1,2,3,4,5').split(',').map(function (day) { return parseInt(day, 10); })
+            : [];
+        descField = byId('description-field');
+        descError = byId('description-error');
 
-            if (problem) {
-                event.preventDefault();
-                event.stopImmediatePropagation();
-                showDescError(problem);
-                descField.focus();
-            }
-        }, true);
+        if (dateInput && !dateInput.__studentDashboardDateBound) {
+            dateInput.addEventListener('change', onDate);
+            dateInput.__studentDashboardDateBound = true;
+        }
+        if (form && descField && !form.__studentDashboardValidationBound) {
+            // Capture phase, so this runs before the shared async submit script and can stop it.
+            form.addEventListener('submit', function (event) {
+                var problem = descProblem();
 
-        descField.addEventListener('input', function () {
-            if (!descError || descError.classList.contains('hidden')) return;
-            showDescError(descProblem());
-        });
+                if (problem) {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    showDescError(problem);
+                    descField.focus();
+                }
+            }, true);
+            form.__studentDashboardValidationBound = true;
+        }
+        if (descField && !descField.__studentDashboardInputBound) {
+            descField.addEventListener('input', function () {
+                if (!descError || descError.classList.contains('hidden')) return;
+                showDescError(descProblem());
+            });
+            descField.__studentDashboardInputBound = true;
+        }
+        onDate();
     }
+
+    document.addEventListener('livewire:navigated', refreshLogbookForm);
+    refreshLogbookForm();
 
     function openEntry(focusName, date) {
         var panel = byId('new-entry');

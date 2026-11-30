@@ -11,6 +11,7 @@
         data-count-url="/{{ $role }}/notifications/unread-count"
         data-list-url="/{{ $role }}/notifications"
         data-read-all-url="/{{ $role }}/notifications/read-all"
+        title="Notifications"
         aria-label="Notifications"
         aria-haspopup="true"
         aria-expanded="false"

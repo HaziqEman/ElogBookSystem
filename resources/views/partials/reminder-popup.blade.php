@@ -1,18 +1,20 @@
-<div
-    id="reminder-popup"
-    data-student="{{ $reminderStudentId ?? '' }}"
-    data-identity="{{ $reminderIdentity ?? $reminderStudentId ?? '' }}"
-    data-role="{{ $reminderRole ?? 'student' }}"
-    data-endpoint="{{ $reminderEndpoint ?? '/student/dashboard/reminders' }}"
-    data-eyebrow="{{ $reminderEyebrow ?? 'Your daily brief' }}"
-    data-heading="{{ $reminderHeading ?? 'A few things need you' }}"
-    data-count-label="{{ $reminderCountLabel ?? 'reminder' }}"
-    data-count-label-plural="{{ $reminderCountLabelPlural ?? 'reminders' }}"
-    class="hidden"
-    role="region"
-    aria-label="{{ ($reminderRole ?? 'student') === 'lecturer' ? 'Lecturer daily brief' : 'Student reminders' }}"
-    aria-live="polite"
-></div>
+@persist('reminder-popup')
+    <div
+        id="reminder-popup"
+        data-student="{{ $reminderStudentId ?? '' }}"
+        data-identity="{{ $reminderIdentity ?? $reminderStudentId ?? '' }}"
+        data-role="{{ $reminderRole ?? 'student' }}"
+        data-endpoint="{{ $reminderEndpoint ?? '/student/dashboard/reminders' }}"
+        data-eyebrow="{{ $reminderEyebrow ?? 'Your daily brief' }}"
+        data-heading="{{ $reminderHeading ?? 'A few things need you' }}"
+        data-count-label="{{ $reminderCountLabel ?? 'reminder' }}"
+        data-count-label-plural="{{ $reminderCountLabelPlural ?? 'reminders' }}"
+        class="hidden"
+        role="region"
+        aria-label="{{ ($reminderRole ?? 'student') === 'lecturer' ? 'Lecturer daily brief' : 'Student reminders' }}"
+        aria-live="polite"
+    ></div>
+@endpersist
 
 <style>
     #reminder-popup {

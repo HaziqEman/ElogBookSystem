@@ -1,5 +1,19 @@
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
+@php
+    $showDashboardShell =
+        request()->is('student*') ||
+        request()->is('lecturer*') ||
+        request()->is('supervisor*') ||
+        request()->is('admin*');
+    $isMessagesPage =
+        request()->is('student/messages*') ||
+        request()->is('lecturer/messages*') ||
+        request()->is('supervisor/messages*');
+@endphp
+<html
+    lang="{{ str_replace('_', '-', app()->getLocale()) }}"
+    data-layout="{{ $isMessagesPage ? 'focus' : 'standard' }}"
+>
 
 <head>
     <meta charset="utf-8">
@@ -57,7 +71,7 @@
         rel="stylesheet"
         href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
     >
-    @if (request()->is('supervisor*') || request()->is('lecturer/students/*'))
+    @if ($showDashboardShell)
         @livewireStyles
     @endif
 </head>
@@ -67,48 +81,42 @@
     @if (request()->is('student*')) style="font-family:'Plus Jakarta Sans',ui-sans-serif,system-ui,sans-serif" @endif
 >
 
-    @php
-        $showDashboardShell =
-            request()->is('student*') ||
-            request()->is('lecturer*') ||
-            request()->is('supervisor*') ||
-            request()->is('admin*');
-    @endphp
-
     @if ($showDashboardShell)
-        <div class="fixed inset-0 flex flex-col overflow-hidden">
+        <div class="fixed inset-0 flex flex-col overflow-hidden dashboard-shell">
             {{-- Top simulator bar --}}
-            <div
-                class="flex shrink-0 flex-wrap items-center justify-between gap-2 bg-slate-900 px-3 py-2 text-xs text-white shadow-inner md:px-4"
-                style="padding-top: max(0.5rem, env(safe-area-inset-top)); padding-left: max(0.75rem, env(safe-area-inset-left)); padding-right: max(0.75rem, env(safe-area-inset-right));"
-            >
-                <div class="flex items-center gap-2">
-                    <a
-                        href="{{ route('login.home') }}"
-                        title="Return to the login page to access another system module."
-                        class="cursor-pointer rounded-sm bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-slate-950 transition hover:bg-amber-400 md:text-xs"
-                    >PROPOSAL SIMULATOR</a>
-                    <p class="hidden sm:block">Click roles to switch portal views:</p>
+            @persist('proposal-simulator-bar')
+                <div
+                    class="dashboard-simulator-bar flex shrink-0 flex-wrap items-center justify-between gap-2 bg-slate-900 px-3 py-2 text-xs text-white shadow-inner md:px-4"
+                    style="padding-top: max(0.5rem, env(safe-area-inset-top)); padding-left: max(0.75rem, env(safe-area-inset-left)); padding-right: max(0.75rem, env(safe-area-inset-right));"
+                >
+                    <div class="flex items-center gap-2">
+                        <a
+                            href="{{ route('login.home') }}"
+                            title="Return to the login page to access another system module."
+                            class="cursor-pointer rounded-sm bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-slate-950 transition hover:bg-amber-400 md:text-xs"
+                        >PROPOSAL SIMULATOR</a>
+                        <p class="hidden sm:block">Click roles to switch portal views:</p>
+                    </div>
+                    <div class="flex flex-wrap gap-1.5 md:gap-2">
+                        <a
+                            href="{{ route('module.switch', ['role' => 'student']) }}"
+                            class="{{ request()->is('student*') ? 'bg-blue-600 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600' }} rounded px-2 py-1 text-[11px] font-semibold transition md:px-3 md:text-xs"
+                        >Student<span class="hidden sm:inline"> Module</span></a>
+                        <a
+                            href="{{ route('module.switch', ['role' => 'lecturer']) }}"
+                            class="{{ request()->is('lecturer*') ? 'bg-blue-600 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600' }} rounded px-2 py-1 text-[11px] font-semibold transition md:px-3 md:text-xs"
+                        >Lecturer<span class="hidden sm:inline"> Module</span></a>
+                        <a
+                            href="{{ route('module.switch', ['role' => 'supervisor']) }}"
+                            class="{{ request()->is('supervisor*') ? 'bg-blue-600 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600' }} rounded px-2 py-1 text-[11px] font-semibold transition md:px-3 md:text-xs"
+                        >Supervisor<span class="hidden sm:inline"> Module</span></a>
+                        <a
+                            href="{{ route('module.switch', ['role' => 'admin']) }}"
+                            class="{{ request()->is('admin*') ? 'bg-blue-600 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600' }} rounded px-2 py-1 text-[11px] font-semibold transition md:px-3 md:text-xs"
+                        >Admin<span class="hidden sm:inline"> Module</span></a>
+                    </div>
                 </div>
-                <div class="flex flex-wrap gap-1.5 md:gap-2">
-                    <a
-                        href="{{ route('module.switch', ['role' => 'student']) }}"
-                        class="{{ request()->is('student*') ? 'bg-blue-600 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600' }} rounded px-2 py-1 text-[11px] font-semibold transition md:px-3 md:text-xs"
-                    >Student<span class="hidden sm:inline"> Module</span></a>
-                    <a
-                        href="{{ route('module.switch', ['role' => 'lecturer']) }}"
-                        class="{{ request()->is('lecturer*') ? 'bg-blue-600 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600' }} rounded px-2 py-1 text-[11px] font-semibold transition md:px-3 md:text-xs"
-                    >Lecturer<span class="hidden sm:inline"> Module</span></a>
-                    <a
-                        href="{{ route('module.switch', ['role' => 'supervisor']) }}"
-                        class="{{ request()->is('supervisor*') ? 'bg-blue-600 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600' }} rounded px-2 py-1 text-[11px] font-semibold transition md:px-3 md:text-xs"
-                    >Supervisor<span class="hidden sm:inline"> Module</span></a>
-                    <a
-                        href="{{ route('module.switch', ['role' => 'admin']) }}"
-                        class="{{ request()->is('admin*') ? 'bg-blue-600 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600' }} rounded px-2 py-1 text-[11px] font-semibold transition md:px-3 md:text-xs"
-                    >Admin<span class="hidden sm:inline"> Module</span></a>
-                </div>
-            </div>
+            @endpersist
 
             <div class="relative flex min-h-0 flex-1 overflow-hidden">
                 {{-- Dark overlay (phones only, shown when the drawer is open) --}}
@@ -181,29 +189,33 @@
                     $dashboardHref = '/' . request()->segment(1) . '/dashboard';
                 @endphp
 
-                <x-dashboard.sidebar
-                    :display-name="$displayName"
-                    :role-short="$roleShort"
-                    :supervisor-name="$supervisorName"
-                    :industry-name="$industryName"
-                    :current-supervisor="$currentSupervisor"
-                    :nav-items="$navItems"
-                />
+                @persist('dashboard-sidebar')
+                    <x-dashboard.sidebar
+                        :display-name="$displayName"
+                        :role-short="$roleShort"
+                        :supervisor-name="$supervisorName"
+                        :industry-name="$industryName"
+                        :current-supervisor="$currentSupervisor"
+                        :nav-items="$navItems"
+                    />
+                @endpersist
 
                 {{-- TOP BAR + MAIN CONTENT --}}
-                <main class="flex min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
-                    <x-dashboard.header
-                        :page-title="$pageTitle"
-                        :portal-name="$portalName"
-                        :today-label="$todayLabel"
-                        :display-name="$displayName"
-                        :role-label="$roleLabel"
-                        :dashboard-href="$dashboardHref"
-                    />
+                <main class="dashboard-main flex min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
+                    @persist('dashboard-header')
+                        <x-dashboard.header
+                            :page-title="$pageTitle"
+                            :portal-name="$portalName"
+                            :today-label="$todayLabel"
+                            :display-name="$displayName"
+                            :role-label="$roleLabel"
+                            :dashboard-href="$dashboardHref"
+                        />
+                    @endpersist
 
                     <div
                         id="page-content"
-                        class="mx-auto w-full max-w-7xl flex-1 p-4 md:p-8"
+                        class="dashboard-page-content mx-auto w-full max-w-7xl flex-1 p-4 md:p-8"
                         style="padding-bottom: max(1rem, env(safe-area-inset-bottom));"
                     >
 
@@ -238,6 +250,9 @@
 
         <script>
             (function() {
+                if (window.__dashboardSidebarBound) return;
+                window.__dashboardSidebarBound = true;
+
                 var sidebar = document.getElementById('sidebar');
                 var overlay = document.getElementById('sidebar-overlay');
                 var openBtn = document.getElementById('sidebar-toggle');
@@ -260,8 +275,8 @@
                 overlay.addEventListener('click', closeMenu);
                 if (closeBtn) closeBtn.addEventListener('click', closeMenu);
 
-                sidebar.querySelectorAll('a').forEach(function(link) {
-                    link.addEventListener('click', closeMenu);
+                sidebar.addEventListener('click', function(event) {
+                    if (event.target.closest('a')) closeMenu();
                 });
 
                 document.addEventListener('keydown', function(e) {
@@ -286,7 +301,7 @@
         </div>
     @endif
 
-    @if (request()->is('supervisor*') || request()->is('lecturer/students/*'))
+    @if ($showDashboardShell)
         @livewireScripts
     @endif
 </body>

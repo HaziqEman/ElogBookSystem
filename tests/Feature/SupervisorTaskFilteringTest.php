@@ -4,9 +4,11 @@ namespace Tests\Feature;
 
 use App\Models\Attendance;
 use App\Models\Lecturer;
+use App\Models\Logbook;
 use App\Models\Student;
 use App\Models\Supervisor;
 use App\Models\Todo;
+use App\Models\WeekSubmission;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -60,7 +62,11 @@ class SupervisorTaskFilteringTest extends TestCase
             ->assertOk()
             ->assertSee('Current task')
             ->assertDontSee('Overdue task')
-            ->assertDontSee('Completed task');
+            ->assertDontSee('Completed task')
+            ->assertSee('data-live-nav', false)
+            ->assertSee('Updating tasks...')
+            ->assertSee('x-bind:aria-busy="loading.toString()"', false)
+            ->assertSee('#task-list nav a', false);
 
         $this->get(route('supervisor.tasks.index', ['filter' => 'overdue']))
             ->assertOk()
@@ -101,6 +107,37 @@ class SupervisorTaskFilteringTest extends TestCase
             ->assertSee('Completed task')
             ->assertDontSee('Current task')
             ->assertDontSee('Overdue task');
+    }
+
+    public function test_dashboard_shows_an_animated_filterable_review_queue_with_quick_preview(): void
+    {
+        $now = Carbon::now(Attendance::TIMEZONE);
+        WeekSubmission::create([
+            'student_id' => $this->student->student_id,
+            'week_no' => 1,
+            'sent_at' => $now->copy()->subDays(9),
+        ]);
+        Logbook::create([
+            'student_id' => $this->student->student_id,
+            'week_no' => 1,
+            'title' => 'Pending dashboard entry',
+            'description' => 'Preview details for a pending entry.',
+            'activity_date' => $now->copy()->subDays(12)->toDateString(),
+            'status' => 'Pending',
+            'supervisor_status' => null,
+        ]);
+
+        $this->actingAs($this->supervisor, 'supervisor')
+            ->get(route('supervisor.dashboard'))
+            ->assertOk()
+            ->assertSee('Review queue')
+            ->assertDontSee('Student progress')
+            ->assertSee('data-kpi-filter="waiting"', false)
+            ->assertSee('data-kpi-filter="validated"', false)
+            ->assertSee('data-queue-row', false)
+            ->assertSee('data-queue-preview', false)
+            ->assertSee('Pending dashboard entry')
+            ->assertSee('Quick review Test Student');
     }
 
     private function createTask(string $title, ?string $dueDate, bool $isDone = false): Todo

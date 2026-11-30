@@ -13,7 +13,6 @@ use App\Services\WeekPlanner;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\View\View;
@@ -22,11 +21,9 @@ class SupervisorController extends Controller
 {
     private const OVERDUE_DAYS = 7;
 
-    private const PER_PAGE = 8;
-
     private const REVIEW_QUEUE_SIZE = 6;
 
-    private const FILTERS = ['all', 'pending', 'revision', 'uptodate'];
+    private const FILTERS = ['all', 'pending', 'waiting', 'overdue', 'validated', 'revision', 'uptodate'];
 
     public function dashboard(Request $request): View
     {
@@ -90,6 +87,7 @@ class SupervisorController extends Controller
             'revision' => $batches->sum('revision'),
             'overdue' => $waiting->where('priority', 'High')->count(),
             'sent_entries' => $batches->sum('total'),
+            'weeks_sent' => $batches->count(),
         ];
         $kpis['reviewed_rate'] = $kpis['sent_entries'] > 0
             ? (int) round($kpis['validated'] / $kpis['sent_entries'] * 100)
@@ -189,10 +187,35 @@ class SupervisorController extends Controller
             ];
         });
 
-        // One row per student for the progress table.
+        $oldestWaitingByStudent = $waiting
+            ->groupBy(fn ($batch) => $batch['student']->student_id)
+            ->map(fn ($weeks) => $weeks->sortBy(fn ($batch) => $batch['sent_at']?->timestamp ?? PHP_INT_MAX)->first());
+
+        $quickReviewEntries = collect();
+
+        if ($oldestWaitingByStudent->isNotEmpty()) {
+            $oldestWaitingPairs = $oldestWaitingByStudent
+                ->map(fn ($batch, $studentId) => $studentId.'-'.$batch['week'])
+                ->flip();
+
+            $quickReviewEntries = Logbook::query()
+                ->whereIn('student_id', $oldestWaitingByStudent->keys())
+                ->whereIn('week_no', $oldestWaitingByStudent->pluck('week')->unique())
+                ->where(function ($query) {
+                    $query->whereNull('supervisor_status')
+                        ->orWhere('supervisor_status', Logbook::SUPERVISOR_STATUS_PENDING);
+                })
+                ->orderBy('activity_date')
+                ->get(['logbook_id', 'student_id', 'week_no', 'title', 'description', 'activity_date'])
+                ->filter(fn ($entry) => $oldestWaitingPairs->has($entry->student_id.'-'.$entry->week_no))
+                ->groupBy(fn ($entry) => $entry->student_id.'-'.$entry->week_no);
+        }
+
+        // One row per student for the review queue.
         $rows = $students->map(function ($student) use ($batches, $inProgress) {
             $mine = $batches->where('student.student_id', $student->student_id);
             $waitingWeeks = $mine->where('pending', '>', 0);
+            $oldestWaiting = $waitingWeeks->sortBy(fn ($batch) => $batch['sent_at']?->timestamp ?? PHP_INT_MAX)->first();
             $pending = $mine->sum('pending');
             $validated = $mine->sum('validated');
             $revision = $mine->sum('revision');
@@ -211,44 +234,45 @@ class SupervisorController extends Controller
                 'validated_rate' => $total > 0 ? (int) round($validated / $total * 100) : null,
                 'revision' => $revision,
                 'total' => $total,
-                'oldest_days' => $waitingWeeks->max('wait_days'),
-                'oldest_week' => $waitingWeeks
-                    ->sortBy(fn ($b) => $b['sent_at'] ? $b['sent_at']->timestamp : 0)
-                    ->first()['week'] ?? null,
+                'oldest_days' => $oldestWaiting['wait_days'] ?? null,
+                'oldest_week' => $oldestWaiting['week'] ?? null,
                 'last_sent' => $mine->max(fn ($b) => $b['sent_at'] ? $b['sent_at']->timestamp : 0),
                 'live' => $inProgress->firstWhere('student.student_id', $student->student_id),
                 'review_label' => $label,
             ];
         });
 
-        // Search + filter + paginate the student table.
+        $rows = $rows->map(function ($row) use ($oldestWaitingByStudent, $quickReviewEntries) {
+            $studentId = $row['student']->student_id;
+            $batch = $oldestWaitingByStudent->get($studentId);
+            $entries = $batch
+                ? $quickReviewEntries->get($studentId.'-'.$batch['week'], collect())
+                : collect();
+
+            $row['priority'] = $row['pending'] > 0
+                ? (($row['oldest_days'] ?? 0) >= self::OVERDUE_DAYS ? 'Overdue' : 'Waiting')
+                : null;
+            $row['quick_review_entries'] = $entries
+                ->take(5)
+                ->map(fn ($entry) => [
+                    'id' => $entry->logbook_id,
+                    'date' => Carbon::parse($entry->activity_date)->format('d M Y'),
+                    'title' => $entry->title,
+                    'description' => $entry->description,
+                ])
+                ->values()
+                ->all();
+            $row['quick_review_more'] = max(0, $entries->count() - 5);
+
+            return $row;
+        });
+
         $q = trim((string) $request->query('q', ''));
         $filter = (string) $request->query('filter', 'all');
         $filter = in_array($filter, self::FILTERS, true) ? $filter : 'all';
-        $table = $rows;
-
-        if ($q !== '') {
-            $needle = mb_strtolower($q);
-            $table = $table->filter(fn ($r) => str_contains(mb_strtolower((string) $r['student']->name), $needle)
-                || str_contains(mb_strtolower((string) $r['student']->matric_no), $needle));
-        }
-
-        $table = match ($filter) {
-            'pending' => $table->filter(fn ($r) => $r['pending'] > 0),
-            'revision' => $table->filter(fn ($r) => $r['revision'] > 0),
-            'uptodate' => $table->filter(fn ($r) => $r['review_label'] === 'Up to date'),
-            default => $table,
-        };
-
-        $table = $table->sortByDesc('pending')->values();
-        $page = LengthAwarePaginator::resolveCurrentPage();
-        $studentRows = new LengthAwarePaginator(
-            $table->forPage($page, self::PER_PAGE)->values(),
-            $table->count(),
-            self::PER_PAGE,
-            $page,
-            ['path' => $request->url(), 'query' => $request->query(), 'fragment' => 'students']
-        );
+        $reviewQueue = $rows
+            ->sortByDesc(fn ($row) => [$row['pending'] > 0 ? 1 : 0, $row['oldest_days'] ?? 0])
+            ->values();
 
         // Tasks this supervisor assigned. Students' own tasks have supervisor_id = null, so they never show here.
         $todayKey = $today->toDateString();
@@ -295,8 +319,7 @@ class SupervisorController extends Controller
             'needsReview' => $needsReview,
             'inProgress' => $inProgress,
             'trend' => $trend,
-            'students' => $studentRows,
-            'totalStudents' => $rows->count(),
+            'reviewQueue' => $reviewQueue,
             'q' => $q,
             'filter' => $filter,
             'taskCounts' => $taskCounts,

@@ -1,5 +1,8 @@
 <script>
                                 (function() {
+                                    if (window.__dashboardProfileMenuBound) return;
+                                    window.__dashboardProfileMenuBound = true;
+
                                     var wrap = document.getElementById('profile-wrap');
                                     var btn = document.getElementById('profile-btn');
                                     var menu = document.getElementById('profile-menu');

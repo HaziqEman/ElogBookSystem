@@ -117,6 +117,29 @@ class AppLayoutRenderTest extends TestCase
         $this->assertLayoutJavascriptElements($html, true);
     }
 
+    public function test_lecturer_supervisor_marks_page_uses_the_same_navigable_layout(): void
+    {
+        $lecturer = Lecturer::create([
+            'name' => 'Layout Test Lecturer Marks',
+            'email' => 'layout-lecturer-marks@example.test',
+            'password' => Hash::make('password'),
+            'faculty' => 'Test Faculty',
+        ]);
+
+        $response = $this->actingAs($lecturer, 'lecturer')->get('/lecturer/evaluations');
+
+        $response->assertOk();
+
+        $html = $response->getContent();
+        $this->assertNavigationItems($html, [
+            ['href' => '/lecturer/dashboard', 'label' => 'Dashboard'],
+            ['href' => '/lecturer/messages', 'label' => 'Messages'],
+            ['href' => '/lecturer/evaluations', 'label' => 'Supervisor Marks'],
+        ], '/lecturer/evaluations');
+        $this->assertNotificationMarkup($html, 'lecturer');
+        $this->assertLayoutJavascriptElements($html, true);
+    }
+
     public function test_supervisor_layout_renders_navigation_notifications_profile_and_javascript_hooks(): void
     {
         $supervisor = Supervisor::create([
@@ -160,9 +183,11 @@ class AppLayoutRenderTest extends TestCase
             $isActive = str_contains($matches[0] ?? '', 'aria-current="page"');
             $shouldBeActive = $item['href'] === $activeHref;
             $this->assertSame($shouldBeActive, $isActive, "Unexpected active state for {$item['href']}.");
+            $this->assertStringContainsString('wire:navigate.hover', $matches[0] ?? '');
+            $this->assertStringContainsString('data-route-matches=', $matches[0] ?? '');
 
             if ($shouldBeActive) {
-                $this->assertStringContainsString('bg-white/15', $matches[0] ?? '');
+                $this->assertStringContainsString('data-current="true"', $matches[0] ?? '');
             }
         }
     }
@@ -239,6 +264,7 @@ class AppLayoutRenderTest extends TestCase
             $this->assertStringContainsString('id="'.$id.'"', $html, "Expected JavaScript hook #{$id}.");
         }
 
+        $this->assertStringContainsString('livewire.js', $html);
         $this->assertStringContainsString("overlay.id = 'nav-spinner'", $html);
         $this->assertStringContainsString("getElementById('cm-root')", $html);
     }

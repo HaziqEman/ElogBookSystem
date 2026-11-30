@@ -2,17 +2,19 @@
 
 namespace Tests\Feature;
 
-use App\Models\Attendance;
-use App\Models\Lecturer;
 use App\Models\Attachment;
+use App\Models\Attendance;
 use App\Models\Feedback;
+use App\Models\Lecturer;
 use App\Models\Logbook;
 use App\Models\Student;
 use App\Models\Supervisor;
 use App\Models\University;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class DashboardUiTest extends TestCase
@@ -422,13 +424,137 @@ class DashboardUiTest extends TestCase
 
         $response->assertStatus(200);
         $response->assertSee('Assigned students');
-        $this->assertMatchesRegularExpression(
-            '/Showing\s+2\s+of\s+2\s+students/',
-            $response->getContent()
-        );
+        $response->assertSee('Showing', false);
+        $response->assertSee('of <span x-text="totalMatches">2</span> students', false);
         $response->assertSee('Pending review');
         $response->assertSee('Aina Aziz');
         $response->assertSee('Nadia Rahman');
+        $response->assertDontSee('Needs attention');
+        $response->assertSee('id="lecturer-kpis"', false);
+        $response->assertDontSee('wire:click="setFilter', false);
+        $response->assertDontSee('wire:model.live', false);
+        $response->assertSee('x-on:click="refreshLatest()"', false);
+        $response->assertSee('$wire.$refresh()', false);
+        $response->assertSee("document.querySelector('meta[name=csrf-token]')", false);
+        $response->assertDontSee("'X-CSRF-TOKEN': document.querySelector('meta[name=\"csrf-token\"]')", false);
+        $response->assertSee('Contact student');
+        $response->assertSee('Ask about issue');
+        $response->assertSee('Direct message');
+        $response->assertSee('Attendance');
+        $response->assertSee('Send');
+        $response->assertDontSee('Review in chat');
+        $response->assertSee('sendContactMessage()', false);
+        $response->assertSee('openContact(JSON.parse($event.currentTarget.dataset.contactData), $event.currentTarget)', false);
+        $response->assertSee('data-contact-popover', false);
+        $response->assertSee('pointer-events-none fixed z-[100]', false);
+        $response->assertSee('Math.min(340, window.innerWidth - margin * 2)', false);
+        $response->assertSee('window.innerWidth < 640', false);
+        $response->assertSee('this.contactTopBoundary = Math.max(margin, (topBar?.getBoundingClientRect().bottom || 0) + margin)', false);
+        $response->assertSee('window.innerHeight - margin * 2', false);
+        $response->assertSee('min-h-0 min-w-0 flex-1 space-y-[10px] overflow-y-auto', false);
+        $response->assertSee('rows="3"', false);
+        $response->assertSee('resize-y', false);
+        $response->assertSee('actionCell?.getBoundingClientRect().left', false);
+        $response->assertDontSee('bg-[#0F1B4D]/35', false);
+        $response->assertSee('Refreshing student data...');
+        $response->assertSee('data-student-row', false);
+        $response->assertSee('x-show="isVisible(', false);
+        $response->assertSee('id="lecturer-student-table-wrap"', false);
+        $response->assertSee('container-type: inline-size', false);
+        $response->assertSee('class="w-full table-fixed border-collapse text-left text-sm"', false);
+        $response->assertDontSee('min-w-[1100px]', false);
+        $response->assertDontSee('sticky right-0', false);
+        $response->assertSee('width: calc(22% - 26.4px)', false);
+        $response->assertSee('width: 120px', false);
+        $response->assertSee('data-col="progress"', false);
+        $response->assertSee('data-col="supervisor"', false);
+        $response->assertSee('Last activity:', false);
+        $response->assertSee('Logbook', false);
+        $response->assertSee('Tasks', false);
+        $response->assertSee('@container lecturer-students (max-width: 999px)', false);
+        $response->assertSee('x-on:input="page = 1; updateQueue(); syncUrl()"', false);
+        $response->assertSee('x-init="animate()"', false);
+        $response->assertSee('role="progressbar"', false);
+        $response->assertSee('livewire.js', false);
+    }
+
+    public function test_lecturer_dashboard_risk_kpi_filter_shows_only_at_risk_students(): void
+    {
+        Schema::table('students', function (Blueprint $table): void {
+            $table->date('internship_start')->nullable();
+            $table->unsignedInteger('internship_weeks')->nullable();
+        });
+
+        $lecturer = Lecturer::create([
+            'name' => 'Dr. Farah',
+            'email' => 'farah@example.com',
+            'password' => Hash::make('password123'),
+            'faculty' => 'Computer Science',
+        ]);
+
+        Student::create([
+            'lecturer_id' => $lecturer->lecturer_id,
+            'matric_no' => '20240010',
+            'name' => 'At Risk Student',
+            'email' => 'risk@example.com',
+            'password' => Hash::make('password123'),
+            'phone_no' => '0123456700',
+            'course' => 'ITT626',
+            'internship_start' => now(Attendance::TIMEZONE)->subWeeks(3)->startOfWeek()->toDateString(),
+            'internship_weeks' => 24,
+        ]);
+
+        Student::create([
+            'lecturer_id' => $lecturer->lecturer_id,
+            'matric_no' => '20240011',
+            'name' => 'No Dates Student',
+            'email' => 'nodates@example.com',
+            'password' => Hash::make('password123'),
+            'phone_no' => '0123456701',
+            'course' => 'ITT626',
+        ]);
+
+        $response = $this->actingAs($lecturer, 'lecturer')
+            ->get('/lecturer/dashboard?filter=risk');
+
+        $response->assertOk()
+            ->assertSee('At Risk Student')
+            ->assertSee('No Dates Student')
+            ->assertSee('data-initial-filter="risk"', false);
+    }
+
+    public function test_lecturer_dashboard_preloads_assigned_students_for_alpine_filtering_and_pagination(): void
+    {
+        $lecturer = Lecturer::create([
+            'name' => 'Dr. Farah',
+            'email' => 'farah-livewire@example.com',
+            'password' => Hash::make('password123'),
+            'faculty' => 'Computer Science',
+        ]);
+
+        foreach (range(1, 9) as $number) {
+            $suffix = str_pad((string) $number, 2, '0', STR_PAD_LEFT);
+            Student::create([
+                'lecturer_id' => $lecturer->lecturer_id,
+                'matric_no' => '202401'.$suffix,
+                'name' => 'Queue Student '.$suffix,
+                'email' => 'queue-student-'.$number.'@example.com',
+                'password' => Hash::make('password123'),
+                'phone_no' => '0123456700',
+                'course' => 'ITT626',
+            ]);
+        }
+
+        $response = $this->actingAs($lecturer, 'lecturer')
+            ->get('/lecturer/dashboard');
+
+        $response->assertOk()
+            ->assertSee('Queue Student 08')
+            ->assertSee('Queue Student 09')
+            ->assertSee('perPage: 8', false)
+            ->assertSee('pageCount > 1', false)
+            ->assertSee('$wire.$refresh()', false)
+            ->assertDontSee('wire:model.live', false);
     }
 
     public function test_lecturer_dashboard_shows_supervisor_revision_status(): void

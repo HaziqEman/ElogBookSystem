@@ -118,6 +118,8 @@ Route::middleware('auth:lecturer')->group(function () {
     Route::get('/lecturer/messages', [LecturerMessageController::class, 'index'])->name('lecturer.messages.index');
     Route::get('/lecturer/messages/{conversation}', [LecturerMessageController::class, 'show'])->name('lecturer.messages.show');
     Route::post('/lecturer/messages/{conversation}', [LecturerMessageController::class, 'store'])->name('lecturer.messages.store');
+    Route::post('/lecturer/students/{id}/message', [LecturerMessageController::class, 'sendDashboardMessage'])
+        ->whereNumber('id')->middleware('throttle:20,1')->name('lecturer.students.message');
     Route::post('/lecturer/messages/{conversation}/clarification', [LecturerMessageController::class, 'sendClarification'])
         ->whereNumber('conversation')->middleware('throttle:20,1')->name('lecturer.messages.clarification');
 });

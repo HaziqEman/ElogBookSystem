@@ -60,6 +60,10 @@
             : [];
     @endphp
 
+    <style>
+        [x-cloak] { display: none !important; }
+    </style>
+
     <div class="portal-font space-y-4 sm:space-y-6">
 
         {{-- Flash messages --}}
@@ -99,7 +103,7 @@
 
         {{-- Hero (same pattern as the dashboard) --}}
         <section
-            class="relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#4F6BFF] via-[#5E7CFF] to-[#B7C4FF] px-5 py-5 text-white shadow-[0_14px_30px_rgba(79,107,255,0.25)] sm:rounded-[28px] sm:px-8 sm:py-7"
+            class="relative overflow-hidden rounded-[20px] bg-gradient-to-br from-[#4F6BFF] via-[#5E7CFF] to-[#B7C4FF] px-5 py-4 text-white shadow-[0_8px_20px_rgba(79,107,255,0.18)] sm:px-6"
         >
             <div
                 class="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/10"
@@ -110,21 +114,17 @@
                 aria-hidden="true"
             ></div>
 
-            <div class="relative flex flex-wrap items-center justify-between gap-4 sm:gap-6">
-                <div class="max-w-3xl">
-                    <h1 class="text-2xl font-extrabold leading-tight tracking-tight sm:text-[30px]">Tasks for your
+            <div class="relative flex flex-wrap items-center justify-between gap-3 sm:gap-5">
+                <div class="max-w-2xl">
+                    <h1 class="text-xl font-extrabold leading-tight tracking-tight sm:text-[22px]">Tasks for your
                         students</h1>
-                    <p class="mt-1.5 text-sm text-white/90 sm:text-[15px]">
-                        Assign a task with a deadline. Students see it in their to-do list, get a
-                        notification and a
-                        reminder, and you see when they finish it. You only see the tasks you assigned.
-                        Students' own
-                        tasks stay private.
+                    <p class="mt-1 text-xs text-white/90 sm:text-[13px]">
+                        Assign tasks and track completion. Only tasks you assign are shown here.
                     </p>
                 </div>
 
                 <div
-                    class="hidden h-24 w-24 flex-none items-center justify-center rounded-full bg-white/20 text-4xl lg:flex"
+                    class="hidden h-16 w-16 flex-none items-center justify-center rounded-full bg-white/20 text-2xl lg:flex"
                     aria-hidden="true"
                 >
                     <i class="fa-solid fa-list-check"></i>
@@ -258,12 +258,16 @@
                 <div
                     id="task-list"
                     data-live
-                    class="min-w-0 space-y-4 sm:space-y-5 lg:col-span-2"
+                    x-data="{ loading: false }"
+                    x-on:click="if ($event.target.closest('#task-list a')) loading = true"
+                    x-bind:aria-busy="loading.toString()"
+                    class="relative min-w-0 space-y-4 sm:space-y-5 lg:col-span-2"
                 >
                     <div class="grid grid-cols-3 gap-2 sm:gap-3.5">
                         @foreach ($kpiCards as $kpi)
                             <a
                                 href="{{ route('supervisor.tasks.index', ['filter' => $kpi['filter']]) }}"
+                                data-live-nav
                                 aria-current="{{ $filter === $kpi['filter'] ? 'page' : 'false' }}"
                                 @class([
                                 'group rounded-[20px] border bg-white p-3 shadow-[0_6px_18px_rgba(15,27,77,0.05)] transition hover:-translate-y-0.5 hover:shadow-[0_10px_24px_rgba(15,27,77,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2F5BFF] sm:px-[18px] sm:py-4',
@@ -309,6 +313,7 @@
                                 @if ($filter !== 'all')
                                     <a
                                         href="{{ route('supervisor.tasks.index', ['filter' => 'all']) }}"
+                                        data-live-nav
                                         class="rounded-full border border-[#CBD3E3] bg-white px-3 py-1 text-xs font-bold text-[#1F45D6] transition hover:bg-[#F3F5FC]"
                                     >All tasks</a>
                                 @endif
@@ -497,12 +502,31 @@
 
                         <div class="mt-4">{{ $tasks->links() }}</div>
                     </div>
+
+                    <div
+                        x-cloak
+                        x-show="loading"
+                        x-transition.opacity
+                        role="status"
+                        aria-live="polite"
+                        class="absolute inset-0 z-20 flex items-start justify-center rounded-[22px] bg-white/70 pt-20 backdrop-blur-[1px]"
+                    >
+                        <span class="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-bold text-[#334155] shadow">
+                            <i class="fa-solid fa-spinner fa-spin text-[#2F5BFF]" aria-hidden="true"></i>
+                            Updating tasks...
+                        </span>
+                    </div>
                 </div>
             </div>
         @endif
     </div>
 
     <script>
+        document.addEventListener('click', function(event) {
+            var link = event.target.closest ? event.target.closest('#task-list nav a') : null;
+            if (link) link.setAttribute('data-live-nav', '');
+        }, true);
+
         document.addEventListener('change', function(event) {
             if (event.target && event.target.id === 'task-all') {
                 document.querySelectorAll('input[name="student_ids[]"]').forEach(function(box) {

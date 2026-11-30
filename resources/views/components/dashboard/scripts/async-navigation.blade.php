@@ -1,10 +1,18 @@
 <script>
             (function() {
-                var content = document.getElementById('page-content');
-                var main = document.querySelector('main');
-                if (!content || !main) return;
+        if (window.__asyncNavigationBound) return;
+        window.__asyncNavigationBound = true;
+
+        var getContent = function() {
+            return document.getElementById('page-content');
+        };
+        var getMain = function() {
+            return document.querySelector('main');
+        };
+        if (!getContent() || !getMain()) return;
 
                 var controller = null;
+        var lastNavigationWasLivewire = false;
                 var seg = function(p) {
                     return p.split('/')[1];
                 };
@@ -33,19 +41,24 @@
                     var livewireScrollTop = null;
 
                     document.addEventListener('livewire:navigate', function() {
+                        lastNavigationWasLivewire = true;
+                        if (controller) controller.abort();
+                        hideSpinner();
                         progress('start');
                     });
                     document.addEventListener('livewire:navigating', function() {
-                        var main = document.querySelector('main');
+                        lastNavigationWasLivewire = true;
+                        var main = getMain();
                         livewireScrollTop = main ? main.scrollTop : null;
                     });
                     document.addEventListener('livewire:navigated', function() {
                         progress('done');
+                        lastNavigationWasLivewire = true;
 
                         var scrollTop = livewireScrollTop;
                         livewireScrollTop = null;
                         requestAnimationFrame(function() {
-                            var main = document.querySelector('main');
+                            var main = getMain();
                             if (main && scrollTop !== null) main.scrollTop = scrollTop;
                             window.dispatchEvent(new CustomEvent('week-navigation-complete'));
                         });
@@ -53,6 +66,7 @@
                 }
 
                 function handles(a, e) {
+                    if (a.hasAttribute('wire:navigate') || a.hasAttribute('wire:navigate.hover')) return false;
                     if (a.hasAttribute('data-live-nav')) return false;
                     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey ||
                         e.altKey) return false;
@@ -92,6 +106,8 @@
 
                 function showSpinner() {
                     hideSpinner();
+                    var content = getContent();
+                    if (!content) return;
                     content.style.position = 'relative';
 
                     var overlay = document.createElement('div');
@@ -127,6 +143,11 @@
                 function load(url, push) {
                     if (controller) controller.abort();
                     controller = new AbortController();
+
+                    var content = getContent();
+                    var main = getMain();
+                    if (!content || !main) return;
+                    lastNavigationWasLivewire = false;
 
                     // Same page, different query (e.g. ?month=...) -> keep the scroll position
                     var samePath = new URL(url, location.href).pathname === location.pathname;
@@ -208,8 +229,11 @@
                 });
 
                 window.addEventListener('popstate', function() {
+                    if (lastNavigationWasLivewire) {
+                        lastNavigationWasLivewire = false;
+                        return;
+                    }
                     if (document.getElementById('cm-root')) {
-                        location.reload();
                         return;
                     }
                     load(location.href, false);

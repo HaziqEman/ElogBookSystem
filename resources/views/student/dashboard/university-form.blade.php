@@ -243,9 +243,15 @@
 
     // A failed save redirects back to the dashboard: reopen the modal so the student sees what to fix.
     @if(old('export') && $errors->any())
-    document.addEventListener('DOMContentLoaded', function () {
+    var reopenUniversityModal = function () {
         if (typeof openUniversityModal === 'function') { openUniversityModal(); }
-    });
+    };
+    document.addEventListener('livewire:navigated', reopenUniversityModal, { once: true });
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', reopenUniversityModal, { once: true });
+    } else {
+        reopenUniversityModal();
+    }
     @endif
 })();
 </script>

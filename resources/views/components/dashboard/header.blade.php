@@ -1,7 +1,14 @@
-@props(['pageTitle', 'portalName', 'todayLabel', 'displayName', 'roleLabel', 'dashboardHref'])
+@props([
+    'pageTitle',
+    'portalName',
+    'todayLabel',
+    'displayName',
+    'roleLabel',
+    'dashboardHref',
+])
 
 <header
-    class="sticky top-0 isolate z-20 flex h-16 shrink-0 items-center justify-between gap-3 overflow-visible border-b border-indigo-100/70 bg-gradient-to-r from-white via-indigo-50/70 to-blue-50/80 px-4 shadow-sm backdrop-blur-xl md:h-[4.5rem] md:px-8"
+    class="dashboard-header messages-dashboard-header sticky top-0 isolate z-20 flex h-16 shrink-0 items-center justify-between gap-3 overflow-visible border-b border-indigo-100/70 bg-gradient-to-r from-white via-indigo-50/70 to-blue-50/80 px-4 shadow-sm backdrop-blur-xl md:h-[4.5rem] md:px-8"
 >
 
     {{-- Decorative blue and lavender wave background --}}
@@ -98,7 +105,10 @@
         </svg>
     </div>
 
-    <div class="relative z-10 flex min-w-0 items-center gap-3">
+    <div
+        class="dashboard-header-title messages-dashboard-title relative z-10 flex min-w-0 items-center gap-3"
+        @if (request()->is('student/messages*') || request()->is('lecturer/messages*') || request()->is('supervisor/messages*')) inert aria-hidden="true" @endif
+    >
         <button
             type="button"
             id="sidebar-toggle"
@@ -123,10 +133,10 @@
         </div>
     </div>
 
-    <div class="relative z-10 flex shrink-0 items-center gap-2 md:gap-3">
+    <div class="dashboard-header-actions messages-dashboard-actions relative z-10 flex shrink-0 items-center gap-2 md:gap-3">
         {{-- Today's date --}}
         <span
-            class="hidden items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600 lg:inline-flex"
+            class="hidden items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600 lg:inline-flex messages-dashboard-date"
         >
             <i class="fa-regular fa-calendar text-blue-600"></i>
             {{ $todayLabel }}
@@ -139,6 +149,9 @@
 
             <script>
                 (function() {
+                    if (window.__dashboardNotificationsBound) return;
+                    window.__dashboardNotificationsBound = true;
+
                     var wrap = document.getElementById('notif-wrap');
                     var bell = document.getElementById('notif-bell');
                     var badge = document.getElementById('notif-badge');
@@ -441,6 +454,8 @@
                 aria-haspopup="true"
                 aria-expanded="false"
                 aria-controls="profile-menu"
+                aria-label="Open profile menu"
+                title="Profile menu"
                 class="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white py-1.5 pl-1.5 pr-2.5 transition hover:bg-slate-50 md:pr-3"
             >
                 <span
