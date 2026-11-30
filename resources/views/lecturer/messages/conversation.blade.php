@@ -18,7 +18,8 @@
         'list' => ['channel' => 'private-lecturer.'.$lecturer->lecturer_id, 'partnerType' => \App\Models\Student::class, 'openBase' => null],
         'empty' => 'No students assigned yet.',
         'back' => ['href' => '/lecturer/messages', 'label' => 'All conversations'],
-        'messages' => $conversation->messages->map(fn ($m) => $m->toChatPayload())->values()->all(),
+        'messages' => $messages->map(fn ($m) => $m->toChatPayload())->values()->all(),
+        'messages_has_more' => $messagesHasMore,
         'clarification_draft' => $clarificationDraft,
         'clarification_edit_url' => $clarificationEditUrl,
     ];

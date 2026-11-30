@@ -28,6 +28,7 @@
             'empty' => 'No students assigned yet.',
             'back' => ['href' => '/supervisor/messages', 'label' => 'All conversations'],
             'messages' => $messages->map(fn($m) => $m->toChatPayload())->values()->all(),
+            'messages_has_more' => $messagesHasMore,
         ];
     @endphp
 

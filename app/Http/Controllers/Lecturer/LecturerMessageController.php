@@ -11,6 +11,7 @@ use App\Models\Logbook;
 use App\Models\Message;
 use App\Models\Student;
 use App\Services\ChatContacts;
+use App\Services\ChatService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -18,6 +19,36 @@ use Illuminate\Support\Facades\Auth;
 
 class LecturerMessageController extends Controller
 {
+    public function sendDashboardMessage(Request $request, $studentId): JsonResponse
+    {
+        $lecturer = Auth::guard('lecturer')->user();
+
+        if (! $lecturer) {
+            abort(403);
+        }
+
+        $student = Student::where('student_id', $studentId)
+            ->where('lecturer_id', $lecturer->lecturer_id)
+            ->firstOrFail();
+        $data = $request->validate([
+            'message' => ['required', 'string', 'max:1000'],
+        ]);
+
+        $conversation = Conversation::firstOrCreate([
+            'student_id' => $student->student_id,
+            'lecturer_id' => $lecturer->lecturer_id,
+        ]);
+        $message = $conversation->messages()->create([
+            'sender_type' => Lecturer::class,
+            'sender_id' => $lecturer->lecturer_id,
+            'message' => trim($data['message']),
+        ]);
+        $message->load(['sender', 'conversation']);
+        broadcast(new MessageSent($message))->toOthers();
+
+        return response()->json(['message' => $message->toChatPayload()], 201);
+    }
+
     public function index()
     {
         $lecturer = Auth::guard('lecturer')->user();
@@ -31,7 +62,7 @@ class LecturerMessageController extends Controller
         return view('lecturer.messages.index', compact('contacts', 'lecturer'));
     }
 
-    public function show(Request $request, $conversationId)
+    public function show(Request $request, $conversationId, ChatService $chat)
     {
         $lecturer = Auth::guard('lecturer')->user();
 
@@ -39,23 +70,15 @@ class LecturerMessageController extends Controller
             abort(403);
         }
 
-        $conversation = Conversation::with('student', 'messages.sender')
+        $conversation = Conversation::with('student')
             ->where('conversation_id', $conversationId)
             ->where('lecturer_id', $lecturer->lecturer_id)
             ->firstOrFail();
 
-        $conversation->messages()
-            ->where('sender_type', Student::class)
-            ->whereNull('read_at')
-            ->update(['read_at' => now()]);
-
-        $conversation->load(['messages' => function ($query) {
-            $query->with(['sender', 'conversation'])->orderBy('created_at');
-        }]);
-
-        $conversation->setRelation('messages', $conversation->messages->reject(function ($message) {
-            return $message->deleted_for_lecturer && ! $message->deleted_at;
-        }));
+        $participant = $chat->participant($conversation, 'lecturer') ?? abort(403);
+        $history = $chat->initialHistory($conversation, $participant);
+        $messages = $history['messages'];
+        $messagesHasMore = $history['has_more'];
 
         $contacts = app(ChatContacts::class)->forLecturer($lecturer, (int) $conversation->conversation_id);
         $draft = session('lecturer_clarification_drafts.'.$conversation->conversation_id);
@@ -72,6 +95,8 @@ class LecturerMessageController extends Controller
 
         return view('lecturer.messages.conversation', compact(
             'conversation',
+            'messages',
+            'messagesHasMore',
             'lecturer',
             'contacts',
             'clarificationDraft',

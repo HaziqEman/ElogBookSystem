@@ -12,6 +12,7 @@ use App\Models\Student;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class ChatControllerTest extends TestCase
@@ -39,6 +40,48 @@ class ChatControllerTest extends TestCase
             'message' => 'Hello there.',
         ]);
         Event::assertDispatched(MessageSent::class);
+    }
+
+    public function test_lecturer_can_send_a_dashboard_contact_message_to_an_assigned_student(): void
+    {
+        [$student, $lecturer, $conversation] = $this->createConversation();
+        Event::fake([MessageSent::class]);
+
+        $this->actingAs($lecturer, 'lecturer')
+            ->postJson('/lecturer/students/'.$student->student_id.'/message', [
+                'message' => '  Please update your attendance.  ',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('message.message', 'Please update your attendance.')
+            ->assertJsonPath('message.type', 'text')
+            ->assertJsonPath('message.conversation_id', $conversation->conversation_id);
+
+        $this->assertDatabaseHas('messages', [
+            'conversation_id' => $conversation->conversation_id,
+            'sender_type' => Lecturer::class,
+            'sender_id' => $lecturer->lecturer_id,
+            'message' => 'Please update your attendance.',
+        ]);
+        Event::assertDispatched(MessageSent::class);
+    }
+
+    public function test_lecturer_cannot_send_dashboard_contact_message_to_another_lecturers_student(): void
+    {
+        [$student] = $this->createConversation();
+        $otherLecturer = Lecturer::create([
+            'name' => 'Other Lecturer',
+            'email' => 'other-lecturer-'.uniqid().'@example.test',
+            'password' => Hash::make('password'),
+            'faculty' => 'Test Faculty',
+        ]);
+
+        $this->actingAs($otherLecturer, 'lecturer')
+            ->postJson('/lecturer/students/'.$student->student_id.'/message', [
+                'message' => 'Not allowed',
+            ])
+            ->assertNotFound();
+
+        $this->assertDatabaseMissing('messages', ['message' => 'Not allowed']);
     }
 
     public function test_non_participant_cannot_read_or_send_messages(): void
@@ -81,6 +124,111 @@ class ChatControllerTest extends TestCase
             ->assertJsonPath('messages.1.message_id', $globallyDeleted->message_id)
             ->assertJsonPath('messages.1.deleted', true)
             ->assertJsonCount(2, 'messages');
+    }
+
+    public function test_history_uses_the_stable_message_id_cursor_for_latest_and_older_pages(): void
+    {
+        [$student, $lecturer, $conversation] = $this->createConversation();
+        $messages = [];
+
+        for ($sequence = 1; $sequence <= 65; $sequence++) {
+            $messages[] = $this->createMessage($conversation, $lecturer, 'Message '.$sequence);
+        }
+
+        $baseUrl = '/chat/student/conversations/'.$conversation->conversation_id.'/messages';
+        $this->actingAs($student, 'student');
+
+        $this->getJson($baseUrl)
+            ->assertOk()
+            ->assertJsonCount(30, 'messages')
+            ->assertJsonPath('messages.0.message_id', $messages[35]->message_id)
+            ->assertJsonPath('messages.29.message_id', $messages[64]->message_id)
+            ->assertJsonPath('has_more', true);
+
+        $this->getJson($baseUrl.'?before='.$messages[35]->message_id)
+            ->assertOk()
+            ->assertJsonCount(30, 'messages')
+            ->assertJsonPath('messages.0.message_id', $messages[5]->message_id)
+            ->assertJsonPath('messages.29.message_id', $messages[34]->message_id)
+            ->assertJsonPath('has_more', true);
+
+        $this->getJson($baseUrl.'?before='.$messages[5]->message_id)
+            ->assertOk()
+            ->assertJsonCount(5, 'messages')
+            ->assertJsonPath('messages.0.message_id', $messages[0]->message_id)
+            ->assertJsonPath('messages.4.message_id', $messages[4]->message_id)
+            ->assertJsonPath('has_more', false);
+
+        $this->assertSame(
+            ['conversation_id', 'message_id'],
+            collect(Schema::getIndexes('messages'))->firstWhere('name', 'messages_conversation_message_cursor_idx')['columns']
+        );
+        $this->assertNull($messages[0]->refresh()->read_at);
+        $this->assertNull($messages[64]->refresh()->read_at);
+    }
+
+    public function test_history_rejects_conflicting_cursors(): void
+    {
+        [$student, , $conversation] = $this->createConversation();
+
+        $this->actingAs($student, 'student')
+            ->getJson('/chat/student/conversations/'.$conversation->conversation_id.'/messages?after=1&before=2')
+            ->assertUnprocessable();
+    }
+
+    public function test_after_cursor_returns_newer_messages_for_reconnection_catch_up(): void
+    {
+        [$student, $lecturer, $conversation] = $this->createConversation();
+        $messages = [];
+
+        for ($sequence = 1; $sequence <= 3; $sequence++) {
+            $messages[] = $this->createMessage($conversation, $lecturer, 'Message '.$sequence);
+        }
+
+        $this->actingAs($student, 'student')
+            ->getJson('/chat/student/conversations/'.$conversation->conversation_id.'/messages?after='.$messages[0]->message_id)
+            ->assertOk()
+            ->assertJsonCount(2, 'messages')
+            ->assertJsonPath('messages.0.message_id', $messages[1]->message_id)
+            ->assertJsonPath('messages.1.message_id', $messages[2]->message_id)
+            ->assertJsonPath('has_more', false);
+
+        $this->assertNull($messages[1]->refresh()->read_at);
+    }
+
+    public function test_status_refresh_returns_changed_payloads_and_ids_hidden_by_this_participant(): void
+    {
+        [$student, $lecturer, $conversation] = $this->createConversation();
+        $read = $this->createMessage($conversation, $student, 'Read status');
+        $read->update(['read_at' => now()]);
+        $hidden = $this->createMessage($conversation, $lecturer, 'Hidden status');
+        $hidden->update(['deleted_for_student' => true]);
+        $deleted = $this->createMessage($conversation, $lecturer, 'Deleted for everyone');
+        $deleted->update([
+            'deleted_at' => now(),
+            'deleted_for_student' => true,
+            'deleted_for_lecturer' => true,
+        ]);
+
+        $this->actingAs($student, 'student')
+            ->getJson('/chat/student/conversations/'.$conversation->conversation_id.'/messages?ids[]='.$read->message_id.'&ids[]='.$hidden->message_id.'&ids[]='.$deleted->message_id)
+            ->assertOk()
+            ->assertJsonPath('status_messages.0.message_id', $read->message_id)
+            ->assertJsonPath('status_messages.0.read_at', $read->read_at->toIso8601String())
+            ->assertJsonPath('status_messages.1.message_id', $deleted->message_id)
+            ->assertJsonPath('status_messages.1.deleted', true)
+            ->assertJsonPath('removed_ids.0', $hidden->message_id);
+    }
+
+    public function test_status_refresh_rejects_more_than_three_hundred_ids(): void
+    {
+        [$student, , $conversation] = $this->createConversation();
+
+        $this->actingAs($student, 'student')
+            ->getJson('/chat/student/conversations/'.$conversation->conversation_id.'/messages?'.http_build_query([
+                'ids' => range(1, 301),
+            ]))
+            ->assertUnprocessable();
     }
 
     public function test_chat_message_query_count_does_not_scale_with_twenty_messages(): void

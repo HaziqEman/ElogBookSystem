@@ -27,6 +27,7 @@
             ],
             'partner' => $c['partner'],
             'messages' => $c['messages'],
+            'messagesHasMore' => $c['messages_has_more'] ?? false,
             'draft' => $c['draft'] ?? '',
             'clarificationDraft' => $c['clarification_draft'] ?? null,
             'clarificationEditUrl' => $c['clarification_edit_url'] ?? null,
@@ -47,7 +48,7 @@
         >
             <div class="cm-side-h">
                 <span class="cm-side-ic"><i class="fa-solid fa-comment-dots"></i></span>
-                <div><b>Conversations</b><small>{{ count($contacts) }}
+                <div><b>Messages</b><small>{{ count($contacts) }}
                         {{ count($contacts) === 1 ? 'contact' : 'contacts' }}</small></div>
             </div>
             @if (!$tabs)
@@ -57,7 +58,10 @@
                         aria-label="Search"
                     ></label>
             @endif
-            <div class="cm-contacts">
+            <div
+                id="cm-contacts-list"
+                class="cm-contacts"
+            >
                 @foreach ($contacts as $ct)
                     @php $rich = array_key_exists('preview', $ct); @endphp
                     <a
@@ -104,7 +108,14 @@
             @endif
         </aside>
     @else
-        <aside class="cm-side">
+        <aside
+            class="cm-side"
+            aria-label="Conversations"
+        >
+            <div class="cm-side-h">
+                <span class="cm-side-ic"><i class="fa-solid fa-comment-dots"></i></span>
+                <div><b>Messages</b><small>0 contacts</small></div>
+            </div>
             <div class="cm-side-empty">{{ $c['empty'] ?? 'No conversations yet.' }}</div>
         </aside>
     @endif
@@ -120,7 +131,7 @@
             <header class="cm-head">
                 @if (!empty($c['back']))
                     <a
-                        class="cm-back"
+                        class="cm-back {{ !empty($c['back']['mobile_only']) ? 'cm-back-mobile-only' : '' }}"
                         href="{{ $c['back']['href'] }}"
                         aria-label="{{ $c['back']['label'] }}"
                     ><i class="fa-solid fa-arrow-left"></i></a>
@@ -195,6 +206,9 @@
 
         @include('chat.chat-dialogs')
     @endif
+    <script type="application/json" id="cm-chat-config">@json($config, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT)</script>
+    <script type="application/json" id="cm-chat-data">@json($js, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT)</script>
+    <script type="application/json" id="cm-chat-list">@json($c['list'] ?? null, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT)</script>
 </div>
 
 <script>

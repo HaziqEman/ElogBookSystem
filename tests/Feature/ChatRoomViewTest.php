@@ -24,6 +24,9 @@ class ChatRoomViewTest extends TestCase
         $response = $this->actingAs($student, 'student')->get('/student/messages');
 
         $this->assertChatPage($response, $lecturerConversation, 'student', 'lecturer', $student->student_id);
+        $response->assertSee('href="#cm-contacts-list"', false)
+            ->assertSee('href="/student/messages/supervisor"', false)
+            ->assertSee('aria-label="Back to conversations"', false);
     }
 
     public function test_lecturer_chat_page_renders_message_list_composer_and_json_config(): void
@@ -35,6 +38,7 @@ class ChatRoomViewTest extends TestCase
             ->get('/lecturer/messages/'.$lecturerConversation->conversation_id);
 
         $this->assertChatPage($response, $lecturerConversation, 'lecturer', 'student', $lecturer->lecturer_id);
+        $response->assertSee('href="/lecturer/messages/'.$lecturerConversation->conversation_id.'"', false);
     }
 
     public function test_supervisor_chat_page_renders_message_list_composer_and_json_config(): void
@@ -46,6 +50,51 @@ class ChatRoomViewTest extends TestCase
             ->get('/supervisor/messages/'.$supervisorConversation->conversation_id);
 
         $this->assertChatPage($response, $supervisorConversation, 'supervisor', 'student', $supervisor->supervisor_id);
+        $response->assertSee('href="/supervisor/messages/'.$supervisorConversation->conversation_id.'"', false);
+    }
+
+    public function test_loading_a_conversation_page_does_not_mark_messages_read(): void
+    {
+        [$student, $lecturer, $supervisor, $lecturerConversation, $supervisorConversation] = $this->createChatFixture();
+        $lecturerMessage = $this->createMessage($lecturerConversation, $lecturer);
+        $studentMessage = $this->createMessage($lecturerConversation, $student);
+        $supervisorMessage = $this->createMessage($supervisorConversation, $student);
+
+        $this->actingAs($student, 'student')->get('/student/messages')->assertOk();
+        $this->assertNull($lecturerMessage->refresh()->read_at);
+
+        $this->actingAs($lecturer, 'lecturer')
+            ->get('/lecturer/messages/'.$lecturerConversation->conversation_id)
+            ->assertOk();
+        $this->assertNull($studentMessage->refresh()->read_at);
+
+        $this->actingAs($supervisor, 'supervisor')
+            ->get('/supervisor/messages/'.$supervisorConversation->conversation_id)
+            ->assertOk();
+        $this->assertNull($supervisorMessage->refresh()->read_at);
+    }
+
+    public function test_each_role_renders_only_the_latest_thirty_messages(): void
+    {
+        [$student, $lecturer, $supervisor, $lecturerConversation, $supervisorConversation] = $this->createChatFixture();
+        $lecturerMessages = [];
+        $supervisorMessages = [];
+
+        for ($sequence = 1; $sequence <= 35; $sequence++) {
+            $lecturerMessages[] = $this->createMessage($lecturerConversation, $lecturer);
+            $supervisorMessages[] = $this->createMessage($supervisorConversation, $supervisor);
+        }
+
+        $studentResponse = $this->actingAs($student, 'student')->get('/student/messages');
+        $this->assertInitialPage($studentResponse, $lecturerMessages[5]->message_id, $lecturerMessages[34]->message_id);
+
+        $lecturerResponse = $this->actingAs($lecturer, 'lecturer')
+            ->get('/lecturer/messages/'.$lecturerConversation->conversation_id);
+        $this->assertInitialPage($lecturerResponse, $lecturerMessages[5]->message_id, $lecturerMessages[34]->message_id);
+
+        $supervisorResponse = $this->actingAs($supervisor, 'supervisor')
+            ->get('/supervisor/messages/'.$supervisorConversation->conversation_id);
+        $this->assertInitialPage($supervisorResponse, $supervisorMessages[5]->message_id, $supervisorMessages[34]->message_id);
     }
 
     /**
@@ -89,9 +138,9 @@ class ChatRoomViewTest extends TestCase
         return [$student, $lecturer, $supervisor, $lecturerConversation, $supervisorConversation];
     }
 
-    private function createMessage(Conversation $conversation, Student|Lecturer|Supervisor $sender): void
+    private function createMessage(Conversation $conversation, Student|Lecturer|Supervisor $sender): Message
     {
-        Message::create([
+        return Message::create([
             'conversation_id' => $conversation->conversation_id,
             'sender_type' => $sender::class,
             'sender_id' => $sender->getKey(),
@@ -107,7 +156,16 @@ class ChatRoomViewTest extends TestCase
         int $currentUserId
     ): void {
         $response->assertOk()
-            ->assertSee('window.CHAT_CONFIG = ', false);
+            ->assertSee('window.CHAT_CONFIG = ', false)
+            ->assertSee('id="cm-chat-config"', false)
+            ->assertSee('id="cm-chat-data"', false)
+            ->assertSee('id="cm-chat-list"', false)
+            ->assertSee('data-layout="focus"', false)
+            ->assertSee('class="dashboard-sidebar', false)
+            ->assertSee('class="dashboard-page-content', false)
+            ->assertSee('aria-label="Messages"', false)
+            ->assertSee('title="Messages"', false)
+            ->assertSee('<b>Messages</b>', false);
 
         foreach ([
             'cm-root',
@@ -203,5 +261,15 @@ class ChatRoomViewTest extends TestCase
         $this->assertIsArray($config);
 
         return $config;
+    }
+
+    private function assertInitialPage(TestResponse $response, int $firstId, int $lastId): void
+    {
+        $messages = $this->chatData($response)['messages'];
+
+        $this->assertCount(30, $messages);
+        $this->assertSame($firstId, $messages[0]['message_id']);
+        $this->assertSame($lastId, $messages[29]['message_id']);
+        $this->assertTrue($this->chatData($response)['messagesHasMore']);
     }
 }

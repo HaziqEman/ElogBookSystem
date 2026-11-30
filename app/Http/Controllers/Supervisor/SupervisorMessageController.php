@@ -8,6 +8,7 @@ use App\Models\Conversation;
 use App\Models\Student;
 use App\Models\Supervisor;
 use App\Services\ChatContacts;
+use App\Services\ChatService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -49,7 +50,7 @@ class SupervisorMessageController extends Controller
         return redirect()->route('supervisor.messages.show', $conversation->conversation_id);
     }
 
-    public function show($conversationId)
+    public function show($conversationId, ChatService $chat)
     {
         $supervisor = $this->supervisor();
 
@@ -58,22 +59,20 @@ class SupervisorMessageController extends Controller
             ->where('supervisor_id', $supervisor->supervisor_id)
             ->firstOrFail();
 
-        $conversation->messages()
-            ->where('sender_type', Student::class)
-            ->whereNull('read_at')
-            ->update(['read_at' => now()]);
-
-        $messages = $conversation->messages()
-            ->with('sender')
-            ->orderBy('created_at')
-            ->get()
-            ->reject(function ($message) {
-                return $message->deleted_for_supervisor && ! $message->deleted_at;
-            });
+        $participant = $chat->participant($conversation, 'supervisor') ?? abort(403);
+        $history = $chat->initialHistory($conversation, $participant);
+        $messages = $history['messages'];
+        $messagesHasMore = $history['has_more'];
 
         $contacts = app(ChatContacts::class)->forSupervisor($supervisor, (int) $conversation->conversation_id);
 
-        return view('supervisor.messages.conversation', compact('conversation', 'supervisor', 'messages', 'contacts'));
+        return view('supervisor.messages.conversation', compact(
+            'conversation',
+            'supervisor',
+            'messages',
+            'messagesHasMore',
+            'contacts'
+        ));
     }
 
     public function store(Request $request, $conversationId)

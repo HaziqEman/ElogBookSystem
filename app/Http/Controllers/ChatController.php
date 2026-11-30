@@ -31,7 +31,7 @@ class ChatController extends Controller
         return $chat->send($request, $conversation, $participant, $uploader);
     }
 
-    /** GET /conversations/{conversation}/messages?after=ID  -> anything missed while the PWA was asleep / offline */
+    /** GET history: latest page by default, older via before=ID, or newer via after=ID. */
     public function since(Request $request, int|string $conversationId, ChatService $chat): JsonResponse
     {
         $conversation = Conversation::where('conversation_id', $conversationId)->firstOrFail();

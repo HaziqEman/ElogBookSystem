@@ -44,9 +44,14 @@
             ],
             'subtitle' => 'Chat with your lecturer or company supervisor',
             'note' => 'You can only chat with your assigned lecturer and company supervisor.',
-            'back' => null,
+            'back' => [
+                'href' => '#cm-contacts-list',
+                'label' => 'Back to conversations',
+                'mobile_only' => true,
+            ],
             'tabs' => true,
             'messages' => $messages->map(fn($m) => $m->toChatPayload())->values()->all(),
+            'messages_has_more' => $messagesHasMore,
         ];
     @endphp
 

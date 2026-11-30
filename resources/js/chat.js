@@ -6,25 +6,512 @@
 import { createMessageItemRenderer } from './chat/message-item';
 
 const EMOJIS = ['😀','😁','😂','🤣','😊','😍','😘','😎','🤔','😅','😉','🙂','🙃','😢','😭','😡','👍','👎','👏','🙏','💪','🙌','👌','✌️','🔥','🎉','✅','❌','⭐','💯','❤️','💙','📎','📄','📷','📅','⏰','🕒','📌','💡','👋','🤝','😴','🤒','🙈','🥲','😇','🤗'];
+const CHAT_CACHE_ENABLED = import.meta.env.VITE_CHAT_CACHE_ENABLED !== 'false';
+const chatCache = new Map();
+const chatCacheAliases = new Map();
+const chatDrafts = new Map();
+const pageRequests = new Map();
+const hoverTimers = new WeakMap();
+const idleCacheChannels = new Map();
+let activeNavigation = null;
+let navigationSequence = 0;
+let cacheGeneration = 0;
+let preloadStarted = false;
+let lastChatUrl = window.location.href;
 
-/* ---------- layout (shared by chat + list-only pages) ---------- */
-function fitRoot(root) {
-	const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;   // shrinks when the mobile keyboard opens
-	const wide = window.innerWidth >= 768;
-	const gap = wide ? 32 : 16;
-	root.style.height = `${Math.max(wide ? 640 : 480, vh - root.getBoundingClientRect().top - gap)}px`;
+const cacheKeyFor = (config) => config?.conversationId
+	? `${config.role}:${config.conversationId}`
+	: null;
+
+const draftOnly = (session) => ({
+	draft: session?.draft || '',
+	attachments: session?.attachments || [],
+	clarificationDraft: session?.clarificationDraft ?? null,
+	retries: session?.retries || [],
+	pendingMessages: (session?.messages || []).filter((message) => String(message.message_id).startsWith('tmp-')),
+});
+
+const setChatDraft = (key, draft) => {
+	if (! key) return;
+	chatDrafts.delete(key);
+	chatDrafts.set(key, draft);
+	while (chatDrafts.size > 10) chatDrafts.delete(chatDrafts.keys().next().value);
+};
+
+const setChatCache = (key, entry) => {
+	if (! CHAT_CACHE_ENABLED || ! key) return;
+	chatCache.delete(key);
+	chatCache.set(key, entry);
+	while (chatCache.size > 10) {
+		const oldest = chatCache.keys().next().value;
+		chatCache.delete(oldest);
+		for (const [href, alias] of chatCacheAliases) if (alias === oldest) chatCacheAliases.delete(href);
+	}
+	syncIdleCacheChannels();
+};
+
+const cacheEntryForHref = (href) => {
+	const key = chatCacheAliases.get(href);
+	if (! key) return null;
+	const entry = chatCache.get(key);
+	if (! entry) {
+		chatCacheAliases.delete(href);
+		return null;
+	}
+	chatCache.delete(key);
+	chatCache.set(key, entry);
+	return entry;
+};
+
+const clearChatCache = () => {
+	cacheGeneration++;
+	idleCacheChannels.forEach((channel, name) => window.Echo?.leave(name));
+	idleCacheChannels.clear();
+	chatCache.clear();
+	chatCacheAliases.clear();
+	chatDrafts.clear();
+};
+
+const sessionForCacheEntry = (entry) => {
+	if (entry.session) return entry.session;
+	const doc = new DOMParser().parseFromString(entry.html, 'text/html');
+	const root = doc.getElementById('cm-root');
+	const data = root ? jsonFromRoot(root, 'cm-chat-data', null) : null;
+	return {
+		messages: data?.messages || [],
+		hasOlder: !! data?.messagesHasMore,
+		scrollTop: 0,
+		draft: data?.draft || '',
+		attachments: [],
+		clarificationDraft: data?.clarificationDraft || null,
+		retries: [],
+	};
+};
+
+function updateRealtime(eventName, payload) {
+	const id = Number(payload?.conversation_id || payload?.message?.conversation_id);
+	if (! id) return;
+	for (const entry of chatCache.values()) {
+		if (Number(entry.conversationId) !== id) continue;
+		const session = sessionForCacheEntry(entry);
+		const messages = session.messages || [];
+
+		if (eventName === 'MessageSent' && payload.message) {
+			if (! messages.some((message) => String(message.message_id) === String(payload.message.message_id))) {
+				messages.push(payload.message);
+			}
+		} else if (eventName === 'MessageDeleted' && payload.message) {
+			const target = messages.find((message) => String(message.message_id) === String(payload.message.message_id));
+			if (target) Object.assign(target, { deleted: true, attachment: null, message: null, type: 'text' });
+		} else if (eventName === 'MessagesRead' && payload.read) {
+			messages.forEach((message) => {
+				if (message.sender_type === entry.currentUserType
+					&& Number(message.sender_id) === Number(entry.currentUserId)
+					&& Number(message.message_id) <= Number(payload.read.up_to)) {
+					message.read_at = payload.read.read_at;
+				}
+			});
+		} else if (eventName === 'ClarificationEntryUpdated') {
+			messages.forEach((message) => {
+				const status = payload.statuses?.[message.message_id];
+				if (message.type !== 'clarification' || !status) return;
+				message.clarification?.entries?.forEach((item) => {
+					if (Number(item.entry_id) === Number(payload.entry_id)) item.status = status;
+				});
+			});
+		}
+
+		entry.session = { ...session, messages };
+	}
 }
-function setupFit(root) {
-	const f = () => fitRoot(root);
-	window.addEventListener('resize', f);
-	window.visualViewport?.addEventListener('resize', f);
-	f(); setTimeout(f, 250);   // again after fonts / icons settle
+
+function prepareChatMarkup(root, data) {
+	const draft = data?.clarificationDraft || null;
+	let strip = root.querySelector('#cm-clarification-draft');
+	if (! draft) {
+		strip?.remove();
+	} else {
+		if (! strip) {
+			strip = document.createElement('div');
+			strip.id = 'cm-clarification-draft';
+			strip.className = 'cm-request-draft';
+			strip.innerHTML = '<span class="cm-request-draft-icon"><i class="fa-regular fa-circle-question"></i></span><span class="cm-request-draft-copy"><strong></strong><small></small></span><a class="cm-request-edit">Edit</a>';
+			root.querySelector('.cm-main .cm-composer')?.before(strip);
+		}
+		const count = Array.isArray(draft.entries) ? draft.entries.length : 0;
+		strip.querySelector('strong').textContent = `Clarification request · Week ${draft.week}`;
+		strip.querySelector('small').textContent = `${count} ${count === 1 ? 'entry' : 'entries'}${draft.attendance ? ' + attendance' : ''} · reply by ${draft.reply_by_label || draft.reply_by}`;
+		const edit = strip.querySelector('.cm-request-edit');
+		edit.href = data.clarificationEditUrl || '#';
+	}
+	const input = root.querySelector('#cm-input');
+	const attach = root.querySelector('#cm-attach');
+	if (input && attach) {
+		input.placeholder = draft ? 'Add an optional personal note...' : 'Type your message...';
+		attach.hidden = !! draft;
+	}
+}
+
+function syncIdleCacheChannels() {
+	if (! window.Echo) return;
+	const rootExists = !! document.getElementById('cm-root');
+	const activeId = rootExists ? Number(window.CHAT_CONFIG?.conversationId || 0) : -1;
+	const wanted = new Set((rootExists ? [...chatCache.values()] : [])
+		.filter((entry) => Number(entry.conversationId) !== activeId)
+		.map((entry) => `private-conversation.${entry.conversationId}`));
+
+	for (const [name, channel] of idleCacheChannels) {
+		if (wanted.has(name)) continue;
+		window.Echo.leave(name);
+		idleCacheChannels.delete(name);
+	}
+	for (const name of wanted) {
+		if (idleCacheChannels.has(name)) continue;
+		const channel = window.Echo.private(name);
+		channel.listen('MessageSent', (event) => updateRealtime('MessageSent', event));
+		channel.listen('MessageDeleted', (event) => updateRealtime('MessageDeleted', event));
+		channel.listen('MessagesRead', (event) => updateRealtime('MessagesRead', event));
+		channel.listen('ClarificationEntryUpdated', (event) => updateRealtime('ClarificationEntryUpdated', event));
+		idleCacheChannels.set(name, channel);
+	}
+}
+
+const jsonFromRoot = (root, id, fallback) => {
+	const source = root.querySelector(`#${id}`);
+	return source ? JSON.parse(source.textContent) : fallback;
+};
+
+const saveActiveSnapshot = () => {
+	if (! activeNavigation?.dispose) return null;
+	const snapshot = activeNavigation.dispose.snapshot?.() || null;
+	const config = window.CHAT_CONFIG;
+	const key = cacheKeyFor(config);
+	if (snapshot && key) setChatDraft(key, draftOnly(snapshot));
+	if (key && activeNavigation.html) {
+		const entry = chatCache.get(key) || { finalUrl: window.location.href };
+		entry.html = activeNavigation.html;
+		entry.session = snapshot || entry.session || null;
+		entry.finalUrl = window.location.href;
+		setChatCache(key, entry);
+	}
+	return snapshot;
+};
+
+const fetchChatPage = (href) => {
+	if (pageRequests.has(href)) return pageRequests.get(href);
+	const request = fetch(href, {
+		credentials: 'same-origin',
+		headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'text/html' },
+	}).then(async (response) => {
+		if (! response.ok) {
+			const error = new Error(response.status === 403 || response.status === 404
+				? 'You no longer have access to this conversation.'
+				: 'Unable to open this conversation. Please try again.');
+			error.status = response.status;
+			throw error;
+		}
+		if (! (response.headers.get('content-type') || '').includes('text/html')) {
+			throw new Error('The conversation could not be opened.');
+		}
+		return { html: await response.text(), finalUrl: response.url };
+	}).finally(() => pageRequests.delete(href));
+	pageRequests.set(href, request);
+	return request;
+};
+
+const updateActiveContact = (root, nextSide, config, href) => {
+	const path = new URL(href, window.location.href).pathname;
+	nextSide.querySelectorAll('.cm-contact').forEach((nextLink) => {
+		const selector = nextLink.dataset.studentId
+			? `.cm-contact[data-student-id="${nextLink.dataset.studentId}"]`
+			: null;
+		const currentLink = selector
+			? root.querySelector(selector)
+			: Array.from(root.querySelectorAll('.cm-contact')).find((link) => link.dataset.name === nextLink.dataset.name);
+		if (! currentLink) return;
+		currentLink.href = nextLink.href;
+		if (nextLink.dataset.conversationId) currentLink.dataset.conversationId = nextLink.dataset.conversationId;
+		else delete currentLink.dataset.conversationId;
+		currentLink.classList.toggle('active', nextLink.classList.contains('active'));
+	});
+	root.querySelectorAll('.cm-switch a').forEach((link) => {
+		const matchesPath = new URL(link.href, window.location.href).pathname === path;
+		link.classList.toggle('active', !! matchesPath);
+	});
+};
+
+const renderChatPage = (html, finalUrl, push, restoredSession = null) => {
+	const doc = new DOMParser().parseFromString(html, 'text/html');
+	const nextRoot = doc.getElementById('cm-root');
+	if (! nextRoot) return false;
+
+	const config = jsonFromRoot(nextRoot, 'cm-chat-config', null);
+	const data = jsonFromRoot(nextRoot, 'cm-chat-data', null);
+	const list = jsonFromRoot(nextRoot, 'cm-chat-list', null);
+	const key = cacheKeyFor(config);
+	const savedDraft = key ? chatDrafts.get(key) : null;
+	const session = restoredSession || savedDraft || null;
+	if (data && session) {
+		if (session.messages) data.messages = session.messages;
+		if (session.pendingMessages?.length) {
+			const messages = data.messages || [];
+			session.pendingMessages.forEach((message) => {
+				if (! messages.some((item) => String(item.message_id) === String(message.message_id))) messages.push(message);
+			});
+			data.messages = messages;
+		}
+		if (typeof session.hasOlder === 'boolean') data.messagesHasMore = session.hasOlder;
+		data.draft = session.draft ?? data.draft;
+		if (Object.prototype.hasOwnProperty.call(session, 'clarificationDraft')) {
+			data.clarificationDraft = session.clarificationDraft;
+		}
+	}
+	prepareChatMarkup(nextRoot, data);
+
+	const currentRoot = document.getElementById('cm-root');
+	if (! currentRoot) return false;
+	const side = currentRoot.querySelector('.cm-side');
+	const nextSide = nextRoot.querySelector('.cm-side');
+	if (! side || ! nextSide) return false;
+	const currentMain = currentRoot.querySelector('.cm-main');
+	const nextMain = nextRoot.querySelector('.cm-main');
+	const preserveMain = !! (currentMain && nextMain);
+
+	saveActiveSnapshot();
+	activeNavigation?.dispose?.();
+	activeNavigation = null;
+	currentRoot.className = nextRoot.className;
+	if (preserveMain) {
+		['.cm-composer', '#cm-tray', '#cm-rec'].forEach((selector) => {
+			const currentPart = currentMain.querySelector(selector);
+			const nextPart = nextMain.querySelector(selector);
+			if (currentPart && nextPart) nextPart.replaceWith(currentPart);
+		});
+		currentMain.replaceChildren(...Array.from(nextMain.childNodes));
+	}
+	const nextChildren = Array.from(nextRoot.children).filter((child) => child !== nextSide);
+	Array.from(currentRoot.children).forEach((child) => {
+		if (child !== side && (! preserveMain || child !== currentMain)) child.remove();
+	});
+	nextChildren.forEach((child) => {
+		if (preserveMain && child === nextMain) currentRoot.appendChild(currentMain);
+		else currentRoot.appendChild(document.importNode(child, true));
+	});
+
+	window.CHAT_CONFIG = config;
+	window.CHAT_DATA = data;
+	window.CHAT_LIST = list;
+	const composer = currentRoot.querySelector('#cm-form');
+	const input = currentRoot.querySelector('#cm-input');
+	const tray = currentRoot.querySelector('#cm-tray');
+	const recorder = currentRoot.querySelector('#cm-rec');
+	if (composer) {
+		delete composer.dataset.clarificationSending;
+		composer.hidden = false;
+		const send = composer.querySelector('#cm-send');
+		if (send) send.disabled = false;
+		composer.querySelectorAll('.cm-menu, .cm-emoji').forEach((menu) => { menu.hidden = true; });
+	}
+	if (input) {
+		input.value = data?.draft || '';
+		input.style.height = '';
+		input.placeholder = data?.clarificationDraft ? 'Add an optional personal note...' : 'Type your message...';
+	}
+	const attach = currentRoot.querySelector('#cm-attach');
+	if (attach) attach.hidden = !! data?.clarificationDraft;
+	if (tray) {
+		tray.replaceChildren();
+		tray.hidden = true;
+	}
+	if (recorder) recorder.hidden = true;
+	syncIdleCacheChannels();
+	if (push) history.pushState({ chat: true }, '', finalUrl);
+	lastChatUrl = finalUrl;
+	document.title = doc.title;
+	updateActiveContact(currentRoot, nextSide, config, finalUrl);
+
+	if (key && CHAT_CACHE_ENABLED) {
+		setChatCache(key, {
+			html,
+			finalUrl,
+			session: session || null,
+			role: config.role,
+			conversationId: Number(config.conversationId),
+			currentUserType: data?.me?.type,
+			currentUserId: Number(config.currentUserId),
+		});
+		chatCacheAliases.set(finalUrl, key);
+	}
+
+	document.dispatchEvent(new CustomEvent('chat:conversation-changed'));
+	activeRoot = null;
+	boot(session);
+	return true;
+};
+
+const openChatPage = async (href, { push = true, fromHistory = false } = {}) => {
+	const sequence = ++navigationSequence;
+	const currentUrl = lastChatUrl || window.location.href;
+	const cacheEntry = cacheEntryForHref(href);
+	const currentRoot = document.getElementById('cm-root');
+	if (! currentRoot) return;
+
+	if (activeNavigation?.isRecording?.()) {
+		if (! window.confirm('A voice recording is in progress. Discard it and switch conversations?')) {
+			if (navigationSequence === sequence) navigationSequence--;
+			if (fromHistory) history.pushState({ chat: true }, '', currentUrl);
+			return;
+		}
+		activeNavigation.stopRecording?.();
+	}
+
+	saveActiveSnapshot();
+	if (cacheEntry) {
+		const url = cacheEntry.finalUrl || href;
+		if (renderChatPage(cacheEntry.html, url, push, cacheEntry.session)) {
+			history.replaceState({ chat: true }, '', url);
+			lastChatUrl = url;
+			if (cacheEntry.session) setChatDraft(cacheKeyFor(window.CHAT_CONFIG), draftOnly(cacheEntry.session));
+			refreshCachedChat();
+			return;
+		}
+	}
+
+	showChatSkeleton(currentRoot, true);
+	try {
+		const response = await fetchChatPage(href);
+		if (sequence !== navigationSequence) return;
+		const doc = new DOMParser().parseFromString(response.html, 'text/html');
+		if (! doc.getElementById('cm-root')) {
+			clearChatCache();
+			window.location.assign(response.finalUrl);
+			return;
+		}
+		if (! renderChatPage(response.html, response.finalUrl, push)) {
+			throw new Error('The conversation view could not be rendered.');
+		}
+		chatCacheAliases.set(href, cacheKeyFor(window.CHAT_CONFIG));
+		if (window.CHAT_CONFIG) {
+			const key = cacheKeyFor(window.CHAT_CONFIG);
+			const entry = chatCache.get(key);
+			if (entry) {
+				entry.html = response.html;
+				entry.finalUrl = response.finalUrl;
+				setChatCache(key, entry);
+			}
+		}
+	} catch (error) {
+		if (sequence !== navigationSequence) return;
+		showChatSkeleton(currentRoot, false);
+		if (error.status === 401 || error.status === 403 || error.status === 404 || error.status === 419) {
+			clearChatCache();
+		}
+		showChatMessage(error.message || 'Unable to open this conversation.');
+	}
+};
+
+function showChatSkeleton(root, show) {
+	root.querySelector('.cm-loading-overlay')?.remove();
+	if (! show) return;
+	const overlay = document.createElement('div');
+	overlay.className = 'cm-loading-overlay';
+	overlay.setAttribute('role', 'status');
+	overlay.setAttribute('aria-label', 'Loading conversation');
+	overlay.innerHTML = '<div class="cm-skeleton-head"></div><div class="cm-skeleton-bubble"></div><div class="cm-skeleton-bubble cm-skeleton-short"></div><div class="cm-skeleton-composer"></div>';
+	root.appendChild(overlay);
+}
+
+function showChatMessage(message) {
+	const toast = document.getElementById('cm-toast');
+	if (toast) {
+		toast.textContent = message;
+		toast.hidden = false;
+		setTimeout(() => { toast.hidden = true; }, 4000);
+		return;
+	}
+	window.alert(message);
+}
+
+const warmChatPage = async (href) => {
+	if (! CHAT_CACHE_ENABLED || cacheEntryForHref(href) || pageRequests.has(href)) return;
+	if (new URL(href, window.location.href).pathname.includes('/messages/with/')) return;
+	const generation = cacheGeneration;
+	try {
+		const response = await fetchChatPage(href);
+		if (generation !== cacheGeneration) return;
+		const doc = new DOMParser().parseFromString(response.html, 'text/html');
+		const root = doc.getElementById('cm-root');
+		if (! root) return;
+		const config = jsonFromRoot(root, 'cm-chat-config', null);
+		const data = jsonFromRoot(root, 'cm-chat-data', null);
+		const key = cacheKeyFor(config);
+		if (! key) return;
+		const entry = {
+			html: response.html,
+			finalUrl: response.finalUrl,
+			session: null,
+			role: config.role,
+			conversationId: Number(config.conversationId),
+			currentUserType: data?.me?.type,
+			currentUserId: Number(config.currentUserId),
+		};
+		setChatCache(key, entry);
+		chatCacheAliases.set(href, key);
+		chatCacheAliases.set(response.finalUrl, key);
+	} catch (_) {}
+};
+
+const startRecentPreloads = async () => {
+	if (! CHAT_CACHE_ENABLED || preloadStarted) return;
+	preloadStarted = true;
+	const root = document.getElementById('cm-root');
+	const hrefs = Array.from(root?.querySelectorAll('.cm-contact[href]') || [])
+		.filter((link) => ! link.classList.contains('disabled'))
+		.filter((link) => link.href !== window.location.href
+			&& link.dataset.conversationId !== String(window.CHAT_CONFIG?.conversationId || ''))
+		.map((link) => link.href)
+		.slice(0, 3);
+	for (const href of hrefs) {
+		// eslint-disable-next-line no-await-in-loop
+		await warmChatPage(href);
+	}
+};
+
+function refreshCachedChat() {
+	window.dispatchEvent(new CustomEvent('chat:refresh'));
+}
+
+function bindChatNavigation(root, on) {
+	const role = window.CHAT_CONFIG?.role || window.location.pathname.split('/')[1];
+	on(root, 'click', (event) => {
+		const link = event.target.closest('.cm-contact[href], .cm-switch a[href], .cm-back[href]');
+		if (! link || link.getAttribute('href')?.startsWith('#')) return;
+		if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+		const target = new URL(link.href, window.location.href);
+		if (target.origin !== window.location.origin || target.pathname.split('/')[1] !== role) return;
+		if (! target.pathname.startsWith(`/${role}/messages`) || /\.[a-z0-9]{2,5}$/i.test(target.pathname)) return;
+		event.preventDefault();
+		openChatPage(link.href);
+	});
+
+	on(root, 'pointerover', (event) => {
+		const link = event.target.closest('.cm-contact[href]');
+		if (! link || link.contains(event.relatedTarget) || ! window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+		const timer = setTimeout(() => warmChatPage(link.href), 100);
+		hoverTimers.set(link, timer);
+	});
+	on(root, 'pointerout', (event) => {
+		const link = event.target.closest('.cm-contact[href]');
+		if (! link || link.contains(event.relatedTarget)) return;
+		clearTimeout(hoverTimers.get(link));
+		hoverTimers.delete(link);
+	});
 }
 
 /* ---------- left conversation list (lecturer / supervisor / student tabs) ---------- */
-function initList(root) {
+function initList(root, on) {
 	const side = root.querySelector('.cm-side');
-	if (! side) return;
+	if (! side) return null;
 	const L = window.CHAT_LIST || null;
 	const box = side.querySelector('.cm-contacts');
 
@@ -40,7 +527,7 @@ function initList(root) {
 	paint();
 
 	const search = side.querySelector('.cm-search input');
-	search?.addEventListener('input', () => {
+	if (search) on(search, 'input', () => {
 		const q = search.value.trim().toLowerCase();
 		side.querySelectorAll('.cm-contact').forEach((c) => { c.hidden = !! q && ! (c.dataset.name || '').toLowerCase().includes(q); });
 	});
@@ -73,6 +560,7 @@ function initList(root) {
 		window.Echo.private(L.channel).listen('MessageSent', (e) => {
 			const m = e.message;
 			if (! m || m.sender_type !== L.partnerType) return;
+			window.CHAT_CACHE?.updateRealtime('MessageSent', e);
 			const c = side.querySelector(`.cm-contact[data-student-id="${m.sender_id}"]`);
 			if (! c) return;
 			const open = String(m.conversation_id) === String(window.CHAT_CONFIG?.conversationId || '');
@@ -81,25 +569,90 @@ function initList(root) {
 	}
 
 	// I sent something in the open chat
-	window.addEventListener('chat:bump', (e) => {
+	on(window, 'chat:bump', (e) => {
 		const m = { ...e.detail, _mine: true };
 		const c = side.querySelector(`.cm-contact[data-conversation-id="${m.conversation_id}"]`);
 		if (c) bump(c, m, false);
 	});
+
+	return L?.channel && window.Echo ? L.channel : null;
 }
 
-function initChat() {
-	const root = document.getElementById('cm-root');
-	if (! root) return;
-	setupFit(root);
-	initList(root);
-	const config = window.CHAT_CONFIG;
+function initChat(root, restoredSession = null) {
+	if (! root) return () => {};
+
+	const lifetime = new AbortController();
+	const timers = new Set();
+	const objectUrls = new Set();
+	const on = (target, type, listener, options = {}) => {
+		target.addEventListener(type, listener, { ...options, signal: lifetime.signal });
+	};
+	const later = (callback, delay) => {
+		const timer = setTimeout(() => {
+			timers.delete(timer);
+			if (! lifetime.signal.aborted) callback();
+		}, delay);
+		timers.add(timer);
+		return timer;
+	};
+	const createObjectUrl = (file) => {
+		const url = URL.createObjectURL(file);
+		objectUrls.add(url);
+		return url;
+	};
+	const revokeObjectUrl = (url) => {
+		if (! url || ! objectUrls.delete(url)) return;
+		URL.revokeObjectURL(url);
+	};
+	let state = null;
+	let config = null;
+	let chatChannel = null;
+	let listChannelName = null;
+	let camStream = null;
+	let readTimer = null;
+	let toastTimer = null;
+
+	const dispose = () => {
+		if (lifetime.signal.aborted) return;
+		lifetime.abort();
+		timers.forEach(clearTimeout);
+		timers.clear();
+		clearTimeout(readTimer);
+		clearTimeout(toastTimer);
+		clearTimeout(state?.typingTimer);
+
+		if (state?.rec) {
+			const recording = state.rec;
+			state.rec = null;
+			clearInterval(recording.tick);
+			recording.stream?.getTracks().forEach((track) => track.stop());
+			if (recording.recorder.state !== 'inactive') recording.recorder.stop();
+		}
+		camStream?.getTracks().forEach((track) => track.stop());
+		state?.tray.forEach((item) => revokeObjectUrl(item.url));
+		objectUrls.forEach((url) => URL.revokeObjectURL(url));
+		objectUrls.clear();
+
+		if (window.Echo && config?.conversationId) {
+			window.Echo.leave(`private-conversation.${config.conversationId}`);
+		}
+		if (window.Echo && listChannelName) window.Echo.leave(listChannelName);
+	};
+
+	listChannelName = initList(root, on);
+	bindChatNavigation(root, on);
+	config = window.CHAT_CONFIG;
 	const data = window.CHAT_DATA;
-	if (! config || ! data) return;   // list-only page (no conversation selected)
+	if (! config || ! data) {
+		dispose.snapshot = () => null;
+		activeNavigation = { dispose, html: document.documentElement.outerHTML };
+		return dispose;
+	}
 
 	const me = { ...data.me, role: config.role, id: config.currentUserId };
 	const urls = config.routes;
-	let clarificationDraft = data.clarificationDraft || null;
+	const sessionKey = cacheKeyFor(config);
+	let clarificationDraft = restoredSession?.clarificationDraft ?? data.clarificationDraft ?? null;
 	const maxBytes = (data.maxMb || 10) * 1024 * 1024;
 	const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
 	const touch = window.matchMedia('(pointer: coarse)').matches;
@@ -108,18 +661,25 @@ function initChat() {
 	const list = $('cm-list'), form = $('cm-form'), input = $('cm-input');
 	const sendBtn = $('cm-send'), micBtn = $('cm-mic'), tray = $('cm-tray');
 
-	const state = {
+	state = {
 		msgs: new Map(),   // id(string) -> payload
 		nodes: new Map(),  // id(string) -> element
-		retry: new Map(),  // tmp id -> args to resend
+		retry: new Map(restoredSession?.retries || []),  // tmp id -> args to resend
 		lastDay: null,
-		tray: [],          // [{file, url}]
+		tray: (restoredSession?.attachments || []).map((file) => ({
+			file,
+			url: file.type.startsWith('image/') ? createObjectUrl(file) : null,
+		})),
 		seq: 0,
 		rec: null,
 		typingTimer: null,
 		lastWhisper: 0,
 		online: false,
 		activeAudio: null,
+		hasOlder: restoredSession?.hasOlder ?? !! data.messagesHasMore,
+		loadingOlder: false,
+		syncing: false,
+		expired: false,
 	};
 
 	const isImg = (m) => m.type === 'image' || (m.attachment && (String(m.attachment.mime || '').startsWith('image/') || /\.(jpe?g|png|gif|webp|heic|heif)$/i.test(m.attachment.name || '')));
@@ -162,7 +722,30 @@ function initChat() {
 	const toast = (msg) => {
 		const t = $('cm-toast'); if (! t) return;
 		t.textContent = msg; t.hidden = false;
-		clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 3500);
+		clearTimeout(toastTimer); toastTimer = later(() => { t.hidden = true; }, 3500);
+	};
+	const expireActiveChat = (message) => {
+		if (state.expired) return;
+		state.expired = true;
+		clearChatCache();
+		state.msgs.clear();
+		state.nodes.clear();
+		state.retry.clear();
+		state.tray.forEach((item) => revokeObjectUrl(item.url));
+		state.tray = [];
+		chatDrafts.delete(sessionKey);
+		const main = root.querySelector('.cm-main');
+		if (main) {
+			const notice = document.createElement('div');
+			notice.className = 'cm-access-expired';
+			notice.setAttribute('role', 'alert');
+			notice.textContent = message;
+			main.replaceChildren(notice);
+		}
+		window.CHAT_CONFIG = null;
+		window.CHAT_DATA = null;
+		document.dispatchEvent(new CustomEvent('chat:conversation-changed'));
+		dispose();
 	};
 
 	/* ---------- bubbles ---------- */
@@ -197,8 +780,9 @@ function initChat() {
 		const k = dayKey(iso);
 		if (state.lastDay === k) return;
 		state.lastDay = k;
-		list.appendChild(el('div', 'cm-day', `<span>${dayLabel(iso)}</span>`));
+		list.appendChild(daySeparator(iso));
 	};
+	const daySeparator = (iso) => el('div', 'cm-day', `<span>${dayLabel(iso)}</span>`);
 
 	const addMessage = (m, { silent = false } = {}) => {
 		const id = String(m.message_id);
@@ -220,6 +804,38 @@ function initChat() {
 	};
 
 	const patchMessage = (m) => { const id = String(m.message_id); state.msgs.set(id, { ...state.msgs.get(id), ...m }); rebuild(id); };
+
+	const rebuildDaySeparators = () => {
+		list.querySelectorAll('.cm-day').forEach((separator) => separator.remove());
+		let previousDay = null;
+		list.querySelectorAll('.cm-row').forEach((row) => {
+			const message = state.msgs.get(row.dataset.id);
+			if (! message) return;
+			const key = dayKey(message.created_at_iso);
+			if (key !== previousDay) row.before(daySeparator(message.created_at_iso));
+			previousDay = key;
+		});
+		state.lastDay = previousDay;
+	};
+
+	const prependMessages = (messages) => {
+		const fragment = document.createDocumentFragment();
+		messages.forEach((message) => {
+			const id = String(message.message_id);
+			if (state.msgs.has(id)) {
+				patchMessage(message);
+				return;
+			}
+			const node = buildBubble(message);
+			fragment.appendChild(node);
+			state.msgs.set(id, message);
+			state.nodes.set(id, node);
+		});
+
+		const firstRow = list.querySelector('.cm-row');
+		if (fragment.childNodes.length) list.insertBefore(fragment, firstRow);
+		rebuildDaySeparators();
+	};
 
 	const setTicks = (id) => {
 		const m = state.msgs.get(id);
@@ -245,16 +861,48 @@ function initChat() {
 		x.onload = () => {
 			let body = {}; try { body = JSON.parse(x.responseText); } catch (_) {}
 			if (x.status >= 200 && x.status < 300) resolve(body.message);
-			else reject(new Error(body.message || (x.status === 413 ? 'File is too large for the server.' : 'Could not send message.')));
+			else {
+				const error = new Error(body.message || (x.status === 413 ? 'File is too large for the server.' : 'Could not send message.'));
+				error.status = x.status;
+				reject(error);
+			}
 		};
 		x.onerror = () => reject(new Error('Network error. Check your connection.'));
 		x.send(fd);
 	});
 
+	const updateSavedSend = (temporaryId, realMessage = null, failed = false) => {
+		const saved = chatDrafts.get(sessionKey) || draftOnly(null);
+		saved.retries = [...state.retry.entries()];
+		saved.pendingMessages = (saved.pendingMessages || []).filter((message) => String(message.message_id) !== String(temporaryId));
+		if (failed) saved.pendingMessages.push(state.msgs.get(String(temporaryId)));
+		if (realMessage?.type === 'clarification') saved.clarificationDraft = null;
+		setChatDraft(sessionKey, saved);
+		const entry = chatCache.get(sessionKey);
+		if (entry) {
+			const messages = entry.session?.messages || [];
+			entry.session = {
+				...(entry.session || {}),
+				messages: messages.filter((message) => String(message.message_id) !== String(temporaryId)),
+			};
+			if (realMessage && ! entry.session.messages.some((message) => String(message.message_id) === String(realMessage.message_id))) {
+				entry.session.messages.push(realMessage);
+			} else if (failed) {
+				const failedMessage = state.msgs.get(String(temporaryId));
+				if (failedMessage && ! entry.session.messages.some((message) => String(message.message_id) === String(temporaryId))) {
+					entry.session.messages.push(failedMessage);
+				}
+			}
+			entry.session.retries = saved.retries;
+			if (realMessage?.type === 'clarification') entry.session.clarificationDraft = null;
+			setChatCache(sessionKey, entry);
+		}
+	};
+
 	const sendMessage = async (args, tmpId = null) => {
 		const { text = '', file = null, voice = false, duration = 0, clarification = false } = args;
 		const id = tmpId || `tmp-${++state.seq}`;
-		const blobUrl = file ? URL.createObjectURL(file) : null;
+		const blobUrl = file ? createObjectUrl(file) : null;
 		const kind = clarification ? 'clarification' : ! file ? 'text' : voice ? 'audio' : file.type.startsWith('image/') ? 'image' : 'file';
 		const requestData = clarification && clarificationDraft
 			? { ...clarificationDraft, entries: clarificationDraft.entries.map((entry) => ({ ...entry, status: 'open' })) }
@@ -280,9 +928,16 @@ function initChat() {
 				(p) => { const bar = state.nodes.get(id)?.querySelector('.cm-prog i'); if (bar) bar.style.width = `${Math.round(p * 100)}%`; },
 				clarification ? urls.clarification : urls.store,
 			);
+			if (lifetime.signal.aborted) {
+				state.msgs.delete(id);
+				state.retry.delete(id);
+				updateSavedSend(id, real);
+				if (blobUrl) URL.revokeObjectURL(blobUrl);
+				return;
+			}
 			const old = state.nodes.get(id);
 			state.msgs.delete(id); state.nodes.delete(id); state.retry.delete(id);
-			if (blobUrl) setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+			if (blobUrl) later(() => revokeObjectUrl(blobUrl), 5000);
 			if (clarification) {
 				clarificationDraft = null;
 				$('cm-clarification-draft')?.remove();
@@ -292,28 +947,57 @@ function initChat() {
 			}
 
 			const rid = String(real.message_id);
-			if (state.msgs.has(rid)) { old?.remove(); return; }   // the broadcast beat the HTTP response
+			if (state.msgs.has(rid)) { old?.remove(); syncSnapshot(); return; }   // the broadcast beat the HTTP response
 			state.msgs.set(rid, real);
 			const node = buildBubble(real);
 			old ? old.replaceWith(node) : list.appendChild(node);
 			state.nodes.set(rid, node);
 			scrollBottom();
+			syncSnapshot();
 			window.dispatchEvent(new CustomEvent('chat:bump', { detail: real }));
 		} catch (err) {
+			if (lifetime.signal.aborted) {
+				state.msgs.set(id, { ...state.msgs.get(id), pending: false, failed: true });
+				updateSavedSend(id, null, true);
+				if (blobUrl) URL.revokeObjectURL(blobUrl);
+				return;
+			}
+			if ([401, 403, 404, 419].includes(err.status)) {
+				expireActiveChat('Your session expired or you no longer have access to this conversation. Sign in again to continue.');
+				return;
+			}
 			state.msgs.set(id, { ...state.msgs.get(id), pending: false, failed: true });
 			rebuild(id);
+			syncSnapshot();
 			toast(err.message);
 		}
 	};
 
-	list.addEventListener('click', (e) => {
+	on(list, 'click', (e) => {
 		const b = e.target.closest('button[data-act]'); if (! b) return;
 		const id = b.closest('.cm-row')?.dataset.id; if (! id) return;
 		if (b.dataset.act === 'retry') sendMessage(state.retry.get(id), id);
 		if (b.dataset.act === 'discard') { state.nodes.get(id)?.remove(); state.nodes.delete(id); state.msgs.delete(id); state.retry.delete(id); }
 	});
 
-	const markRead = (() => { let t; return () => { if (document.hidden) return; clearTimeout(t); t = setTimeout(() => { fetch(urls.read, { method: 'POST', headers: headers(), credentials: 'same-origin' }).catch(() => {}); }, 300); }; })();
+	const markRead = () => {
+		if (state.expired || ! config?.conversationId || document.hidden || document.visibilityState !== 'visible') return;
+		clearTimeout(readTimer);
+		readTimer = later(() => {
+			if (lifetime.signal.aborted || state.expired || ! config?.conversationId || document.hidden || document.visibilityState !== 'visible') return;
+			fetch(urls.read, { method: 'POST', headers: headers(), credentials: 'same-origin' })
+				.then((response) => {
+					if (response.status === 401 || response.status === 403 || response.status === 404 || response.status === 419 || response.redirected) {
+						expireActiveChat('Your session expired or you no longer have access to this conversation. Sign in again to continue.');
+						return;
+					}
+					if (response.ok && Number(window.CHAT_CONFIG?.conversationId) === Number(config.conversationId)) {
+						root.querySelector('.cm-contact.active .cm-badge')?.remove();
+					}
+				})
+				.catch(() => {});
+		}, 300);
+	};
 
 	const applyReadUpTo = (upTo, at) => {
 		if (! upTo) return;
@@ -321,35 +1005,113 @@ function initChat() {
 	};
 
 	const catchUp = async () => {
+		if (state.syncing || state.expired) return;
+		state.syncing = true;
 		const ids = [...state.msgs.keys()].filter((k) => /^\d+$/.test(k)).map(Number);
-		const after = ids.length ? Math.max(...ids) : 0;
+		let after = ids.length ? Math.max(...ids) : null;
 		try {
-			const r = await fetch(`${urls.since}?after=${after}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
-			if (! r.ok) return;
-			const d = await r.json();
-			d.messages.forEach((m) => addMessage(m));
-			applyReadUpTo(d.my_read_up_to);
+			const refresh = async (statusIds, cursor) => {
+				const query = new URLSearchParams();
+				if (cursor !== null) query.set('after', String(cursor));
+				statusIds.forEach((id) => query.append('ids[]', String(id)));
+				const r = await fetch(`${urls.since}?${query.toString()}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+				if (lifetime.signal.aborted) return;
+				if (r.status === 401 || r.status === 403 || r.status === 404 || r.status === 419 || r.redirected) {
+					expireActiveChat('Your session expired or you no longer have access to this conversation. Sign in again to continue.');
+					return;
+				}
+				if (! r.ok) throw new Error('Unable to refresh this conversation. Please try again.');
+				const d = await r.json();
+				d.messages.forEach((m) => addMessage(m));
+				(d.status_messages || []).forEach((m) => patchMessage(m));
+				(d.removed_ids || []).forEach((id) => {
+					const key = String(id);
+					state.nodes.get(key)?.remove();
+					state.nodes.delete(key);
+					state.msgs.delete(key);
+				});
+				if (d.removed_ids?.length) rebuildDaySeparators();
+				applyReadUpTo(d.my_read_up_to);
+				return d;
+			};
+
+			let page = await refresh(ids.slice(0, 300), after);
+			while (page?.has_more && page.messages?.length && ! lifetime.signal.aborted) {
+				after = Number(page.messages[page.messages.length - 1].message_id);
+				page = await refresh([], after);
+			}
+			for (let offset = 300; offset < ids.length && ! lifetime.signal.aborted; offset += 300) {
+				// eslint-disable-next-line no-await-in-loop
+				await refresh(ids.slice(offset, offset + 300), after);
+			}
+			if (lifetime.signal.aborted) return;
+			if (! state.expired) syncSnapshot();
 			markRead();
-		} catch (_) {}
+		} catch (error) {
+			if (! lifetime.signal.aborted && error.message) toast(error.message);
+		} finally {
+			state.syncing = false;
+		}
+	};
+
+	const loadOlder = async () => {
+		if (! state.hasOlder || state.loadingOlder) return;
+		const ids = [...state.msgs.keys()].filter((id) => /^\d+$/.test(id)).map(Number);
+		if (! ids.length) return;
+
+		state.loadingOlder = true;
+		const scrollHeight = list.scrollHeight;
+		const scrollTop = list.scrollTop;
+		try {
+			const oldestId = Math.min(...ids);
+			const response = await fetch(`${urls.since}?before=${oldestId}`, {
+				headers: headers(),
+				credentials: 'same-origin',
+			});
+			if (response.status === 401 || response.status === 403 || response.status === 404 || response.status === 419 || response.redirected) {
+				expireActiveChat('Your session expired or you no longer have access to this conversation. Sign in again to continue.');
+				return;
+			}
+			if (! response.ok) throw new Error('Unable to load earlier messages. Please try again.');
+
+			const page = await response.json();
+			if (lifetime.signal.aborted) return;
+			prependMessages(page.messages || []);
+			state.hasOlder = !! page.has_more;
+			list.scrollTop = scrollTop + (list.scrollHeight - scrollHeight);
+			syncSnapshot();
+		} catch (error) {
+			if (lifetime.signal.aborted) return;
+			toast(error.message || 'Unable to load earlier messages. Please try again.');
+		} finally {
+			state.loadingOlder = false;
+		}
 	};
 
 	/* ---------- realtime events ---------- */
-	window.addEventListener('chat:message', (e) => {
+	on(window, 'chat:message', (e) => {
+		if (state.expired) return;
 		const m = e.detail;
 		if (Number(m.conversation_id) !== Number(config.conversationId)) return;
 		addMessage(m);
+		syncSnapshot();
 		if (! isMine(m)) { setTyping(false); markRead(); }
 	});
-	window.addEventListener('chat:deleted', (e) => {
+	on(window, 'chat:deleted', (e) => {
+		if (state.expired) return;
 		const id = String(e.detail.message_id); const m = state.msgs.get(id); if (! m) return;
 		state.msgs.set(id, { ...m, deleted: true, attachment: null, message: null, type: 'text' }); rebuild(id);
+		syncSnapshot();
 	});
-	window.addEventListener('chat:read', (e) => {
+	on(window, 'chat:read', (e) => {
+		if (state.expired) return;
 		const r = e.detail; if (r.reader_type === me.type && Number(r.reader_id) === Number(me.id)) return;
 		applyReadUpTo(r.up_to, r.read_at);
+		syncSnapshot();
 	});
-	window.addEventListener('chat:presence', (e) => { state.online = !! e.detail.online; paintStatus(); });
-	window.addEventListener('chat:reconnected', catchUp);
+	on(window, 'chat:presence', (e) => { state.online = !! e.detail.online; paintStatus(); });
+	on(window, 'chat:reconnected', catchUp);
+	on(window, 'chat:refresh', catchUp);
 
 	const paintStatus = () => {
 		const s = $('cm-status'); const typing = $('cm-typing').hidden === false;
@@ -359,11 +1121,10 @@ function initChat() {
 	const setTyping = (on) => { $('cm-typing').hidden = ! on; paintStatus(); };
 
 	// typing indicator (Pusher client events: enable "Client events" in the Pusher app settings; harmless if disabled)
-	let channel = null;
 	try {
-		channel = window.Echo.private(`private-conversation.${config.conversationId}`);
-		channel.listenForWhisper('typing', () => { setTyping(true); clearTimeout(state.typingTimer); state.typingTimer = setTimeout(() => setTyping(false), 3500); });
-		channel.listen('ClarificationEntryUpdated', (event) => {
+		chatChannel = window.Echo.private(`private-conversation.${config.conversationId}`);
+		chatChannel.listenForWhisper('typing', () => { setTyping(true); clearTimeout(state.typingTimer); state.typingTimer = later(() => setTyping(false), 3500); });
+		chatChannel.listen('ClarificationEntryUpdated', (event) => {
 			state.msgs.forEach((message, id) => {
 				if (message.type !== 'clarification' || !message.clarification) return;
 				const entries = message.clarification.entries || [];
@@ -380,12 +1141,13 @@ function initChat() {
 					},
 				});
 			});
+			syncSnapshot();
 		});
 	} catch (_) {}
 	const whisperTyping = () => {
-		if (! channel || Date.now() - state.lastWhisper < 2500) return;
+		if (! chatChannel || Date.now() - state.lastWhisper < 2500) return;
 		state.lastWhisper = Date.now();
-		try { channel.whisper('typing', { role: me.role }); } catch (_) {}
+		try { chatChannel.whisper('typing', { role: me.role }); } catch (_) {}
 	};
 
 	/* ---------- composer ---------- */
@@ -396,16 +1158,21 @@ function initChat() {
 		micBtn.hidden = hasContent || ! (navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
 	};
 
-	input.addEventListener('input', () => { autosize(); refreshButtons(); if (input.value.trim()) whisperTyping(); });
-	input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && ! e.shiftKey && ! touch) { e.preventDefault(); form.requestSubmit(); } });
+	on(input, 'input', () => { autosize(); refreshButtons(); if (input.value.trim()) whisperTyping(); });
+	on(input, 'keydown', (e) => { if (e.key === 'Enter' && ! e.shiftKey && ! touch) { e.preventDefault(); form.requestSubmit(); } });
 
 	if (typeof data.draft === 'string' && data.draft.trim()) {
 		input.value = data.draft;
 		autosize();
 		refreshButtons();
 	}
+	if (typeof restoredSession?.draft === 'string') {
+		input.value = restoredSession.draft;
+		autosize();
+		refreshButtons();
+	}
 
-	form.addEventListener('submit', async (e) => {
+	on(form, 'submit', async (e) => {
 		e.preventDefault();
 		const text = input.value.trim();
 		const files = state.tray.splice(0);
@@ -447,8 +1214,17 @@ function initChat() {
 	const addToTray = async (fileList) => {
 		for (const f of Array.from(fileList)) {
 			const file = await prepImage(f);
-			if (file.size > maxBytes) { toast(`${f.name} is larger than ${data.maxMb} MB.`); continue; }
-			state.tray.push({ file, url: file.type.startsWith('image/') ? URL.createObjectURL(file) : null });
+			if (file.size > maxBytes) {
+				if (! lifetime.signal.aborted) toast(`${f.name} is larger than ${data.maxMb} MB.`);
+				continue;
+			}
+			if (lifetime.signal.aborted) {
+				const saved = chatDrafts.get(sessionKey) || draftOnly(null);
+				saved.attachments.push(file);
+				setChatDraft(sessionKey, saved);
+				continue;
+			}
+			state.tray.push({ file, url: file.type.startsWith('image/') ? createObjectUrl(file) : null });
 		}
 		renderTray(); refreshButtons();
 	};
@@ -462,43 +1238,47 @@ function initChat() {
 			else { const [ic, color] = fileIcon(t.file.name, t.file.type); chip.innerHTML = `<span class="cm-chip-ic"><i class="fa-solid ${ic}" style="color:${color}"></i></span>`; }
 			const info = el('div', 'cm-chip-info'); const n = el('b'); n.textContent = t.file.name; info.append(n, el('small', '', fmtSize(t.file.size)));
 			const x = el('button', 'cm-chip-x', '<i class="fa-solid fa-xmark"></i>'); x.type = 'button'; x.setAttribute('aria-label', 'Remove');
-			x.addEventListener('click', () => { if (t.url) URL.revokeObjectURL(t.url); state.tray.splice(i, 1); renderTray(); refreshButtons(); });
+			on(x, 'click', () => { revokeObjectUrl(t.url); state.tray.splice(i, 1); renderTray(); refreshButtons(); });
 			chip.append(info, x); tray.appendChild(chip);
 		});
 	}
 
 	const menu = $('cm-menu');
 	const closeMenus = () => { menu.hidden = true; $('cm-emoji').hidden = true; };
-	$('cm-attach').addEventListener('click', (e) => { e.stopPropagation(); const open = menu.hidden; closeMenus(); menu.hidden = ! open; });
-	$('cm-emoji-btn').addEventListener('click', (e) => { e.stopPropagation(); const open = $('cm-emoji').hidden; closeMenus(); $('cm-emoji').hidden = ! open; });
-	document.addEventListener('click', (e) => { if (! e.target.closest('.cm-menu, .cm-emoji, #cm-attach, #cm-emoji-btn')) closeMenus(); });
+	on($('cm-attach'), 'click', (e) => { e.stopPropagation(); const open = menu.hidden; closeMenus(); menu.hidden = ! open; });
+	on($('cm-emoji-btn'), 'click', (e) => { e.stopPropagation(); const open = $('cm-emoji').hidden; closeMenus(); $('cm-emoji').hidden = ! open; });
+	on(document, 'click', (e) => { if (! e.target.closest('.cm-menu, .cm-emoji, #cm-attach, #cm-emoji-btn')) closeMenus(); });
 
 	const emojiBox = $('cm-emoji');
-	EMOJIS.forEach((em) => { const b = el('button', '', em); b.type = 'button'; b.addEventListener('click', () => { const s = input.selectionStart ?? input.value.length; input.setRangeText(em, s, input.selectionEnd ?? s, 'end'); input.dispatchEvent(new Event('input')); input.focus(); }); emojiBox.appendChild(b); });
+	EMOJIS.forEach((em) => { const b = el('button', '', em); b.type = 'button'; on(b, 'click', () => { const s = input.selectionStart ?? input.value.length; input.setRangeText(em, s, input.selectionEnd ?? s, 'end'); input.dispatchEvent(new Event('input')); input.focus(); }); emojiBox.appendChild(b); });
 
-	$('cm-pick-doc').addEventListener('click', () => { closeMenus(); $('cm-in-doc').click(); });
-	$('cm-pick-photo').addEventListener('click', () => { closeMenus(); $('cm-in-photo').click(); });
-	$('cm-pick-cam').addEventListener('click', () => { closeMenus(); if (touch) $('cm-in-cam').click(); else openWebcam(); });
-	['cm-in-doc', 'cm-in-photo', 'cm-in-cam'].forEach((id) => $(id).addEventListener('change', (e) => { addToTray(e.target.files); e.target.value = ''; }));
+	on($('cm-pick-doc'), 'click', () => { closeMenus(); $('cm-in-doc').click(); });
+	on($('cm-pick-photo'), 'click', () => { closeMenus(); $('cm-in-photo').click(); });
+	on($('cm-pick-cam'), 'click', () => { closeMenus(); if (touch) $('cm-in-cam').click(); else openWebcam(); });
+	['cm-in-doc', 'cm-in-photo', 'cm-in-cam'].forEach((id) => on($(id), 'change', (e) => { addToTray(e.target.files); e.target.value = ''; }));
 
 	// drag & drop and paste (desktop)
-	['dragover', 'dragenter'].forEach((ev) => root.addEventListener(ev, (e) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); root.classList.add('cm-drop'); } }));
-	['dragleave', 'drop'].forEach((ev) => root.addEventListener(ev, () => root.classList.remove('cm-drop')));
-	root.addEventListener('drop', (e) => { if (e.dataTransfer?.files?.length) { e.preventDefault(); addToTray(e.dataTransfer.files); } });
-	input.addEventListener('paste', (e) => { const fs = Array.from(e.clipboardData?.files || []); if (fs.length) { e.preventDefault(); addToTray(fs); } });
+	['dragover', 'dragenter'].forEach((ev) => on(root, ev, (e) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); root.classList.add('cm-drop'); } }));
+	['dragleave', 'drop'].forEach((ev) => on(root, ev, () => root.classList.remove('cm-drop')));
+	on(root, 'drop', (e) => { if (e.dataTransfer?.files?.length) { e.preventDefault(); addToTray(e.dataTransfer.files); } });
+	on(input, 'paste', (e) => { const fs = Array.from(e.clipboardData?.files || []); if (fs.length) { e.preventDefault(); addToTray(fs); } });
 
 	/* webcam (desktop camera) */
-	let camStream = null;
 	async function openWebcam() {
 		if (! navigator.mediaDevices?.getUserMedia) return toast('Camera is not available on this device.');
 		try {
 			camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+			if (lifetime.signal.aborted) {
+				camStream.getTracks().forEach((track) => track.stop());
+				camStream = null;
+				return;
+			}
 			$('cm-cam-video').srcObject = camStream; $('cm-cam').hidden = false;
 		} catch (_) { toast('Camera permission was denied.'); }
 	}
 	const closeWebcam = () => { camStream?.getTracks().forEach((t) => t.stop()); camStream = null; $('cm-cam').hidden = true; };
-	$('cm-cam-close').addEventListener('click', closeWebcam);
-	$('cm-cam-snap').addEventListener('click', () => {
+	on($('cm-cam-close'), 'click', closeWebcam);
+	on($('cm-cam-snap'), 'click', () => {
 		const v = $('cm-cam-video'); const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
 		c.getContext('2d').drawImage(v, 0, 0);
 		c.toBlob((b) => { if (b) addToTray([new File([b], `photo-${Date.now()}.jpg`, { type: 'image/jpeg' })]); closeWebcam(); }, 'image/jpeg', 0.85);
@@ -514,13 +1294,17 @@ function initChat() {
 		recBar.hidden = true; form.hidden = false;
 	};
 
-	micBtn.addEventListener('click', async () => {
+	on(micBtn, 'click', async () => {
 		let stream;
 		try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (_) { return toast('Microphone permission was denied.'); }
+		if (lifetime.signal.aborted) {
+			stream.getTracks().forEach((track) => track.stop());
+			return;
+		}
 		const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find((t) => MediaRecorder.isTypeSupported(t)) || '';
 		const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
 		const chunks = []; const started = Date.now();
-		state.rec = { recorder, send: false, tick: null };
+		state.rec = { recorder, stream, send: false, tick: null };
 
 		recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
 		recorder.onstop = () => {
@@ -542,8 +1326,8 @@ function initChat() {
 			if (s >= 300) endRec(true);   // 5 minute cap
 		}, 250);
 	});
-	$('cm-rec-cancel').addEventListener('click', () => endRec(false));
-	$('cm-rec-send').addEventListener('click', () => endRec(true));
+	on($('cm-rec-cancel'), 'click', () => endRec(false));
+	on($('cm-rec-send'), 'click', () => endRec(true));
 
 	/* ---------- delete sheet (reuses your existing endpoints) ---------- */
 	const sheet = $('cm-sheet'); let activeId = null; let confirming = false;
@@ -557,48 +1341,176 @@ function initChat() {
 	}
 	const closeSheet = () => { sheet.hidden = true; activeId = null; };
 	const postDelete = (kind) => fetch(`${urls.deleteBase}/${activeId}/${kind}`, { method: 'POST', headers: { ...headers(), 'Content-Type': 'application/json' }, body: '{}', credentials: 'same-origin' });
-	$('cm-del-cancel').addEventListener('click', closeSheet);
-	sheet.addEventListener('click', (e) => { if (e.target === sheet) closeSheet(); });
-	$('cm-del-me').addEventListener('click', async () => {
+	on($('cm-del-cancel'), 'click', closeSheet);
+	on(sheet, 'click', (e) => { if (e.target === sheet) closeSheet(); });
+	on($('cm-del-me'), 'click', async () => {
 		const id = activeId; const r = await postDelete('delete-for-me');
-		if (r.ok) { state.nodes.get(id)?.remove(); state.nodes.delete(id); state.msgs.delete(id); } else toast('Could not delete.');
+		if (r.ok) {
+			state.nodes.get(id)?.remove();
+			state.nodes.delete(id);
+			state.msgs.delete(id);
+			rebuildDaySeparators();
+			syncSnapshot();
+		} else toast('Could not delete.');
 		closeSheet();
 	});
-	everyoneBtn.addEventListener('click', async () => {
+	on(everyoneBtn, 'click', async () => {
 		if (! confirming) { confirming = true; everyoneBtn.textContent = 'Tap again to confirm'; return; }
 		const id = activeId; const r = await postDelete('delete-for-everyone');
-		if (r.ok) { const m = state.msgs.get(id); state.msgs.set(id, { ...m, deleted: true, attachment: null, message: null, type: 'text' }); rebuild(id); } else toast('Could not delete.');
+		if (r.ok) {
+			const m = state.msgs.get(id);
+			state.msgs.set(id, { ...m, deleted: true, attachment: null, message: null, type: 'text' });
+			rebuild(id);
+			syncSnapshot();
+		} else toast('Could not delete.');
 		closeSheet();
 	});
 
 	/* ---------- lightbox ---------- */
 	function openLightbox(a) { $('cm-lb-img').src = a.url; $('cm-lb-open').href = a.url; $('cm-lb').hidden = false; }
 	const closeLb = () => { $('cm-lb').hidden = true; $('cm-lb-img').src = ''; };
-	$('cm-lb-close').addEventListener('click', closeLb);
-	$('cm-lb').addEventListener('click', (e) => { if (e.target.id === 'cm-lb') closeLb(); });
-	document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeLb(); closeSheet(); closeMenus(); } });
+	on($('cm-lb-close'), 'click', closeLb);
+	on($('cm-lb'), 'click', (e) => { if (e.target.id === 'cm-lb') closeLb(); });
+	on(document, 'keydown', (e) => { if (e.key === 'Escape') { closeLb(); closeSheet(); closeMenus(); } });
 
 	/* ---------- layout / PWA behaviour ---------- */
-	window.visualViewport?.addEventListener('resize', () => { if (nearBottom()) scrollBottom(); });
+	if (window.visualViewport) on(window.visualViewport, 'resize', () => { if (nearBottom()) scrollBottom(); });
 
 	const net = () => { $('cm-offline').hidden = navigator.onLine; };
-	window.addEventListener('offline', net);
-	window.addEventListener('online', () => { net(); catchUp(); });
+	on(window, 'offline', net);
+	on(window, 'online', () => { net(); catchUp(); });
 
-	document.addEventListener('visibilitychange', () => { if (! document.hidden) { catchUp(); markRead(); } });
-	window.addEventListener('focus', markRead);
-	list.addEventListener('scroll', () => { if (nearBottom()) $('cm-newpill').hidden = true; });
-	$('cm-newpill').addEventListener('click', scrollBottom);
+	on(document, 'visibilitychange', () => { if (! document.hidden) { catchUp(); markRead(); } });
+	on(window, 'focus', markRead);
+	on(list, 'scroll', () => {
+		if (list.scrollTop < 80) loadOlder();
+		if (nearBottom()) $('cm-newpill').hidden = true;
+	});
+	on($('cm-newpill'), 'click', scrollBottom);
 
 	/* ---------- boot ---------- */
-	(data.messages || []).forEach((m) => addMessage(m, { silent: true }));
+	(restoredSession?.messages || data.messages || []).forEach((message) => {
+		const retryArgs = state.retry.get(String(message.message_id));
+		const restoredMessage = retryArgs?.file && message.attachment
+			? { ...message, attachment: { ...message.attachment, url: createObjectUrl(retryArgs.file) } }
+			: message;
+		addMessage(restoredMessage, { silent: true });
+	});
 	$('cm-empty').hidden = state.msgs.size > 0;
-	net(); refreshButtons(); scrollBottom();
-	setTimeout(scrollBottom, 300);
+	net(); renderTray(); refreshButtons();
+	if (typeof restoredSession?.scrollTop === 'number') {
+		list.scrollTop = restoredSession.scrollTop;
+	} else {
+		scrollBottom();
+		later(scrollBottom, 300);
+	}
 	markRead();
+	if (config.conversationId) later(catchUp, 0);
+
+	const snapshot = () => ({
+		messages: [...state.msgs.values()],
+		hasOlder: state.hasOlder,
+		scrollTop: list.scrollTop,
+		draft: input.value,
+		attachments: state.tray.map((item) => item.file),
+		clarificationDraft,
+		retries: [...state.retry.entries()],
+	});
+	const syncSnapshot = () => {
+		const key = cacheKeyFor(config);
+		if (! key) return;
+		const current = snapshot();
+		setChatDraft(key, draftOnly(current));
+		const entry = chatCache.get(key);
+		if (entry) {
+			entry.session = current;
+			setChatCache(key, entry);
+		}
+	};
+	dispose.snapshot = snapshot;
+	dispose.isRecording = () => !! state?.rec;
+	dispose.stopRecording = () => { if (state?.rec) endRec(false); };
+	dispose.refresh = catchUp;
+	activeNavigation = {
+		dispose,
+		html: document.documentElement.outerHTML,
+		isRecording: dispose.isRecording,
+		stopRecording: dispose.stopRecording,
+	};
+	window.CHAT_CACHE = {
+		clear: clearChatCache,
+		updateRealtime,
+	};
+	syncIdleCacheChannels();
+	return dispose;
 }
 
-// app.js imports this file before it creates window.Echo, so start on the next tick (after app.js finished running).
-const boot = () => setTimeout(initChat, 0);
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
-else boot();
+let activeRoot = null;
+let disposeActiveChat = null;
+
+const boot = (restoredSession = null) => {
+	const root = document.getElementById('cm-root');
+	if (! root) {
+		disposeActiveChat?.();
+		disposeActiveChat = null;
+		activeRoot = null;
+		syncIdleCacheChannels();
+		return;
+	}
+	if (root === activeRoot) return;
+	disposeActiveChat?.();
+	activeRoot = root;
+	disposeActiveChat = root ? initChat(root, restoredSession) : null;
+	lastChatUrl = window.location.href;
+
+	const config = window.CHAT_CONFIG;
+	const key = cacheKeyFor(config);
+	if (key && activeNavigation) {
+		const html = document.documentElement.outerHTML;
+		const session = disposeActiveChat.snapshot?.() || null;
+		activeNavigation.html = html;
+		setChatDraft(key, draftOnly(session));
+		setChatCache(key, {
+			html,
+			finalUrl: window.location.href,
+			session,
+			role: config.role,
+			conversationId: Number(config.conversationId),
+			currentUserType: window.CHAT_DATA?.me?.type,
+			currentUserId: Number(config.currentUserId),
+		});
+		chatCacheAliases.set(window.location.href, key);
+	}
+	if (! preloadStarted) setTimeout(startRecentPreloads, 400);
+};
+
+const scheduleBoot = () => setTimeout(boot, 0);
+document.addEventListener('livewire:navigating', () => {
+	saveActiveSnapshot();
+	disposeActiveChat?.();
+	disposeActiveChat = null;
+	activeRoot = null;
+	activeNavigation = null;
+	preloadStarted = false;
+});
+document.addEventListener('livewire:navigated', scheduleBoot);
+window.addEventListener('popstate', () => {
+	const root = document.getElementById('cm-root');
+	const role = window.CHAT_CONFIG?.role || new URL(lastChatUrl, window.location.href).pathname.split('/')[1];
+	if (! root || ! new URL(window.location.href).pathname.startsWith(`/${role}/messages`)) return;
+	openChatPage(window.location.href, { push: false, fromHistory: true });
+});
+document.addEventListener('click', (event) => {
+	const link = event.target.closest('a[href]');
+	if (link && /\/logout(?:\/|$)/.test(new URL(link.href, window.location.href).pathname)) {
+		clearChatCache();
+	}
+}, true);
+document.addEventListener('submit', (event) => {
+	const form = event.target.closest('form[action]');
+	if (form && /\/logout(?:\/|$)/.test(new URL(form.action, window.location.href).pathname)) clearChatCache();
+}, true);
+window.addEventListener('pagehide', clearChatCache);
+window.CHAT_CACHE = { clear: clearChatCache, updateRealtime };
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scheduleBoot, { once: true });
+else scheduleBoot();

@@ -12,10 +12,14 @@ use App\Models\Student;
 use App\Models\Supervisor;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 
 class ChatService
 {
+    private const HISTORY_PAGE_SIZE = 30;
+    private const CATCH_UP_PAGE_SIZE = 100;
+
     /**
      * @param array{user: Student|Lecturer|Supervisor, type: string, id: int, flag: string} $participant
      */
@@ -74,17 +78,48 @@ class ChatService
      */
     public function since(Request $request, Conversation $conversation, array $participant): JsonResponse
     {
-        $after = (int) $request->query('after', 0);
+        $validated = $request->validate([
+            'after' => ['sometimes', 'integer', 'min:0'],
+            'before' => ['sometimes', 'integer', 'min:1'],
+            'ids' => ['sometimes', 'array'],
+            'ids.*' => ['integer', 'min:1'],
+        ]);
 
-        $messages = $conversation->messages()
-            ->with(['sender', 'conversation'])
-            ->where('message_id', '>', $after)
-            ->orderBy('message_id')
-            ->limit(100)
-            ->get()
-            ->reject(fn (Message $message) => $message->{$participant['flag']} && ! $message->deleted_at)
-            ->map(fn (Message $message) => $message->toChatPayload())
-            ->values();
+        if (count($validated['ids'] ?? []) > 300) {
+            return response()->json(['message' => 'Refresh at most 300 message statuses at a time.'], 422);
+        }
+
+        if (isset($validated['after'], $validated['before'])) {
+            return response()->json(['message' => 'Use either after or before, not both.'], 422);
+        }
+
+        $after = $validated['after'] ?? null;
+        $before = $validated['before'] ?? null;
+        $isCatchUp = $after !== null;
+        $limit = $isCatchUp ? self::CATCH_UP_PAGE_SIZE : self::HISTORY_PAGE_SIZE;
+        $query = $this->visibleMessages($conversation, $participant)
+            ->with(['sender', 'conversation']);
+
+        if ($isCatchUp) {
+            $query->where('message_id', '>', (int) $after)
+                ->orderBy('message_id');
+        } else {
+            if ($before !== null) {
+                $query->where('message_id', '<', (int) $before);
+            }
+
+            $query->orderByDesc('message_id');
+        }
+
+        $page = $query->limit($limit + 1)->get();
+        $hasMore = $page->count() > $limit;
+        $messages = $page->take($limit);
+
+        if (! $isCatchUp) {
+            $messages = $messages->reverse();
+        }
+
+        $messages = $messages->values();
 
         $myReadUpTo = $conversation->messages()
             ->where('sender_type', $participant['type'])
@@ -92,10 +127,70 @@ class ChatService
             ->whereNotNull('read_at')
             ->max('message_id');
 
+        $statusMessages = collect();
+        $removedIds = [];
+        if (! empty($validated['ids'])) {
+            $requestedIds = collect($validated['ids'])->map(fn ($id) => (int) $id)->unique()->values();
+            $conversationMessages = $conversation->messages()->whereIn('message_id', $requestedIds);
+            $statusMessages = (clone $conversationMessages)
+                ->where(function ($query) use ($participant) {
+                    $query->where($participant['flag'], false)
+                        ->orWhereNotNull('deleted_at');
+                })
+                ->with(['sender', 'conversation'])
+                ->get()
+                ->keyBy('message_id')
+                ->map(fn (Message $message) => $message->toChatPayload())
+                ->values();
+            $removedIds = (clone $conversationMessages)
+                ->where($participant['flag'], true)
+                ->whereNull('deleted_at')
+                ->pluck('message_id')
+                ->map(fn ($id) => (int) $id)
+                ->values()
+                ->all();
+        }
+
         return response()->json([
-            'messages' => $messages,
+            'messages' => $messages->map(fn (Message $message) => $message->toChatPayload()),
+            'status_messages' => $statusMessages,
+            'removed_ids' => $removedIds,
+            'has_more' => $hasMore,
+            'oldest_id' => $messages->first()?->message_id,
+            'newest_id' => $messages->last()?->message_id,
             'my_read_up_to' => $myReadUpTo ? (int) $myReadUpTo : null,
         ]);
+    }
+
+    /**
+     * @param array{user: Student|Lecturer|Supervisor, type: string, id: int, flag: string} $participant
+     * @return array{messages: Collection<int, Message>, has_more: bool}
+     */
+    public function initialHistory(Conversation $conversation, array $participant): array
+    {
+        $page = $this->visibleMessages($conversation, $participant)
+            ->with(['sender', 'conversation'])
+            ->orderByDesc('message_id')
+            ->limit(self::HISTORY_PAGE_SIZE + 1)
+            ->get();
+        $hasMore = $page->count() > self::HISTORY_PAGE_SIZE;
+
+        return [
+            'messages' => $page->take(self::HISTORY_PAGE_SIZE)->reverse()->values(),
+            'has_more' => $hasMore,
+        ];
+    }
+
+    /**
+     * @param array{user: Student|Lecturer|Supervisor, type: string, id: int, flag: string} $participant
+     */
+    private function visibleMessages(Conversation $conversation, array $participant)
+    {
+        return $conversation->messages()
+            ->where(function ($query) use ($participant) {
+                $query->where($participant['flag'], false)
+                    ->orWhereNotNull('deleted_at');
+            });
     }
 
     /**

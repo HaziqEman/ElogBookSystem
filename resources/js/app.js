@@ -58,16 +58,23 @@ const otherParticipantIsOnline = (members) => {
 	return members.some((member) => ! isCurrentUserMember(member) && member.role === otherRole);
 };
 
+let realtimeCleanup = null;
+let realtimeConversationId = null;
+
 const leaveRealtimeChannels = () => {
-	const id = window.CHAT_CONFIG?.conversationId ?? null;
-	if (! id) return;
-	window.Echo.leave(`private-conversation.${id}`);
-	window.Echo.leave(`presence-conversation.${id}`);
+	if (realtimeCleanup) realtimeCleanup();
+	realtimeCleanup = null;
+	realtimeConversationId = null;
 };
 
 const initRealtimeChannels = () => {
 	const id = window.CHAT_CONFIG?.conversationId ?? null;
-	if (! id) return;
+	if (! id) {
+		leaveRealtimeChannels();
+		return;
+	}
+	if (realtimeConversationId === String(id) && realtimeCleanup) return;
+	leaveRealtimeChannels();
 
 	const channel = window.Echo.private(`private-conversation.${id}`);
 
@@ -87,21 +94,107 @@ const initRealtimeChannels = () => {
 	// A PWA that was in the background loses its socket and can miss events:
 	// when the connection comes back, ask the server for what we missed.
 	const connection = window.Echo.connector?.pusher?.connection;
+	let firstConnection = true;
+	const handleConnected = () => {
+		if (firstConnection) { firstConnection = false; return; }
+		emit('chat:reconnected');
+	};
+	const handleStateChange = (s) => emit('chat:connection', { state: s.current });
 	if (connection) {
-		let first = true;
-		connection.bind('connected', () => {
-			if (first) { first = false; return; }
-			emit('chat:reconnected');
-		});
-		connection.bind('state_change', (s) => emit('chat:connection', { state: s.current }));
+		connection.bind('connected', handleConnected);
+		connection.bind('state_change', handleStateChange);
 	}
 
-	const logoutLink = document.querySelector('a[href="/logout"]');
-	if (logoutLink) logoutLink.addEventListener('click', leaveRealtimeChannels);
+	realtimeConversationId = String(id);
+	realtimeCleanup = () => {
+		if (connection) {
+			connection.unbind('connected', handleConnected);
+			connection.unbind('state_change', handleStateChange);
+		}
+		window.Echo.leave(`private-conversation.${id}`);
+		window.Echo.leave(`presence-conversation.${id}`);
+	};
 };
 
+const syncDashboardShell = () => {
+	const path = window.location.pathname.replace(/^\/+/, '');
+	const isFocus = /^(student|lecturer|supervisor)\/messages(?:\/|$)/.test(path);
+	document.documentElement.dataset.layout = isFocus ? 'focus' : 'standard';
+	const headerTitle = document.querySelector('.dashboard-header-title');
+	if (headerTitle) {
+		headerTitle.toggleAttribute('inert', isFocus);
+		headerTitle.setAttribute('aria-hidden', String(isFocus));
+	}
+
+	const links = Array.from(document.querySelectorAll('#sidebar-nav a[data-route-matches]'));
+	let activeLink = null;
+	links.forEach((link) => {
+		const matches = (link.dataset.routeMatches || '').split('|').filter(Boolean);
+		const isCurrent = matches.some((pattern) => {
+			const expression = `^${pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`;
+			return new RegExp(expression).test(path);
+		});
+		const label = link.querySelector('.messages-nav-label')?.textContent.trim() || '';
+		link.dataset.current = String(isCurrent);
+		if (isFocus) link.title = label;
+		else link.removeAttribute('title');
+		if (isCurrent) {
+			link.setAttribute('aria-current', 'page');
+			activeLink = link;
+		} else {
+			link.removeAttribute('aria-current');
+		}
+	});
+
+	const title = document.getElementById('page-title');
+	if (title) {
+		const activeLabel = activeLink?.querySelector('.messages-nav-label')?.textContent.trim();
+		title.textContent = activeLabel || (path.endsWith('/notifications') ? 'Notifications' : 'Dashboard');
+	}
+};
+
+let navigationPending = false;
+
+const animatePageContent = () => {
+	const content = document.getElementById('page-content');
+	if (! content) return;
+
+	content.classList.remove('page-content-enter');
+	void content.offsetWidth;
+	content.classList.add('page-content-enter');
+	content.addEventListener('animationend', () => {
+		content.classList.remove('page-content-enter');
+	}, { once: true });
+};
+
+document.addEventListener('livewire:navigate', () => {
+	navigationPending = true;
+});
+
+document.addEventListener('livewire:navigating', () => {
+	leaveRealtimeChannels();
+	delete window.CHAT_CONFIG;
+	delete window.CHAT_DATA;
+	delete window.CHAT_LIST;
+});
+document.addEventListener('livewire:navigated', () => {
+	const shouldAnimate = navigationPending;
+	navigationPending = false;
+
+	requestAnimationFrame(() => {
+		syncDashboardShell();
+		if (shouldAnimate) animatePageContent();
+		initRealtimeChannels();
+		document.dispatchEvent(new CustomEvent('page:loaded', {
+			detail: { url: window.location.href, source: 'livewire' }
+		}));
+	});
+});
+document.addEventListener('chat:conversation-changed', initRealtimeChannels);
+syncDashboardShell();
+
 if (document.readyState === 'loading') {
-	document.addEventListener('DOMContentLoaded', initRealtimeChannels);
+	document.addEventListener('DOMContentLoaded', initRealtimeChannels, { once: true });
 } else {
 	initRealtimeChannels();
 }

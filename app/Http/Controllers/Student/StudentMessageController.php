@@ -8,12 +8,13 @@ use App\Models\Conversation;
 use App\Models\Lecturer;
 use App\Models\Student;
 use App\Models\Supervisor;
+use App\Services\ChatService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
 class StudentMessageController extends Controller
 {
-    public function index()
+    public function index(ChatService $chat)
     {
         $student = $this->student();
         $lecturer = $student->lecturer;
@@ -24,10 +25,10 @@ class StudentMessageController extends Controller
 
         $conversation = $this->lecturerConversation($student, $lecturer);
 
-        return $this->renderChat($student, $conversation, $lecturer, 'lecturer', Lecturer::class, '/student/messages');
+        return $this->renderChat($student, $conversation, $lecturer, 'lecturer', '/student/messages', $chat);
     }
 
-    public function supervisorIndex()
+    public function supervisorIndex(ChatService $chat)
     {
         $student = $this->student();
         $supervisor = $student->supervisor;
@@ -38,7 +39,7 @@ class StudentMessageController extends Controller
 
         $conversation = $this->supervisorConversation($student, $supervisor);
 
-        return $this->renderChat($student, $conversation, $supervisor, 'supervisor', Supervisor::class, '/student/messages/supervisor');
+        return $this->renderChat($student, $conversation, $supervisor, 'supervisor', '/student/messages/supervisor', $chat);
     }
 
     public function store(Request $request)
@@ -96,20 +97,12 @@ class StudentMessageController extends Controller
         ]);
     }
 
-    protected function renderChat(Student $student, Conversation $conversation, $partner, string $partnerRole, string $partnerClass, string $formAction)
+    protected function renderChat(Student $student, Conversation $conversation, $partner, string $partnerRole, string $formAction, ChatService $chat)
     {
-        $messages = $conversation->messages()
-            ->with(['sender', 'conversation'])
-            ->orderBy('created_at')
-            ->get()
-            ->reject(function ($message) {
-                return $message->deleted_for_student && ! $message->deleted_at;
-            });
-
-        $conversation->messages()
-            ->where('sender_type', $partnerClass)
-            ->whereNull('read_at')
-            ->update(['read_at' => now()]);
+        $participant = $chat->participant($conversation, 'student') ?? abort(403);
+        $history = $chat->initialHistory($conversation, $participant);
+        $messages = $history['messages'];
+        $messagesHasMore = $history['has_more'];
 
         return view('student.messages.conversation', compact(
             'conversation',
@@ -117,6 +110,7 @@ class StudentMessageController extends Controller
             'partnerRole',
             'student',
             'messages',
+            'messagesHasMore',
             'formAction'
         ));
     }
