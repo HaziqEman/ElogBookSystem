@@ -183,6 +183,7 @@ const jsonFromRoot = (root, id, fallback) => {
 
 const saveActiveSnapshot = () => {
 	if (! activeNavigation?.dispose) return null;
+	if (activeNavigation.isLoading?.()) return null;
 	const snapshot = activeNavigation.dispose.snapshot?.() || null;
 	const config = window.CHAT_CONFIG;
 	const key = cacheKeyFor(config);
@@ -238,6 +239,57 @@ const updateActiveContact = (root, nextSide, config, href) => {
 		const matchesPath = new URL(link.href, window.location.href).pathname === path;
 		link.classList.toggle('active', !! matchesPath);
 	});
+};
+
+const updatePendingSelection = (root, href) => {
+	const path = new URL(href, window.location.href).pathname;
+	const links = [...root.querySelectorAll('.cm-contact[href], .cm-switch a[href]')];
+	const matches = (link) => new URL(link.href, window.location.href).pathname === path;
+	const selected = links.find(matches);
+	root.querySelectorAll('.cm-contact[href], .cm-switch a[href]').forEach((link) => {
+		link.classList.toggle('active', matches(link));
+	});
+
+	if (! selected) return;
+	const contact = selected.matches('.cm-contact')
+		? selected
+		: links.find((link) => link.matches('.cm-contact') && matches(link));
+	const title = contact?.querySelector('.cm-row1 > b, .cm-ct > b')?.textContent.trim()
+		|| selected.dataset.name
+		|| selected.textContent.trim();
+	const subtitle = contact?.querySelector('.cm-ct > small')?.textContent.trim() || '';
+	const header = root.querySelector('.cm-head');
+	const name = header?.querySelector('.cm-ht > b');
+	const avatar = header?.querySelector('.cm-avatar');
+	const sourceAvatar = contact?.querySelector('.cm-avatar');
+	const details = header?.querySelector('.cm-ht');
+	const status = header?.querySelector('#cm-status');
+	const statusText = header?.querySelector('#cm-status-text');
+	const typing = header?.querySelector('#cm-typing');
+
+	if (name) name.textContent = title;
+	if (avatar && sourceAvatar) {
+		avatar.className = sourceAvatar.className;
+		avatar.textContent = sourceAvatar.textContent.trim();
+	} else if (avatar) {
+		avatar.className = 'cm-avatar cm-tone-blue';
+		avatar.textContent = title.split(/\s+/).slice(0, 2).map((part) => part[0] || '').join('').toUpperCase();
+	}
+	if (details && (subtitle || details.querySelector(':scope > small'))) {
+		let small = details.querySelector(':scope > small');
+		if (! small) {
+			small = document.createElement('small');
+			details.insertBefore(small, status);
+		}
+		small.textContent = subtitle;
+		small.hidden = ! subtitle;
+	}
+	status?.classList.remove('on');
+	if (statusText) statusText.textContent = 'Offline';
+	if (typing) {
+		typing.hidden = true;
+		typing.textContent = '';
+	}
 };
 
 const renderChatPage = (html, finalUrl, push, restoredSession = null) => {
@@ -308,6 +360,8 @@ const renderChatPage = (html, finalUrl, push, restoredSession = null) => {
 	if (composer) {
 		delete composer.dataset.clarificationSending;
 		composer.hidden = false;
+		composer.removeAttribute('aria-busy');
+		composer.querySelectorAll('button, input, textarea, select').forEach((control) => { control.disabled = false; });
 		const send = composer.querySelector('#cm-send');
 		if (send) send.disabled = false;
 		composer.querySelectorAll('.cm-menu, .cm-emoji').forEach((menu) => { menu.hidden = true; });
@@ -324,6 +378,7 @@ const renderChatPage = (html, finalUrl, push, restoredSession = null) => {
 		tray.hidden = true;
 	}
 	if (recorder) recorder.hidden = true;
+	currentRoot.querySelector('.cm-clarification-draft')?.removeAttribute('hidden');
 	syncIdleCacheChannels();
 	if (push) history.pushState({ chat: true }, '', finalUrl);
 	lastChatUrl = finalUrl;
@@ -377,10 +432,15 @@ const openChatPage = async (href, { push = true, fromHistory = false } = {}) => 
 		}
 	}
 
-	showChatSkeleton(currentRoot, true);
+	updatePendingSelection(currentRoot, href);
+	activeNavigation?.setLoading?.(true);
+	const loading = showChatSkeleton(currentRoot, sequence, () => {
+		openChatPage(href, { push, fromHistory });
+	});
 	try {
 		const response = await fetchChatPage(href);
 		if (sequence !== navigationSequence) return;
+		loading?.clear();
 		const doc = new DOMParser().parseFromString(response.html, 'text/html');
 		if (! doc.getElementById('cm-root')) {
 			clearChatCache();
@@ -402,34 +462,90 @@ const openChatPage = async (href, { push = true, fromHistory = false } = {}) => 
 		}
 	} catch (error) {
 		if (sequence !== navigationSequence) return;
-		showChatSkeleton(currentRoot, false);
 		if (error.status === 401 || error.status === 403 || error.status === 404 || error.status === 419) {
 			clearChatCache();
 		}
-		showChatMessage(error.message || 'Unable to open this conversation.');
+		if (loading) loading.fail();
+		else showChatLoadFailureFallback(currentRoot, () => openChatPage(href, { push, fromHistory }));
 	}
 };
 
-function showChatSkeleton(root, show) {
-	root.querySelector('.cm-loading-overlay')?.remove();
-	if (! show) return;
-	const overlay = document.createElement('div');
-	overlay.className = 'cm-loading-overlay';
-	overlay.setAttribute('role', 'status');
-	overlay.setAttribute('aria-label', 'Loading conversation');
-	overlay.innerHTML = '<div class="cm-skeleton-head"></div><div class="cm-skeleton-bubble"></div><div class="cm-skeleton-bubble cm-skeleton-short"></div><div class="cm-skeleton-composer"></div>';
-	root.appendChild(overlay);
+function createChatLoadError(retry) {
+	const error = document.createElement('div');
+	error.className = 'cm-load-error';
+	const message = document.createElement('p');
+	message.textContent = "Couldn't load this chat";
+	const button = document.createElement('button');
+	button.type = 'button';
+	button.textContent = 'Retry';
+	button.addEventListener('click', retry, { once: true });
+	error.append(message, button);
+	return error;
 }
 
-function showChatMessage(message) {
-	const toast = document.getElementById('cm-toast');
-	if (toast) {
-		toast.textContent = message;
-		toast.hidden = false;
-		setTimeout(() => { toast.hidden = true; }, 4000);
-		return;
+function showChatLoadFailureFallback(root, retry) {
+	const parent = window.matchMedia('(max-width: 899px)').matches
+		? root.querySelector('.cm-side')
+		: root.querySelector('.cm-ph') || root.querySelector('.cm-side');
+	if (! parent) return;
+	parent.querySelector('.cm-load-error-fallback')?.remove();
+	const error = createChatLoadError(retry);
+	error.classList.add('cm-load-error-fallback');
+	parent.prepend(error);
+}
+
+function showChatSkeleton(root, sequence, retry) {
+	root.querySelector('.cm-load-error-fallback')?.remove();
+	const list = root.querySelector('.cm-list');
+	if (! list) return null;
+
+	const skeletonVisible = !! list.querySelector('.cm-loading-skeleton');
+	list.classList.remove('cm-load-failed');
+	list.classList.add('cm-loading');
+	list.setAttribute('aria-busy', 'true');
+	if (! skeletonVisible) list.replaceChildren();
+
+	const composer = root.querySelector('#cm-form');
+	if (composer) {
+		composer.setAttribute('aria-busy', 'true');
+		composer.querySelectorAll('button, input, textarea, select').forEach((control) => { control.disabled = true; });
+		const input = composer.querySelector('#cm-input');
+		if (input) {
+			input.value = '';
+			input.placeholder = 'Loading chat...';
+		}
 	}
-	window.alert(message);
+	const tray = root.querySelector('#cm-tray');
+	if (tray) tray.hidden = true;
+	root.querySelector('#cm-clarification-draft')?.setAttribute('hidden', '');
+	root.querySelector('#cm-rec')?.setAttribute('hidden', '');
+	root.querySelector('#cm-offline')?.setAttribute('hidden', '');
+	root.querySelector('#cm-newpill')?.setAttribute('hidden', '');
+	root.querySelector('#cm-toast')?.setAttribute('hidden', '');
+
+	const timer = setTimeout(() => {
+		if (sequence !== navigationSequence || !list.isConnected || !list.classList.contains('cm-loading')) return;
+		if (list.querySelector('.cm-loading-skeleton')) return;
+		const skeleton = document.createElement('div');
+		skeleton.className = 'cm-loading-skeleton';
+		skeleton.setAttribute('role', 'status');
+		skeleton.setAttribute('aria-label', 'Loading conversation');
+		skeleton.innerHTML = '<span class="cm-skeleton-bubble"></span><span class="cm-skeleton-bubble"></span><span class="cm-skeleton-bubble"></span>';
+		list.appendChild(skeleton);
+	}, 150);
+
+	return {
+		clear: () => clearTimeout(timer),
+		fail: () => {
+			clearTimeout(timer);
+			if (!list.isConnected || sequence !== navigationSequence) return;
+			list.classList.remove('cm-loading');
+			list.classList.add('cm-load-failed');
+			list.setAttribute('aria-busy', 'false');
+			list.replaceChildren();
+			list.appendChild(createChatLoadError(retry));
+		},
+	};
 }
 
 const warmChatPage = async (href) => {
@@ -678,6 +794,7 @@ function initChat(root, restoredSession = null) {
 		activeAudio: null,
 		hasOlder: restoredSession?.hasOlder ?? !! data.messagesHasMore,
 		loadingOlder: false,
+		loading: false,
 		syncing: false,
 		expired: false,
 	};
@@ -785,6 +902,7 @@ function initChat(root, restoredSession = null) {
 	const daySeparator = (iso) => el('div', 'cm-day', `<span>${dayLabel(iso)}</span>`);
 
 	const addMessage = (m, { silent = false } = {}) => {
+		if (state.loading) return;
 		const id = String(m.message_id);
 		if (state.msgs.has(id)) { patchMessage(m); return; }
 		const stick = nearBottom() || isMine(m);
@@ -900,6 +1018,7 @@ function initChat(root, restoredSession = null) {
 	};
 
 	const sendMessage = async (args, tmpId = null) => {
+		if (state.loading) return;
 		const { text = '', file = null, voice = false, duration = 0, clarification = false } = args;
 		const id = tmpId || `tmp-${++state.seq}`;
 		const blobUrl = file ? createObjectUrl(file) : null;
@@ -928,7 +1047,7 @@ function initChat(root, restoredSession = null) {
 				(p) => { const bar = state.nodes.get(id)?.querySelector('.cm-prog i'); if (bar) bar.style.width = `${Math.round(p * 100)}%`; },
 				clarification ? urls.clarification : urls.store,
 			);
-			if (lifetime.signal.aborted) {
+			if (lifetime.signal.aborted || state.loading) {
 				state.msgs.delete(id);
 				state.retry.delete(id);
 				updateSavedSend(id, real);
@@ -956,7 +1075,7 @@ function initChat(root, restoredSession = null) {
 			syncSnapshot();
 			window.dispatchEvent(new CustomEvent('chat:bump', { detail: real }));
 		} catch (err) {
-			if (lifetime.signal.aborted) {
+			if (lifetime.signal.aborted || state.loading) {
 				state.msgs.set(id, { ...state.msgs.get(id), pending: false, failed: true });
 				updateSavedSend(id, null, true);
 				if (blobUrl) URL.revokeObjectURL(blobUrl);
@@ -981,7 +1100,7 @@ function initChat(root, restoredSession = null) {
 	});
 
 	const markRead = () => {
-		if (state.expired || ! config?.conversationId || document.hidden || document.visibilityState !== 'visible') return;
+		if (state.loading || state.expired || ! config?.conversationId || document.hidden || document.visibilityState !== 'visible') return;
 		clearTimeout(readTimer);
 		readTimer = later(() => {
 			if (lifetime.signal.aborted || state.expired || ! config?.conversationId || document.hidden || document.visibilityState !== 'visible') return;
@@ -991,7 +1110,7 @@ function initChat(root, restoredSession = null) {
 						expireActiveChat('Your session expired or you no longer have access to this conversation. Sign in again to continue.');
 						return;
 					}
-					if (response.ok && Number(window.CHAT_CONFIG?.conversationId) === Number(config.conversationId)) {
+					if (response.ok && ! state.loading && Number(window.CHAT_CONFIG?.conversationId) === Number(config.conversationId)) {
 						root.querySelector('.cm-contact.active .cm-badge')?.remove();
 					}
 				})
@@ -1005,7 +1124,7 @@ function initChat(root, restoredSession = null) {
 	};
 
 	const catchUp = async () => {
-		if (state.syncing || state.expired) return;
+		if (state.syncing || state.loading || state.expired) return;
 		state.syncing = true;
 		const ids = [...state.msgs.keys()].filter((k) => /^\d+$/.test(k)).map(Number);
 		let after = ids.length ? Math.max(...ids) : null;
@@ -1015,7 +1134,7 @@ function initChat(root, restoredSession = null) {
 				if (cursor !== null) query.set('after', String(cursor));
 				statusIds.forEach((id) => query.append('ids[]', String(id)));
 				const r = await fetch(`${urls.since}?${query.toString()}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
-				if (lifetime.signal.aborted) return;
+				if (lifetime.signal.aborted || state.loading) return;
 				if (r.status === 401 || r.status === 403 || r.status === 404 || r.status === 419 || r.redirected) {
 					expireActiveChat('Your session expired or you no longer have access to this conversation. Sign in again to continue.');
 					return;
@@ -1036,26 +1155,26 @@ function initChat(root, restoredSession = null) {
 			};
 
 			let page = await refresh(ids.slice(0, 300), after);
-			while (page?.has_more && page.messages?.length && ! lifetime.signal.aborted) {
+			while (page?.has_more && page.messages?.length && ! lifetime.signal.aborted && ! state.loading) {
 				after = Number(page.messages[page.messages.length - 1].message_id);
 				page = await refresh([], after);
 			}
-			for (let offset = 300; offset < ids.length && ! lifetime.signal.aborted; offset += 300) {
+			for (let offset = 300; offset < ids.length && ! lifetime.signal.aborted && ! state.loading; offset += 300) {
 				// eslint-disable-next-line no-await-in-loop
 				await refresh(ids.slice(offset, offset + 300), after);
 			}
-			if (lifetime.signal.aborted) return;
+			if (lifetime.signal.aborted || state.loading) return;
 			if (! state.expired) syncSnapshot();
 			markRead();
 		} catch (error) {
-			if (! lifetime.signal.aborted && error.message) toast(error.message);
+			if (! lifetime.signal.aborted && ! state.loading && error.message) toast(error.message);
 		} finally {
 			state.syncing = false;
 		}
 	};
 
 	const loadOlder = async () => {
-		if (! state.hasOlder || state.loadingOlder) return;
+		if (state.loading || ! state.hasOlder || state.loadingOlder) return;
 		const ids = [...state.msgs.keys()].filter((id) => /^\d+$/.test(id)).map(Number);
 		if (! ids.length) return;
 
@@ -1068,6 +1187,7 @@ function initChat(root, restoredSession = null) {
 				headers: headers(),
 				credentials: 'same-origin',
 			});
+			if (lifetime.signal.aborted || state.loading) return;
 			if (response.status === 401 || response.status === 403 || response.status === 404 || response.status === 419 || response.redirected) {
 				expireActiveChat('Your session expired or you no longer have access to this conversation. Sign in again to continue.');
 				return;
@@ -1075,13 +1195,13 @@ function initChat(root, restoredSession = null) {
 			if (! response.ok) throw new Error('Unable to load earlier messages. Please try again.');
 
 			const page = await response.json();
-			if (lifetime.signal.aborted) return;
+			if (lifetime.signal.aborted || state.loading) return;
 			prependMessages(page.messages || []);
 			state.hasOlder = !! page.has_more;
 			list.scrollTop = scrollTop + (list.scrollHeight - scrollHeight);
 			syncSnapshot();
 		} catch (error) {
-			if (lifetime.signal.aborted) return;
+			if (lifetime.signal.aborted || state.loading) return;
 			toast(error.message || 'Unable to load earlier messages. Please try again.');
 		} finally {
 			state.loadingOlder = false;
@@ -1109,16 +1229,17 @@ function initChat(root, restoredSession = null) {
 		applyReadUpTo(r.up_to, r.read_at);
 		syncSnapshot();
 	});
-	on(window, 'chat:presence', (e) => { state.online = !! e.detail.online; paintStatus(); });
+	on(window, 'chat:presence', (e) => { if (! state.loading) { state.online = !! e.detail.online; paintStatus(); } });
 	on(window, 'chat:reconnected', catchUp);
 	on(window, 'chat:refresh', catchUp);
 
 	const paintStatus = () => {
+		if (state.loading) return;
 		const s = $('cm-status'); const typing = $('cm-typing').hidden === false;
 		s.classList.toggle('on', state.online);
 		$('cm-status-text').textContent = typing ? 'typing…' : state.online ? 'Online' : 'Offline';
 	};
-	const setTyping = (on) => { $('cm-typing').hidden = ! on; paintStatus(); };
+	const setTyping = (on) => { if (state.loading) return; $('cm-typing').hidden = ! on; paintStatus(); };
 
 	// typing indicator (Pusher client events: enable "Client events" in the Pusher app settings; harmless if disabled)
 	try {
@@ -1174,6 +1295,7 @@ function initChat(root, restoredSession = null) {
 
 	on(form, 'submit', async (e) => {
 		e.preventDefault();
+		if (state.loading) return;
 		const text = input.value.trim();
 		const files = state.tray.splice(0);
 		if (! text && ! files.length && ! clarificationDraft) return;
@@ -1212,20 +1334,27 @@ function initChat(root, restoredSession = null) {
 	};
 
 	const addToTray = async (fileList) => {
+		if (state.loading) return;
 		for (const f of Array.from(fileList)) {
 			const file = await prepImage(f);
 			if (file.size > maxBytes) {
 				if (! lifetime.signal.aborted) toast(`${f.name} is larger than ${data.maxMb} MB.`);
 				continue;
 			}
-			if (lifetime.signal.aborted) {
+			if (lifetime.signal.aborted || state.loading) {
 				const saved = chatDrafts.get(sessionKey) || draftOnly(null);
 				saved.attachments.push(file);
 				setChatDraft(sessionKey, saved);
+				const entry = chatCache.get(sessionKey);
+				if (entry) {
+					entry.session = { ...(entry.session || {}), ...saved };
+					setChatCache(sessionKey, entry);
+				}
 				continue;
 			}
 			state.tray.push({ file, url: file.type.startsWith('image/') ? createObjectUrl(file) : null });
 		}
+		if (state.loading) return;
 		renderTray(); refreshButtons();
 	};
 
@@ -1417,6 +1546,7 @@ function initChat(root, restoredSession = null) {
 		retries: [...state.retry.entries()],
 	});
 	const syncSnapshot = () => {
+		if (state.loading) return;
 		const key = cacheKeyFor(config);
 		if (! key) return;
 		const current = snapshot();
@@ -1436,6 +1566,8 @@ function initChat(root, restoredSession = null) {
 		html: document.documentElement.outerHTML,
 		isRecording: dispose.isRecording,
 		stopRecording: dispose.stopRecording,
+		isLoading: () => !! state?.loading,
+		setLoading: (loading) => { if (state) state.loading = loading; },
 	};
 	window.CHAT_CACHE = {
 		clear: clearChatCache,

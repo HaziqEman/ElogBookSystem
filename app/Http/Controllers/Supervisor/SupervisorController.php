@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller; //
 use App\Models\Attendance;
 use App\Models\Logbook;
 use App\Models\Student;
-use App\Models\Todo;
 use App\Models\WeekSubmission;
 use App\Services\WeekBatchService;
 use App\Services\WeekPlanner;
@@ -138,6 +137,7 @@ class SupervisorController extends Controller
             $required = 0;
             $logged = 0;
             $extra = 0;
+            $slots = [];
 
             for ($i = 0; $i < 7; $i++) {
                 $day = $start->copy()->addDays($i);
@@ -146,6 +146,11 @@ class SupervisorController extends Controller
                 if ($planner->isWorkingDay($day)) {
                     $required++;
                     $logged += $has ? 1 : 0;
+                    $slots[] = [
+                        'label' => $day->format('D'),
+                        'date' => $day->format('d M Y'),
+                        'completed' => $has,
+                    ];
                 } elseif ($has) {
                     $extra++;
                 }
@@ -157,6 +162,7 @@ class SupervisorController extends Controller
                 'logged' => $logged,
                 'required' => $required,
                 'extra' => $extra,
+                'slots' => $slots,
                 'percent' => $required > 0 ? min(100, (int) round($logged / $required * 100)) : 0,
                 'closes' => $batchService->lastWorkingDay($planner, $week),
             ];
@@ -171,19 +177,19 @@ class SupervisorController extends Controller
             $counts = (clone $base)
                 ->whereBetween('activity_date', [$from->toDateString(), $to->toDateString()])
                 ->selectRaw(
-                    'COUNT(*) as total, SUM(CASE WHEN COALESCE(supervisor_status, ?) <> ? THEN 1 ELSE 0 END) as reviewed',
-                    [Logbook::SUPERVISOR_STATUS_PENDING, Logbook::SUPERVISOR_STATUS_PENDING]
+                    'COUNT(*) as total, SUM(CASE WHEN COALESCE(supervisor_status, ?) = ? THEN 1 ELSE 0 END) as validated',
+                    [Logbook::SUPERVISOR_STATUS_PENDING, Logbook::SUPERVISOR_STATUS_VALIDATED]
                 )
                 ->first();
 
             $total = (int) ($counts->total ?? 0);
-            $reviewed = (int) ($counts->reviewed ?? 0);
+            $validated = (int) ($counts->validated ?? 0);
 
             return [
                 'label' => $from->format('d M').' - '.$to->format('d M'),
-                'rate' => $total > 0 ? (int) round($reviewed / $total * 100) : null,
+                'rate' => $total > 0 ? (int) round($validated / $total * 100) : null,
                 'total' => $total,
-                'pending' => $total - $reviewed,
+                'validated' => $validated,
             ];
         });
 
@@ -229,6 +235,7 @@ class SupervisorController extends Controller
                 'student' => $student,
                 'weeks_sent' => $mine->count(),
                 'weeks_waiting' => $waitingWeeks->count(),
+                'waiting_week_numbers' => $waitingWeeks->pluck('week')->sort()->values()->all(),
                 'pending' => $pending,
                 'validated' => $validated,
                 'validated_rate' => $total > 0 ? (int) round($validated / $total * 100) : null,
@@ -274,41 +281,6 @@ class SupervisorController extends Controller
             ->sortByDesc(fn ($row) => [$row['pending'] > 0 ? 1 : 0, $row['oldest_days'] ?? 0])
             ->values();
 
-        // Tasks this supervisor assigned. Students' own tasks have supervisor_id = null, so they never show here.
-        $todayKey = $today->toDateString();
-        $tasks = Todo::query()
-            ->where('supervisor_id', $supervisor->supervisor_id)
-            ->whereIn('student_id', $ids);
-
-        $taskCounts = [
-            'done' => (clone $tasks)->completed()->count(),
-            'overdue' => (clone $tasks)->overdueAsOf($todayKey)->count(),
-            'open' => (clone $tasks)->currentOpen($todayKey)->count(),
-        ];
-
-        $taskFilter = $request->query('task_filter', 'open');
-
-        if (! in_array($taskFilter, ['open', 'overdue', 'done'], true)) {
-            $taskFilter = 'open';
-        }
-
-        $taskPreviewQuery = (clone $tasks)->with('student');
-
-        if ($taskFilter === 'open') {
-            $taskPreviewQuery->currentOpen($todayKey);
-        } elseif ($taskFilter === 'overdue') {
-            $taskPreviewQuery->overdueAsOf($todayKey);
-        } else {
-            $taskPreviewQuery->completed();
-        }
-
-        $taskPreview = $taskPreviewQuery
-            ->orderByRaw('due_date IS NULL')
-            ->orderBy('due_date')
-            ->orderByDesc('todo_id')
-            ->limit(4)
-            ->get();
-
         $greeting = $today->hour < 12 ? 'Good morning' : ($today->hour < 17 ? 'Good afternoon' : 'Good evening');
 
         return view('supervisor.dashboard', [
@@ -322,9 +294,6 @@ class SupervisorController extends Controller
             'reviewQueue' => $reviewQueue,
             'q' => $q,
             'filter' => $filter,
-            'taskCounts' => $taskCounts,
-            'taskPreview' => $taskPreview,
-            'taskFilter' => $taskFilter,
         ]);
     }
 

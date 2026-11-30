@@ -45,6 +45,8 @@ class StudentAttendanceControllerTest extends TestCase
 
         $this->get('/student/attendance')
             ->assertOk()
+            ->assertSee('x-on:submit.prevent', false)
+            ->assertSee('window.submitAttendanceFilter($el)', false)
             ->assertViewHas('attendance', fn ($attendance) => $attendance->attendance_id === $present->attendance_id)
             ->assertViewHas('monthPresent', 1)
             ->assertViewHas('monthLeave', 1)

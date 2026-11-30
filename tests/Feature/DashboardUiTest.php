@@ -9,17 +9,191 @@ use App\Models\Lecturer;
 use App\Models\Logbook;
 use App\Models\Student;
 use App\Models\Supervisor;
+use App\Models\Todo;
 use App\Models\University;
+use App\Livewire\Lecturer\Dashboard as LivewireLecturerDashboard;
+use App\Livewire\Student\Dashboard as LivewireStudentDashboard;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class DashboardUiTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_student_dashboard_displays_compact_stats_with_livewire_navigation(): void
+    {
+        $lecturer = Lecturer::create([
+            'name' => 'Dr. Lee',
+            'email' => 'student-dashboard-livewire@example.com',
+            'password' => Hash::make('password123'),
+            'faculty' => 'Computer Science',
+        ]);
+        $student = Student::create([
+            'lecturer_id' => $lecturer->lecturer_id,
+            'matric_no' => '20249999',
+            'name' => 'Livewire Student',
+            'email' => 'livewire-student@example.com',
+            'password' => Hash::make('password123'),
+            'phone_no' => '0123456789',
+            'course' => 'ITT626',
+        ]);
+
+        $dashboardResponse = $this->actingAs($student, 'student')
+            ->get('/student/dashboard')
+            ->assertOk()
+            ->assertSee('id="student-dashboard-livewire"', false)
+            ->assertSee('id="stats-grid"', false)
+            ->assertSee('Logbook entries')
+            ->assertSee('Attendance this month')
+            ->assertSee('Open tasks')
+            ->assertSee('Unread messages')
+            ->assertSee('grid grid-cols-2 gap-3 xl:grid-cols-4', false)
+            ->assertSee('px-3 py-2.5 text-left', false)
+            ->assertSee('h-9 w-9 flex-none items-center justify-center rounded-xl', false)
+            ->assertSee('href="/student/calendar"', false)
+            ->assertSee('wire:navigate.hover', false);
+
+        foreach (['/student/logbooks', '/student/attendance', '/student/calendar', '/student/messages'] as $href) {
+            $this->assertMatchesRegularExpression(
+                '~<a\b(?=[^>]*href="'.preg_quote($href, '~').'")(?=[^>]*wire:navigate\.hover)[^>]*>~s',
+                $dashboardResponse->getContent()
+            );
+        }
+        $this->assertDoesNotMatchRegularExpression(
+            '~<a\b[^>]*data-live-nav[^>]*>~s',
+            $dashboardResponse->getContent()
+        );
+
+        $calendarResponse = $this->get('/student/calendar')
+            ->assertOk()
+            ->assertSee('href="/student/calendar?month=', false);
+
+        $this->assertMatchesRegularExpression(
+            '~<a\b(?=[^>]*href="/student/calendar\?month=)[^>]*wire:navigate\.hover[^>]*>~s',
+            $calendarResponse->getContent()
+        );
+        $this->assertDoesNotMatchRegularExpression(
+            '~<a\b[^>]*data-live-nav[^>]*>~s',
+            $calendarResponse->getContent()
+        );
+
+        Livewire::test(LivewireStudentDashboard::class)
+            ->assertSee('Calendar')
+            ->assertViewHas('totalLogs', 0);
+    }
+
+    public function test_student_dashboard_calendar_prioritizes_open_tasks_and_includes_historical_overdue_tasks(): void
+    {
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-09 16:30:00', 'UTC'));
+        $today = \Carbon\Carbon::now(Attendance::TIMEZONE);
+        $this->assertSame('2026-12-10', $today->toDateString());
+
+        $lecturer = Lecturer::create([
+            'name' => 'Dr. Lee',
+            'email' => 'student-calendar-dashboard@example.com',
+            'password' => Hash::make('password123'),
+            'faculty' => 'Computer Science',
+        ]);
+        $student = Student::create([
+            'lecturer_id' => $lecturer->lecturer_id,
+            'matric_no' => '20249998',
+            'name' => 'Calendar Student',
+            'email' => 'calendar-dashboard@example.com',
+            'password' => Hash::make('password123'),
+            'phone_no' => '0123456789',
+            'course' => 'ITT626',
+        ]);
+
+        foreach ([
+            ['Prior month overdue task', '2026-11-30', false],
+            ['Yesterday task one', '2026-12-09', false],
+            ['Yesterday task two', '2026-12-09', false],
+            ['Yesterday task three', '2026-12-09', false],
+            ['Due today task', '2026-12-10', false],
+            ['Upcoming task', '2026-12-11', false],
+            ['Completed task', '2026-12-10', true],
+        ] as [$title, $dueDate, $isDone]) {
+            Todo::create([
+                'student_id' => $student->student_id,
+                'title' => $title,
+                'due_date' => $dueDate,
+                'is_done' => $isDone,
+            ]);
+        }
+
+        Logbook::create([
+            'student_id' => $student->student_id,
+            'week_no' => 1,
+            'title' => 'Yesterday logbook',
+            'description' => 'A logbook entry beside overdue tasks.',
+            'activity_date' => '2026-12-09',
+            'status' => 'Pending',
+        ]);
+        Attendance::create([
+            'student_id' => $student->student_id,
+            'attendance_date' => '2026-12-09',
+            'status' => Attendance::STATUS_PRESENT,
+            'check_in' => $today->copy()->subDay()->setTime(9, 0),
+        ]);
+        Logbook::create([
+            'student_id' => $student->student_id,
+            'week_no' => 2,
+            'title' => 'Today logbook',
+            'description' => 'A logbook entry beside today’s task.',
+            'activity_date' => '2026-12-10',
+            'status' => 'Pending',
+        ]);
+        Attendance::create([
+            'student_id' => $student->student_id,
+            'attendance_date' => '2026-12-10',
+            'status' => Attendance::STATUS_PRESENT,
+            'check_in' => $today->copy()->setTime(9, 0),
+        ]);
+
+        $response = $this->actingAs($student, 'student')->get('/student/dashboard');
+        $response->assertOk()
+            ->assertSee('data-today="2026-12-10"', false)
+            ->assertSee('4 overdue')
+            ->assertSee('6 open tasks')
+            ->assertSee('data-dashboard-task-row', false)
+            ->assertSee('Prior month overdue task')
+            ->assertSee('data-task-status="overdue"', false)
+            ->assertSee('data-task-status="today"', false)
+            ->assertSee('data-task-status="upcoming"', false)
+            ->assertSee('data-calendar-tasks-toggle', false)
+            ->assertSee('data-task-filter-key="student-dashboard-calendar-tasks-only-'.$student->student_id.'"', false)
+            ->assertSee('Overdue task')
+            ->assertSee('Due today')
+            ->assertSee('Upcoming task')
+            ->assertDontSee('Completed task');
+
+        $matched = preg_match(
+            '~<button\\b(?=[^>]*data-cal-day="2026-12-09")[^>]*>(.*?)</button>~s',
+            $response->getContent(),
+            $dayCell
+        );
+        $this->assertSame(1, $matched);
+
+        $this->assertStringContainsString('+1 tasks', $dayCell[1]);
+        $this->assertStringNotContainsString('data-agenda-type="attendance"', $dayCell[1]);
+
+        $matched = preg_match(
+            '~<button\\b(?=[^>]*data-cal-day="2026-12-10")[^>]*>(.*?)</button>~s',
+            $response->getContent(),
+            $todayCell
+        );
+        $this->assertSame(1, $matched);
+        $taskPosition = strpos($todayCell[1], 'data-agenda-type="task"');
+        $logbookPosition = strpos($todayCell[1], 'data-agenda-type="log"');
+        $this->assertNotFalse($taskPosition);
+        $this->assertNotFalse($logbookPosition);
+        $this->assertTrue($taskPosition < $logbookPosition);
+    }
 
     public function test_student_dashboard_renders_new_portal_shell(): void
     {
@@ -67,6 +241,9 @@ class DashboardUiTest extends TestCase
         $response->assertSee('Smart eLogBook');
         $response->assertSee('Student Portal');
         $response->assertSee('Logbook entries');
+        $response->assertSee('Attendance this month');
+        $response->assertSee('Open tasks');
+        $response->assertSee('Unread messages');
         $response->assertSee('data-mobile-fold="deadlines"', false);
         $response->assertSee('data-mobile-fold="planner"', false);
         $response->assertSee('id="reminder-popup"', false);
@@ -424,6 +601,11 @@ class DashboardUiTest extends TestCase
 
         $response->assertStatus(200);
         $response->assertSee('Assigned students');
+        $response->assertSee('<p class="mt-1 text-sm text-white/90">Here is how your assigned students are doing.</p>', false);
+        $response->assertSee('class="mt-1 truncate text-[11px] leading-tight text-[#5B6478]"', false);
+        $response->assertSee('class="grid grid-cols-2 gap-3 xl:grid-cols-5"', false);
+        $response->assertSee('px-3 py-2.5 text-left', false);
+        $response->assertSee('h-9 w-9 flex-none items-center justify-center rounded-xl', false);
         $response->assertSee('Showing', false);
         $response->assertSee('of <span x-text="totalMatches">2</span> students', false);
         $response->assertSee('Pending review');
@@ -434,7 +616,7 @@ class DashboardUiTest extends TestCase
         $response->assertDontSee('wire:click="setFilter', false);
         $response->assertDontSee('wire:model.live', false);
         $response->assertSee('x-on:click="refreshLatest()"', false);
-        $response->assertSee('$wire.$refresh()', false);
+        $response->assertSee('$wire.setResults(this.search, this.filter, this.page)', false);
         $response->assertSee("document.querySelector('meta[name=csrf-token]')", false);
         $response->assertDontSee("'X-CSRF-TOKEN': document.querySelector('meta[name=\"csrf-token\"]')", false);
         $response->assertSee('Contact student');
@@ -472,7 +654,8 @@ class DashboardUiTest extends TestCase
         $response->assertSee('Logbook', false);
         $response->assertSee('Tasks', false);
         $response->assertSee('@container lecturer-students (max-width: 999px)', false);
-        $response->assertSee('x-on:input="page = 1; updateQueue(); syncUrl()"', false);
+        $response->assertSee('x-on:input="page = 1; updateQueue(); syncUrl(); scheduleResults()"', false);
+        $response->assertSee('data-server-total-matches="2"', false);
         $response->assertSee('x-init="animate()"', false);
         $response->assertSee('role="progressbar"', false);
         $response->assertSee('livewire.js', false);
@@ -519,11 +702,11 @@ class DashboardUiTest extends TestCase
 
         $response->assertOk()
             ->assertSee('At Risk Student')
-            ->assertSee('No Dates Student')
+            ->assertDontSee('No Dates Student')
             ->assertSee('data-initial-filter="risk"', false);
     }
 
-    public function test_lecturer_dashboard_preloads_assigned_students_for_alpine_filtering_and_pagination(): void
+    public function test_lecturer_student_table_filters_and_paginates_asynchronously_with_livewire(): void
     {
         $lecturer = Lecturer::create([
             'name' => 'Dr. Farah',
@@ -550,11 +733,24 @@ class DashboardUiTest extends TestCase
 
         $response->assertOk()
             ->assertSee('Queue Student 08')
-            ->assertSee('Queue Student 09')
+            ->assertDontSee('Queue Student 09')
             ->assertSee('perPage: 8', false)
             ->assertSee('pageCount > 1', false)
-            ->assertSee('$wire.$refresh()', false)
+            ->assertSee('$wire.setResults(this.search, this.filter, this.page)', false)
+            ->assertSee('x-on:click="page = Math.min(pageCount, page + 1); clientUpdatePending = true; syncUrl(); requestResults()"', false)
             ->assertDontSee('wire:model.live', false);
+
+        Livewire::test(LivewireLecturerDashboard::class)
+            ->assertSee('Queue Student 01')
+            ->assertDontSee('Queue Student 09')
+            ->call('setResults', 'Queue Student 09', 'all', 1)
+            ->assertSet('q', 'Queue Student 09')
+            ->assertSee('Queue Student 09')
+            ->assertDontSee('Queue Student 01')
+            ->call('setResults', '', 'all', 2)
+            ->assertSet('page', 2)
+            ->assertSee('Queue Student 09')
+            ->assertDontSee('Queue Student 01');
     }
 
     public function test_lecturer_dashboard_shows_supervisor_revision_status(): void

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Attachment;
 use App\Models\Lecturer;
 use App\Models\Logbook;
 use App\Models\Student;
@@ -39,6 +40,18 @@ class StudentLogbookEditControllerTest extends TestCase
             'status' => Logbook::STATUS_PENDING,
             'supervisor_status' => Logbook::SUPERVISOR_STATUS_REVISION_REQUESTED,
         ]);
+        $image = Attachment::create([
+            'logbook_id' => $logbook->logbook_id,
+            'file_name' => 'existing-photo.jpg',
+            'file_path' => 'uploads/existing-photo.jpg',
+            'upload_date' => '2026-11-10',
+        ]);
+        Attachment::create([
+            'logbook_id' => $logbook->logbook_id,
+            'file_name' => 'existing-report.pdf',
+            'file_path' => 'uploads/existing-report.pdf',
+            'upload_date' => '2026-11-10',
+        ]);
 
         $this->actingAs($student, 'student')
             ->get('/student/logbook/edit/'.$logbook->logbook_id, [
@@ -50,6 +63,10 @@ class StudentLogbookEditControllerTest extends TestCase
             ->assertSee('data-logbook-attachment-preview-section', false)
             ->assertSee('name="attachments[]"', false)
             ->assertSee('multiple', false)
+            ->assertSee('data-attachment-row', false)
+            ->assertSee('data-logbook-image-preview="'.$image->url.'"', false)
+            ->assertSee('data-logbook-image-name="existing-photo.jpg"', false)
+            ->assertSee('aria-label="Open attachment: existing-report.pdf"', false)
             ->assertDontSee('<!DOCTYPE html>', false);
 
         $this->get('/student/logbook/edit/'.$logbook->logbook_id)

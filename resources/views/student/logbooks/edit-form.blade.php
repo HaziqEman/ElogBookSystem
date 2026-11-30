@@ -126,25 +126,59 @@
         <label class="mb-1 block text-xs font-semibold text-slate-600">Attachments</label>
         @if ($logbook->attachments->count())
             <ul
-                class="mb-3 space-y-2"
+                class="mb-3 flex flex-wrap gap-2"
                 data-attachment-list
             >
                 @foreach ($logbook->attachments as $attachment)
+                    @php
+                        $attachmentThumbnail = $attachment->thumbnailUrl();
+                    @endphp
                     <li
                         data-attachment-row
-                        class="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2"
+                        class="relative h-32 w-44 overflow-hidden rounded-lg border border-blue-200 bg-white ring-1 ring-blue-50 sm:h-36 sm:w-48"
                     >
-                        <a
-                            href="{{ $attachment->url }}"
-                            target="_blank"
-                            rel="noopener"
-                            class="break-all text-sm text-blue-600 underline"
-                        >{{ $attachment->file_name }}</a>
+                        @if ($attachment->kind() === 'image' && $attachmentThumbnail)
+                            <button
+                                type="button"
+                                data-logbook-image-preview="{{ $attachment->url }}"
+                                data-logbook-image-name="{{ $attachment->file_name }}"
+                                aria-label="Preview {{ $attachment->file_name }}"
+                                class="block h-full w-full cursor-zoom-in bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
+                            >
+                                <img
+                                    src="{{ $attachmentThumbnail }}"
+                                    alt="Attached image: {{ $attachment->file_name }}"
+                                    loading="lazy"
+                                    class="h-full w-full object-contain p-1"
+                                >
+                            </button>
+                        @else
+                            <a
+                                href="{{ $attachment->url }}"
+                                target="_blank"
+                                rel="noopener"
+                                aria-label="Open attachment: {{ $attachment->file_name }}"
+                                class="flex h-full w-full flex-col items-center justify-center gap-2 bg-slate-50 p-2 text-slate-500"
+                            >
+                                <i
+                                    class="fa-solid {{ $attachment->kind() === 'pdf' ? 'fa-file-pdf text-rose-500' : 'fa-file-lines text-blue-600' }} text-2xl"
+                                    aria-hidden="true"
+                                ></i>
+                            </a>
+                        @endif
+                        <span
+                            class="pointer-events-none absolute inset-x-0 bottom-0 z-10 truncate bg-slate-900/65 px-1.5 py-1 text-[10px] text-white"
+                        >{{ $attachment->file_name }}</span>
+                        <span
+                            class="pointer-events-none absolute left-1 top-1 z-10 rounded bg-blue-600 px-1.5 py-0.5 text-[9px] font-bold text-white"
+                        >Attached</span>
                         <button
                             type="button"
                             data-delete-attachment="/student/logbook/{{ $logbook->logbook_id }}/attachments/{{ $attachment->attachment_id }}/delete"
-                            class="shrink-0 rounded-md border border-rose-200 px-2.5 py-1 text-xs font-semibold text-rose-700 transition hover:bg-rose-50"
-                        >Remove</button>
+                            aria-label="Remove {{ $attachment->file_name }}"
+                            title="Remove file"
+                            class="absolute right-1 top-1 z-20 flex h-5 w-5 items-center justify-center rounded-full bg-white/90 text-[9px] text-slate-500 shadow-sm transition hover:bg-white hover:text-rose-500"
+                        ><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
                     </li>
                 @endforeach
             </ul>

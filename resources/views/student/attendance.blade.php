@@ -240,6 +240,9 @@
                         method="GET"
                         action="/student/attendance"
                         class="flex flex-wrap items-end gap-3"
+                        x-data="{ loading: false }"
+                        x-on:submit.prevent="if (!loading) { loading = true; window.submitAttendanceFilter($el).finally(() => loading = false) }"
+                        x-bind:aria-busy="loading ? 'true' : 'false'"
                     >
                         <label class="min-w-[220px] flex-1 text-xs font-semibold text-[#5B6478]">
                             Week
@@ -267,17 +270,20 @@
                         </label>
                         <button
                             type="submit"
+                            x-bind:disabled="loading"
+                            x-text="loading ? 'Loading...' : 'Search'"
                             class="min-h-10 rounded-xl bg-[#2F5BFF] px-4 text-sm font-bold text-white transition hover:bg-[#1F45D6]"
                         >Search</button>
                         <a
                             href="/student/attendance?week=recent"
+                            wire:navigate.hover
                             class="inline-flex min-h-10 items-center rounded-xl border border-[#CBD3E3] bg-white px-4 text-sm font-bold text-[#334155] transition hover:bg-[#F7F9FD]"
                         >Recent</a>
                     </form>
                 </div>
 
                 {{-- Table scrolls inside this box, so the page never gets long --}}
-                <div class="att-scroll [scrollbar-width:thin]">
+                <div class="att-scroll">
                     <table class="w-full min-w-[800px] text-left text-sm">
                         <thead
                             class="sticky top-0 z-10 bg-[#F7F9FD] text-[11px] font-bold uppercase tracking-wider text-[#5B6478]"
@@ -405,6 +411,16 @@
     </div>
 
     <script>
+        window.submitAttendanceFilter = async function(form) {
+            var params = new URLSearchParams(new FormData(form));
+            var url = new URL(form.action, window.location.href);
+            url.search = params.toString();
+
+            if (typeof window.navigateLive !== 'function' || !await window.navigateLive(url.href)) {
+                window.location.assign(url.href);
+            }
+        };
+
         (function() {
             if (window.__attFilterBound) return;
             window.__attFilterBound = true;

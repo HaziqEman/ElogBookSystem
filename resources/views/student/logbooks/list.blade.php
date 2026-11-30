@@ -1,3 +1,129 @@
+<style>
+    [data-attachment-carousel][data-carousel-stack] {
+        overflow: visible;
+        position: relative;
+        z-index: 0;
+    }
+
+    [data-attachment-carousel][data-carousel-stack]:hover,
+    [data-attachment-carousel][data-carousel-stack]:has(:focus-visible) {
+        z-index: 30;
+    }
+
+    [data-attachment-carousel][data-carousel-stack]:is(:focus-visible, :has(:focus-visible)) {
+        outline: 2px solid #2F5BFF;
+        outline-offset: 3px;
+    }
+
+    [data-attachment-carousel][data-carousel-stack] [data-carousel-slide] {
+        inset: 0;
+        pointer-events: none;
+        position: absolute;
+        transform: translate(0, 0) rotate(0) scale(1);
+        visibility: hidden;
+    }
+
+    [data-attachment-carousel][data-carousel-stack] [data-carousel-slide][data-carousel-current="true"] {
+        pointer-events: auto;
+        visibility: visible;
+        z-index: 3;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+        [data-attachment-carousel][data-carousel-stack] [data-carousel-slide] {
+            transition:
+                transform 450ms cubic-bezier(.34, 1.56, .64, 1),
+                visibility 0s linear 450ms;
+        }
+
+        [data-attachment-carousel][data-carousel-stack] [data-carousel-slide][data-carousel-position="left"],
+        [data-attachment-carousel][data-carousel-stack] [data-carousel-slide][data-carousel-position="right"] {
+            visibility: visible;
+            transition-delay: 0s, 0s;
+        }
+
+        [data-attachment-carousel][data-carousel-stack] [data-carousel-slide][data-carousel-position="left"] {
+            transform: translate(3px, 4px) rotate(-4deg) scale(.96);
+            z-index: 1;
+        }
+
+        [data-attachment-carousel][data-carousel-stack] [data-carousel-slide][data-carousel-position="right"] {
+            transform: translate(-3px, 4px) rotate(4deg) scale(.96);
+            z-index: 2;
+        }
+
+        [data-attachment-carousel][data-carousel-stack] [data-carousel-slide][data-carousel-position="top"] {
+            visibility: visible;
+            transition-delay: 0s, 0s;
+            z-index: 3;
+        }
+
+        [data-attachment-carousel][data-carousel-stack]:is(:hover, :has(:focus-visible)) [data-carousel-slide][data-carousel-position="left"] {
+            cursor: pointer;
+            pointer-events: auto;
+            transform: translate(-28px, 3px) rotate(-9deg) scale(.94);
+        }
+
+        [data-attachment-carousel][data-carousel-stack]:is(:hover, :has(:focus-visible)) [data-carousel-slide][data-carousel-position="right"] {
+            cursor: pointer;
+            pointer-events: auto;
+            transform: translate(28px, 3px) rotate(9deg) scale(.94);
+        }
+
+        [data-attachment-carousel][data-carousel-stack]:is(:hover, :has(:focus-visible)) [data-carousel-slide][data-carousel-position="top"] {
+            transform: translateY(-8px) scale(1.02);
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        [data-attachment-carousel][data-carousel-stack] [data-carousel-slide],
+        [data-logbook-image-dialog-image] {
+            transition: none;
+            animation: none;
+        }
+    }
+
+    @keyframes logbook-image-enter-next {
+        from {
+            opacity: 0;
+            transform: translateX(24px);
+        }
+
+        to {
+            opacity: 1;
+            transform: translateX(0);
+        }
+    }
+
+    @keyframes logbook-image-enter-previous {
+        from {
+            opacity: 0;
+            transform: translateX(-24px);
+        }
+
+        to {
+            opacity: 1;
+            transform: translateX(0);
+        }
+    }
+
+    [data-logbook-image-dialog-image].logbook-image-enter-next {
+        animation: logbook-image-enter-next 180ms ease-out;
+    }
+
+    [data-logbook-image-dialog-image].logbook-image-enter-previous {
+        animation: logbook-image-enter-previous 180ms ease-out;
+    }
+
+    [data-logbook-image-dialog]::backdrop {
+        background: rgb(71 85 105 / 0.62);
+    }
+
+    [data-logbook-image-dialog] [hidden] {
+        display: none !important;
+    }
+</style>
+
 {{-- NEW ENTRY (opens from "Write entry" and the quick actions) --}}
 <details
     id="new-entry"
@@ -231,6 +357,7 @@
                 <a
                     href="{{ $fullLogbookPage ?? false ? request()->fullUrlWithQuery(['week' => $week['number']]) . '#logbook-week' : '/student/dashboard?week=' . $week['number'] . '#logbook-week' }}"
                     @if ($fullLogbookPage ?? false) data-live-nav @endif
+                    @unless ($fullLogbookPage ?? false) wire:navigate.hover @endunless
                     title="{{ $statusText[$week['status']] }}"
                     class="{{ $chipClass[$week['status']] }} {{ $week['number'] === $selected['number'] ? 'ring-2 ring-[#2F5BFF] ring-offset-2' : '' }} flex min-h-[42px] min-w-[52px] items-center justify-center rounded-full px-3 text-sm font-extrabold transition hover:-translate-y-0.5 hover:shadow-sm"
                 >W{{ $week['number'] }}</a>
@@ -410,13 +537,21 @@
                             @if ($entry->attachments->count() > 1)
                                 <div
                                     data-attachment-carousel
-                                    class="relative h-[150px] w-full shrink-0 overflow-hidden rounded-2xl sm:w-[210px]"
+                                    data-carousel-stack
+                                    data-carousel-current-index="0"
+                                    role="group"
+                                    tabindex="0"
+                                    class="relative h-[150px] w-full shrink-0 rounded-2xl sm:w-[210px]"
                                     aria-label="Logbook attachments"
                                 >
                                     @foreach ($entry->attachments as $attachedFile)
                                         <div
                                             data-carousel-slide
-                                            class="{{ $loop->first ? '' : 'hidden' }} absolute inset-0"
+                                            data-carousel-index="{{ $loop->index }}"
+                                            data-carousel-current="{{ $loop->first ? 'true' : 'false' }}"
+                                            data-carousel-position="{{ $loop->first ? 'top' : ($loop->iteration === 2 ? 'right' : ($loop->last ? 'left' : 'hidden')) }}"
+                                            aria-hidden="{{ $loop->first ? 'false' : 'true' }}"
+                                            class="absolute inset-0"
                                         >
                                             @include('student.logbooks.file-preview', [
                                                 'file' => $attachedFile,
@@ -427,20 +562,20 @@
                                         type="button"
                                         data-carousel-step="-1"
                                         aria-label="Show previous attachment"
-                                        class="absolute left-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-slate-900/65 text-white shadow transition hover:bg-slate-900/85"
+                                        class="absolute left-2 top-1/2 z-50 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-slate-300/80 bg-slate-200/95 text-slate-600 shadow-md backdrop-blur-sm transition-[background-color,color,transform,box-shadow] duration-200 hover:scale-105 hover:bg-slate-100 hover:text-slate-800 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500"
                                     ><i
                                             class="fa-solid fa-chevron-left"
                                             aria-hidden="true"
                                         ></i></button>
                                     <span
                                         data-carousel-count
-                                        class="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-slate-900/70 px-2.5 py-1 text-[11px] font-bold text-white"
+                                        class="absolute bottom-2 left-1/2 z-50 -translate-x-1/2 rounded-full border border-slate-300/80 bg-slate-200/95 px-2.5 py-1 text-[11px] font-bold text-slate-700 shadow-sm"
                                     >1 / {{ $entry->attachments->count() }}</span>
                                     <button
                                         type="button"
                                         data-carousel-step="1"
                                         aria-label="Show next attachment"
-                                        class="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-slate-900/65 text-white shadow transition hover:bg-slate-900/85"
+                                        class="absolute right-2 top-1/2 z-50 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-slate-300/80 bg-slate-200/95 text-slate-600 shadow-md backdrop-blur-sm transition-[background-color,color,transform,box-shadow] duration-200 hover:scale-105 hover:bg-slate-100 hover:text-slate-800 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500"
                                     ><i
                                             class="fa-solid fa-chevron-right"
                                             aria-hidden="true"
@@ -724,3 +859,45 @@
         </div>
     @endif
 </section>
+
+<dialog
+    data-logbook-image-dialog
+    aria-label="Full-size image preview"
+    class="fixed inset-0 m-auto h-fit max-h-[92vh] w-[min(96vw,1100px)] max-w-[96vw] overflow-visible border-0 bg-transparent p-0 text-white shadow-none"
+>
+    <div class="flex min-h-8 items-center justify-between gap-3 px-3 py-0">
+        <p data-logbook-image-dialog-caption class="truncate text-xs font-medium text-white drop-shadow">Image preview</p>
+        <button
+            type="button"
+            data-logbook-image-dialog-close
+            aria-label="Close image preview"
+            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white drop-shadow transition-colors hover:bg-slate-500/40 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+        ><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+    </div>
+    <div class="relative grid max-h-[80vh] grid-cols-[2.5rem_minmax(0,1fr)_2.5rem] items-center gap-2 overflow-hidden bg-transparent p-0 sm:gap-4">
+        <button
+            type="button"
+            data-logbook-image-step="-1"
+            aria-label="Show previous image"
+            hidden
+            class="relative z-10 flex h-10 w-10 items-center justify-center rounded-full border border-slate-300/80 bg-slate-200/95 text-slate-600 shadow-lg backdrop-blur-sm transition-[background-color,color,transform] duration-200 hover:scale-105 hover:bg-slate-100 hover:text-slate-800 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500"
+        ><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
+        <img
+            data-logbook-image-dialog-image
+            alt=""
+            class="max-h-[76vh] max-w-full justify-self-center object-contain"
+        >
+        <button
+            type="button"
+            data-logbook-image-step="1"
+            aria-label="Show next image"
+            hidden
+            class="relative z-10 flex h-10 w-10 items-center justify-center rounded-full border border-slate-300/80 bg-slate-200/95 text-slate-600 shadow-lg backdrop-blur-sm transition-[background-color,color,transform] duration-200 hover:scale-105 hover:bg-slate-100 hover:text-slate-800 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500"
+        ><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
+        <span
+            data-logbook-image-dialog-count
+            hidden
+            class="absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full border border-slate-300/80 bg-slate-200/95 px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-sm"
+        ></span>
+    </div>
+</dialog>

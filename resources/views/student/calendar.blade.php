@@ -60,14 +60,16 @@
                             </div>
                             <a
                                 href="/student/calendar?month={{ $prevMonth }}"
+                                wire:navigate.hover
                                 aria-label="Previous month"
                                 class="flex h-9 w-9 items-center justify-center rounded-xl bg-white/15 transition hover:bg-white/25"
                             ><i class="fa-solid fa-chevron-left"></i></a>
                             @unless ($isCurrentMonth)
-                                <a href="/student/calendar" class="rounded-xl bg-white px-3 py-2 text-xs font-bold text-blue-700">Today</a>
+                                <a href="/student/calendar" wire:navigate.hover class="rounded-xl bg-white px-3 py-2 text-xs font-bold text-blue-700">Today</a>
                             @endunless
                             <a
                                 href="/student/calendar?month={{ $nextMonth }}"
+                                wire:navigate.hover
                                 aria-label="Next month"
                                 class="flex h-9 w-9 items-center justify-center rounded-xl bg-white/15 transition hover:bg-white/25"
                             ><i class="fa-solid fa-chevron-right"></i></a>
@@ -151,7 +153,7 @@
                                     </span>
 
                                     @if ($day['in_month'])
-                                        <div class="mt-1 space-y-1">
+                                        <div class="mt-1 space-y-1" data-calendar-events>
                                             @if ($day['logs'] > 0)
                                                 <span
                                                     data-calendar-event
@@ -223,31 +225,7 @@
                     </div>
 
                     <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-                        <section>
-                            <div class="mb-2 flex items-center justify-between gap-2">
-                                <h3 class="text-xs font-extrabold text-[#1E293B]"><i class="fa-regular fa-note-sticky mr-1.5 text-blue-600"></i>Your Notes</h3>
-                                <button type="submit" form="calendar-note-form" class="rounded-lg bg-[#3158D8] px-3 py-1.5 text-[10px] font-bold text-white hover:bg-blue-700">Save Note</button>
-                            </div>
-                            <form id="calendar-note-form" action="/student/calendar/daily-notes" method="POST" enctype="multipart/form-data">
-                                @csrf
-                                <input type="hidden" name="note_date" data-selected-date value="{{ $selectedDate }}">
-                                <textarea
-                                    name="body"
-                                    data-daily-note
-                                    maxlength="5000"
-                                    rows="4"
-                                    placeholder="Write your notes here..."
-                                    class="w-full resize-y rounded-xl border border-[#DCE3F0] p-3 text-xs leading-5 text-[#334155] placeholder:text-slate-400 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100"
-                                ></textarea>
-                                <label class="mt-2 flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-blue-200 bg-blue-50/60 px-3 text-center text-[10px] font-semibold text-blue-700 hover:bg-blue-50">
-                                    <i class="fa-solid fa-cloud-arrow-up text-base"></i>
-                                    <span>Upload images <span data-image-count class="block font-normal text-slate-500">Select up to 5 images, max 10 MB each</span></span>
-                                    <input type="file" name="images[]" accept="image/*" multiple class="sr-only">
-                                </label>
-                                <p data-image-selection-error class="mt-1 hidden text-[10px] font-semibold text-rose-600" role="alert"></p>
-                            </form>
-                            <div data-daily-images class="mt-2 grid grid-cols-3 gap-2"></div>
-                        </section>
+                        <livewire:student.calendar-note-form :selected-date="$selectedDate" />
 
                         <section>
                             <h3 class="mb-2 text-xs font-extrabold text-[#1E293B]"><i class="fa-solid fa-book-open mr-1.5 text-blue-600"></i>Logbook Entries</h3>
@@ -394,6 +372,70 @@
                 updateImageHint();
             }
 
+            function updateNoteEvent(cell, body, images) {
+                const events = cell.querySelector('[data-calendar-events]');
+                if (!events) return;
+
+                const existing = events.querySelector('[data-event-type="note"]');
+                const hasNote = Boolean(body.trim()) || images.length > 0;
+
+                if (!hasNote) {
+                    existing?.remove();
+
+                    return;
+                }
+
+                const event = existing || document.createElement('span');
+                event.dataset.calendarEvent = '';
+                event.dataset.eventType = 'note';
+                event.dataset.eventState = 'completed';
+                event.dataset.eventSearch = `${body} ${images.map(image => image.name).join(' ')}`.trim();
+                event.className = 'flex items-center gap-1 overflow-hidden rounded-md bg-violet-50 px-1 py-1 text-[9px] font-bold text-violet-700 ring-1 ring-inset ring-violet-100 sm:px-1.5 sm:text-[10px]';
+
+                if (!existing) {
+                    const icon = document.createElement('i');
+                    icon.className = 'fa-regular fa-note-sticky flex-none';
+                    const label = document.createElement('span');
+                    label.className = 'truncate';
+                    label.textContent = 'Note';
+                    event.append(icon, label);
+                    events.prepend(event);
+                }
+            }
+
+            function registerNoteSavedListener() {
+                if (!window.Livewire || window.__calendarNoteSavedListener) return;
+
+                window.__calendarNoteSavedListener = true;
+                window.Livewire.on('calendar-note-saved', payload => {
+                    const cell = Array.from(document.querySelectorAll('[data-calendar-day]'))
+                        .find(dayCell => dayCell.dataset.date === payload.date);
+
+                    if (cell) {
+                        const day = JSON.parse(cell.dataset.day);
+                        day.note = payload.body;
+                        day.images = payload.images;
+                        cell.dataset.day = JSON.stringify(day);
+                        updateNoteEvent(cell, payload.body, payload.images);
+                        filterEvents();
+                    }
+
+                    if (activeDate === payload.date) {
+                        pendingImages.forEach(image => URL.revokeObjectURL(image.previewUrl));
+                        pendingImages = [];
+                        savedImages = payload.images;
+                        imageInput.value = '';
+                        imageError.textContent = '';
+                        imageError.classList.add('hidden');
+                        noteInput.value = payload.body;
+                        updateImageHint();
+                        renderImages(savedImages, activeDate);
+                    }
+
+                    if (window.asyncToast) window.asyncToast('Daily note saved.', 'success');
+                });
+            }
+
             function renderTasks(tasks) {
                 tasksBox.innerHTML = tasks.length ? tasks.map(task => `
                     <div class="flex items-center gap-2 rounded-lg border border-slate-100 px-2.5 py-2 ${task.done ? 'bg-slate-50' : 'bg-white'}">
@@ -456,7 +498,7 @@
 
             function renderLogs(logs) {
                 logsBox.innerHTML = logs.length ? logs.map(log => `
-                    <a href="/student/logbooks" class="block rounded-lg border border-blue-100 bg-blue-50/70 px-2.5 py-2 hover:bg-blue-50">
+                    <a href="/student/logbooks" wire:navigate.hover class="block rounded-lg border border-blue-100 bg-blue-50/70 px-2.5 py-2 hover:bg-blue-50">
                         <span class="text-[11px] font-bold text-blue-700">${esc(log.title)}</span>
                         <span class="ml-1 text-[9px] font-semibold ${log.locked ? 'text-emerald-600' : 'text-amber-600'}">${log.locked ? 'Validated' : 'In progress'}</span>
                         <span class="mt-1 block break-words text-[10px] leading-4 text-slate-600">${esc(log.summary)}</span>
@@ -585,6 +627,7 @@
             noteForm.addEventListener('submit', event => {
                 if (!syncPendingFiles()) {
                     event.preventDefault();
+                    event.stopImmediatePropagation();
                 }
             });
 
@@ -628,6 +671,9 @@
                 searchInput.value = '';
                 filterEvents();
             });
+
+            document.addEventListener('livewire:init', registerNoteSavedListener, { once: true });
+            registerNoteSavedListener();
 
             const initialCell = Array.from(document.querySelectorAll('[data-calendar-day]'))
                 .find(cell => cell.dataset.date === @json($selectedDate))

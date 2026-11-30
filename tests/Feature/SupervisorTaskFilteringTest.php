@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Livewire\Supervisor\DashboardTasks as LivewireSupervisorDashboardTasks;
 use App\Models\Attendance;
 use App\Models\Lecturer;
 use App\Models\Logbook;
@@ -12,6 +13,7 @@ use App\Models\WeekSubmission;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class SupervisorTaskFilteringTest extends TestCase
@@ -85,28 +87,78 @@ class SupervisorTaskFilteringTest extends TestCase
     {
         $today = Carbon::now(Attendance::TIMEZONE);
         $this->createTask('Current task', $today->copy()->addDay()->toDateString());
-        $this->createTask('Overdue task', $today->copy()->subDay()->toDateString());
+        $this->createTask('Overdue task', $today->copy()->subDays(4)->toDateString());
+        $this->createTask('Overdue task two', $today->copy()->subDays(3)->toDateString());
+        $this->createTask('Overdue task three', $today->copy()->subDays(2)->toDateString());
+        $this->createTask('Overdue task four', $today->copy()->subDay()->toDateString());
         $this->createTask('Completed task', $today->copy()->subDay()->toDateString(), true);
 
         $this->actingAs($this->supervisor, 'supervisor')
             ->get(route('supervisor.dashboard'))
             ->assertOk()
+            ->assertSee('Overdue task')
+            ->assertSee('Overdue task two')
+            ->assertSee('Overdue task three')
+            ->assertDontSee('Overdue task four')
             ->assertSee('Current task')
-            ->assertDontSee('Overdue task')
-            ->assertDontSee('Completed task')
-            ->assertSee('task_filter=open', false);
+            ->assertSee('Completed task')
+            ->assertSee('data-task-filter="overdue"', false)
+            ->assertSee('task_filter=overdue', false);
+
+        $this->get(route('supervisor.dashboard', ['task_filter' => 'open']))
+            ->assertOk()
+            ->assertSee('Current task')
+            ->assertSee('data-task-filter="open"', false);
 
         $this->get(route('supervisor.dashboard', ['task_filter' => 'overdue']))
             ->assertOk()
             ->assertSee('Overdue task')
-            ->assertDontSee('Current task')
-            ->assertDontSee('Completed task');
+            ->assertSee('data-task-filter="overdue"', false);
 
         $this->get(route('supervisor.dashboard', ['task_filter' => 'done']))
             ->assertOk()
             ->assertSee('Completed task')
-            ->assertDontSee('Current task')
-            ->assertDontSee('Overdue task');
+            ->assertSee('data-task-filter="done"', false);
+    }
+
+    public function test_dashboard_defaults_to_open_when_no_tasks_are_overdue(): void
+    {
+        $today = Carbon::now(Attendance::TIMEZONE);
+        $this->createTask('Current only task', $today->copy()->addDay()->toDateString());
+
+        $this->actingAs($this->supervisor, 'supervisor')
+            ->get(route('supervisor.dashboard'))
+            ->assertOk()
+            ->assertSee('Current only task')
+            ->assertSee('data-task-filter="open"', false);
+    }
+
+    public function test_supervisor_task_filters_refresh_only_the_livewire_card(): void
+    {
+        $today = Carbon::now(Attendance::TIMEZONE);
+        $this->createTask('Current task', $today->copy()->addDay()->toDateString());
+        $this->createTask('Overdue task', $today->copy()->subDay()->toDateString());
+        $this->createTask('Completed task', $today->copy()->subDay()->toDateString(), true);
+
+        $this->actingAs($this->supervisor, 'supervisor');
+
+        Livewire::test(LivewireSupervisorDashboardTasks::class)
+            ->assertSet('taskFilter', 'overdue')
+            ->assertSee('Overdue task')
+            ->assertDontSee('Review queue')
+            ->assertSee('x-bind:aria-label="refreshing ? \'Refreshing tasks\' : \'Refresh tasks\'"', false)
+            ->assertSee('await this.$wire.refreshTasks(this.activeFilter)', false)
+            ->assertSee('x-on:click.prevent="setFilter(\'open\')"', false)
+            ->assertDontSee('wire:click=', false)
+            ->call('refreshTasks', 'open')
+            ->assertSet('taskFilter', 'open')
+            ->assertSee('Current task')
+            ->assertDispatched('supervisor-task-card-refreshed')
+            ->assertDontSee('Review queue')
+            ->call('refreshTasks', 'done')
+            ->assertSet('taskFilter', 'done')
+            ->assertSee('Completed task')
+            ->assertDontSee('Review queue');
     }
 
     public function test_dashboard_shows_an_animated_filterable_review_queue_with_quick_preview(): void
@@ -117,17 +169,50 @@ class SupervisorTaskFilteringTest extends TestCase
             'week_no' => 1,
             'sent_at' => $now->copy()->subDays(9),
         ]);
+        WeekSubmission::create([
+            'student_id' => $this->student->student_id,
+            'week_no' => 2,
+            'sent_at' => $now->copy()->subDays(8),
+        ]);
+        $activityDate = $now->copy()->startOfWeek()->addDay()->toDateString();
         Logbook::create([
             'student_id' => $this->student->student_id,
             'week_no' => 1,
             'title' => 'Pending dashboard entry',
             'description' => 'Preview details for a pending entry.',
-            'activity_date' => $now->copy()->subDays(12)->toDateString(),
+            'activity_date' => $activityDate,
             'status' => 'Pending',
             'supervisor_status' => null,
         ]);
+        Logbook::create([
+            'student_id' => $this->student->student_id,
+            'week_no' => 1,
+            'title' => 'Second pending entry',
+            'description' => 'Another pending entry for the oldest waiting week.',
+            'activity_date' => $activityDate,
+            'status' => 'Pending',
+            'supervisor_status' => null,
+        ]);
+        Logbook::create([
+            'student_id' => $this->student->student_id,
+            'week_no' => 2,
+            'title' => 'Pending entry in week two',
+            'description' => 'Pending entry in the second waiting week.',
+            'activity_date' => $activityDate,
+            'status' => 'Pending',
+            'supervisor_status' => null,
+        ]);
+        Logbook::create([
+            'student_id' => $this->student->student_id,
+            'week_no' => 2,
+            'title' => 'Validated dashboard entry',
+            'description' => 'Validated entry for the review progress chart.',
+            'activity_date' => $activityDate,
+            'status' => 'Approved',
+            'supervisor_status' => Logbook::SUPERVISOR_STATUS_VALIDATED,
+        ]);
 
-        $this->actingAs($this->supervisor, 'supervisor')
+        $response = $this->actingAs($this->supervisor, 'supervisor')
             ->get(route('supervisor.dashboard'))
             ->assertOk()
             ->assertSee('Review queue')
@@ -137,7 +222,27 @@ class SupervisorTaskFilteringTest extends TestCase
             ->assertSee('data-queue-row', false)
             ->assertSee('data-queue-preview', false)
             ->assertSee('Pending dashboard entry')
-            ->assertSee('Quick review Test Student');
+            ->assertSee('Select a student row for a quick preview')
+            ->assertSee('Weeks waiting')
+            ->assertSee('Pending entries')
+            ->assertSee('aria-modal="true"', false)
+            ->assertSee('View')
+            ->assertSee('Quick preview')
+            ->assertSee('1/4 validated')
+            ->assertSee('25%');
+
+        preg_match('/data-queue-preview="([^"]+)"/', $response->getContent(), $previewMatch);
+        $this->assertNotEmpty($previewMatch[1] ?? null);
+        $preview = json_decode(html_entity_decode($previewMatch[1], ENT_QUOTES | ENT_HTML5), true);
+
+        $this->assertSame(2, $preview['weeksWaiting']);
+        $this->assertSame(3, $preview['pending']);
+        $this->assertSame(1, $preview['validated']);
+        $this->assertSame(4, $preview['total']);
+        $this->assertSame(2, count($preview['entries']));
+        $previewTitles = array_column($preview['entries'], 'title');
+        sort($previewTitles);
+        $this->assertSame(['Pending dashboard entry', 'Second pending entry'], $previewTitles);
     }
 
     private function createTask(string $title, ?string $dueDate, bool $isDone = false): Todo

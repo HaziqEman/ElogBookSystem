@@ -107,8 +107,22 @@
             filter: @js($queueFilter),
             search: @js($q),
             selectedReview: null,
+            reviewTrigger: null,
             visibleCount: {{ $reviewQueue->count() }},
             firstVisibleId: null,
+            openReview(row) {
+                if (!row) return;
+                this.reviewTrigger = row;
+                this.selectedReview = JSON.parse(row.dataset.queuePreview);
+                this.$nextTick(() => this.$refs.reviewClose?.focus());
+            },
+            closeReview() {
+                if (!this.selectedReview) return;
+                this.selectedReview = null;
+                const trigger = this.reviewTrigger;
+                this.reviewTrigger = null;
+                this.$nextTick(() => trigger?.focus());
+            },
             refreshQueue() {
                 this.$nextTick(() => {
                     const rows = Array.from(this.$refs.queueBody.querySelectorAll('[data-queue-row]'));
@@ -119,7 +133,7 @@
             }
         }"
         x-init="refreshQueue()"
-        x-on:keydown.escape.window="selectedReview = null"
+        x-on:keydown.escape.window="closeReview()"
     >
 
         {{-- Flash messages --}}
@@ -142,7 +156,7 @@
 
         {{-- Supervisor greeting banner --}}
         <section
-            class="relative overflow-hidden rounded-3xl px-5 py-4 text-white shadow-[0_14px_34px_rgba(47,91,255,0.20)] sm:px-6"
+            class="relative overflow-hidden rounded-3xl px-4 py-3 text-white shadow-[0_14px_34px_rgba(47,91,255,0.20)] sm:px-5 sm:py-3.5"
             style="font-family:'Plus Jakarta Sans',ui-sans-serif,system-ui,sans-serif; background: linear-gradient(120deg, #3B5BFF 0%, #5C7CFF 40%, #A9BAFF 75%, #D6DEFF 100%);"
         >
             <div
@@ -154,12 +168,12 @@
                 aria-hidden="true"
             ></div>
 
-            <div class="relative flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+            <div class="relative flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
                 <div class="min-w-0">
-                    <h1 class="text-2xl font-extrabold leading-tight tracking-tight">
+                    <h1 class="text-xl font-extrabold leading-tight tracking-tight sm:text-2xl">
                         {{ $greeting }}, {{ $supervisor->name }}!
                     </h1>
-                    <p class="mt-1 text-sm text-white/90">
+                    <p class="mt-0.5 text-xs text-white/90 sm:text-sm">
                         {{ $supervisor->company_name }} &middot; {{ $supervisor->position }}
                     </p>
                 </div>
@@ -191,7 +205,7 @@
         {{-- KPIs --}}
         <section
             aria-label="Key figures"
-            class="grid grid-cols-2 gap-3.5 xl:grid-cols-5"
+            class="grid grid-cols-2 gap-3 xl:grid-cols-5"
         >
             @foreach ($kpiCards as $kpi)
                 <button
@@ -233,11 +247,11 @@
                     }"
                     x-init="animate()"
                     x-bind:class="filter === @js($kpi['filter']) ? 'ring-2 ring-[#2F5BFF] ring-offset-2' : ''"
-                    class="{{ $kpi['surface'] }} {{ $loop->last ? 'col-span-2 xl:col-span-1' : '' }} group rounded-[20px] border px-3 py-3.5 text-left shadow-[0_6px_18px_rgba(15,27,77,0.05)] transition hover:-translate-y-0.5 hover:shadow-[0_10px_24px_rgba(15,27,77,0.10)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2F5BFF] focus-visible:ring-offset-2 motion-reduce:transform-none sm:px-[18px] sm:py-4"
+                    class="{{ $kpi['surface'] }} {{ $loop->last ? 'col-span-2 xl:col-span-1' : '' }} group rounded-[20px] border px-3 py-2.5 text-left shadow-[0_6px_18px_rgba(15,27,77,0.05)] transition hover:-translate-y-0.5 hover:shadow-[0_10px_24px_rgba(15,27,77,0.10)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2F5BFF] focus-visible:ring-offset-2 motion-reduce:transform-none sm:px-4 sm:py-3"
                 >
                     <div class="flex items-center gap-3">
                         <span
-                            class="{{ $kpi['tile'] }} flex h-10 w-10 flex-none items-center justify-center rounded-2xl bg-white sm:h-11 sm:w-11"
+                            class="{{ $kpi['tile'] }} flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-white sm:h-10 sm:w-10"
                         >
                             <i
                                 class="fa-solid {{ $kpi['icon'] }}"
@@ -247,15 +261,15 @@
                         <div class="min-w-0">
                             <div class="line-clamp-2 text-[11px] font-semibold leading-tight text-[#334155] sm:text-xs">
                                 {{ $kpi['label'] }}</div>
-                            <div class="text-2xl font-extrabold leading-tight text-[#0F1B4D] sm:text-[28px]" x-text="displayed">
+                            <div class="text-2xl font-extrabold leading-tight text-[#0F1B4D]" x-text="displayed">
                                 {{ $kpi['value'] }}
                             </div>
                         </div>
                     </div>
                     @if ($kpi['note'])
-                        <p class="mt-1.5 text-[11px] leading-tight text-[#5B6478] sm:mt-2 sm:text-xs">{{ $kpi['note'] }}</p>
+                        <p class="mt-1 text-[11px] leading-tight text-[#5B6478]">{{ $kpi['note'] }}</p>
                     @endif
-                    <div class="mt-3 h-2 overflow-hidden rounded-full bg-white/90">
+                    <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-white/90">
                         <div
                             class="{{ $kpi['barColor'] }} h-full rounded-full transition-[width] duration-700 ease-out motion-reduce:transition-none"
                             role="progressbar"
@@ -326,42 +340,35 @@
                 </div>
             </div>
 
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <p class="text-xs text-[#64748B]">Select a student row for a quick preview.</p>
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-semibold text-[#64748B]" aria-label="Waiting age legend">
+                    <span class="inline-flex items-center gap-1"><i class="h-2 w-2 rounded-full bg-slate-400" aria-hidden="true"></i>7 days or less</span>
+                    <span class="inline-flex items-center gap-1"><i class="h-2 w-2 rounded-full bg-amber-500" aria-hidden="true"></i>8 to 60 days</span>
+                    <span class="inline-flex items-center gap-1"><i class="h-2 w-2 rounded-full bg-red-500" aria-hidden="true"></i>Over 60 days</span>
+                </div>
+            </div>
+
             <div class="overflow-x-auto rounded-2xl border border-[#EDF0F7]">
                 <table class="w-full min-w-[760px] text-left text-sm">
                     <caption class="sr-only">Supervisor review queue for assigned students</caption>
-                    <thead
-                        class="bg-[#F7F9FD] text-xs font-extrabold uppercase tracking-wider text-[#5B6478]"
-                    >
+                    <thead class="bg-[#F7F9FD] text-xs font-extrabold uppercase tracking-wider text-[#5B6478]">
                         <tr>
-                            <th
-                                scope="col"
-                                class="px-4 py-3"
-                            >Student</th>
-                            <th
-                                scope="col"
-                                class="px-4 py-3"
-                            >Validated</th>
-                            <th
-                                scope="col"
-                                class="px-4 py-3"
-                            >Status</th>
-                            <th
-                                scope="col"
-                                class="px-4 py-3"
-                            >Oldest</th>
-                            <th
-                                scope="col"
-                                class="px-4 py-3 text-right"
-                            >Review</th>
+                            <th scope="col" class="px-3 py-3">Student</th>
+                            <th scope="col" class="px-3 py-3">Weeks waiting</th>
+                            <th scope="col" class="px-3 py-3">Pending entries</th>
+                            <th scope="col" class="px-3 py-3">Validated</th>
+                            <th scope="col" class="px-3 py-3">Oldest</th>
+                            <th scope="col" class="px-3 py-3 text-right">Action</th>
                         </tr>
                     </thead>
-                    <tbody
-                        x-ref="queueBody"
-                        class="divide-y divide-[#EDF0F7]"
-                    >
+                    <tbody x-ref="queueBody" class="divide-y divide-[#EDF0F7]">
                         @foreach ($reviewQueue as $row)
-                            @php $student = $row['student']; @endphp
                             @php
+                                $student = $row['student'];
+                                $urgencyColor = $row['oldest_days'] > 60
+                                    ? '#EF4444'
+                                    : ($row['oldest_days'] >= 8 ? '#F59E0B' : '#CBD5E1');
                                 $queuePreview = [
                                     'studentName' => $student->name,
                                     'matricNo' => $student->matric_no,
@@ -431,44 +438,54 @@
                                 x-on:queue-filter-changed.window="animateProgress()"
                                 x-show="matchesRow()"
                                 x-bind:data-queue-match="matchesRow() ? 'true' : 'false'"
-                                x-on:click="selectedReview = JSON.parse($el.dataset.queuePreview)"
-                                x-on:keydown.enter.prevent="selectedReview = JSON.parse($el.dataset.queuePreview)"
-                                x-on:keydown.space.prevent="selectedReview = JSON.parse($el.dataset.queuePreview)"
+                                x-on:click="openReview($el)"
+                                x-on:keydown.enter.self.prevent="openReview($el)"
+                                x-on:keydown.space.self.prevent="openReview($el)"
                                 tabindex="0"
                                 aria-haspopup="dialog"
-                                aria-label="Quick review {{ $student->name }}"
-                                class="cursor-pointer transition hover:bg-[#F9FAFE] focus:bg-[#F9FAFE] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#2F5BFF]"
+                                aria-label="Quick preview {{ $student->name }}"
+                                class="cursor-pointer transition duration-150 hover:bg-[#F9FAFE] focus:bg-[#F9FAFE] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#2F5BFF] motion-reduce:transition-none"
                             >
-                                <td class="px-4 py-3">
-                                    <div class="flex items-center gap-3">
-                                        <span
-                                            class="flex h-10 w-10 flex-none items-center justify-center rounded-full text-xs font-extrabold text-white"
-                                            style="background: {{ $avatarColor($student) }}"
-                                        >
+                                <td class="px-3 py-3" style="box-shadow: inset 4px 0 {{ $urgencyColor }}">
+                                    <div class="flex items-center gap-2.5">
+                                        <span class="flex h-10 w-10 flex-none items-center justify-center rounded-xl text-xs font-extrabold text-white" style="background: {{ $avatarColor($student) }}" aria-hidden="true">
                                             {{ $initials($student->name) }}
                                         </span>
                                         <div class="min-w-0">
-                                            <div class="font-bold text-[#0F1B4D]">{{ $student->name }}
-                                            </div>
-                                            <div class="text-xs text-[#5B6478]">
-                                                {{ $student->matric_no }} &middot;
-                                                <span class="max-w-[200px] truncate align-bottom inline-block">{{ $student->course }}</span>
-                                            </div>
+                                            <div class="font-bold text-[#0F1B4D]">{{ $student->name }}</div>
+                                            <div class="truncate text-xs text-[#5B6478]">{{ $student->matric_no }} &middot; {{ $student->course }}</div>
+                                            <span
+                                                x-bind:class="filter === 'overdue' ? 'bg-[#FFE4E6] text-[#9F1239]' : filter === 'waiting' ? 'bg-[#FEF3C7] text-[#7C2D12]' : filter === 'validated' ? 'bg-[#D1FAE5] text-[#065F46]' : filter === 'revision' ? 'bg-[#FFEDD5] text-[#9A3412]' : pendingCount > 0 ? 'bg-[#FEF3C7] text-[#7C2D12]' : revisionCount > 0 ? 'bg-[#FFEDD5] text-[#9A3412]' : totalCount > 0 ? 'bg-[#D1FAE5] text-[#065F46]' : 'bg-[#EEF1F7] text-[#5B6478]'"
+                                                class="mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold"
+                                                x-text="filter === 'overdue' ? 'Overdue' : filter === 'waiting' ? weeksWaiting + ' waiting' : filter === 'validated' ? validatedCount + ' validated' : filter === 'revision' ? revisionCount + ' revision' : pendingCount > 0 ? weeksWaiting + ' waiting' : revisionCount > 0 ? 'Revision requested' : totalCount > 0 ? 'Up to date' : 'Nothing sent'"
+                                            >{{ $row['review_label'] }}</span>
                                         </div>
                                     </div>
                                 </td>
-
-                                {{-- Validation progress --}}
-                                <td class="w-44 px-4 py-3">
+                                <td class="px-3 py-3">
+                                    <div class="flex flex-wrap items-center gap-1" aria-label="{{ $row['weeks_waiting'] }} weeks waiting">
+                                        @forelse (array_slice($row['waiting_week_numbers'], 0, 8) as $weekNumber)
+                                            <span title="Week {{ $weekNumber }}" class="inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-amber-100 px-1 text-[11px] font-extrabold text-amber-800">{{ $weekNumber }}</span>
+                                        @empty
+                                            <span class="text-xs text-[#94A3B8]">None</span>
+                                        @endforelse
+                                        @if ($row['weeks_waiting'] > 8)
+                                            <span class="text-[11px] font-bold text-amber-800">+{{ $row['weeks_waiting'] - 8 }}</span>
+                                        @endif
+                                    </div>
+                                </td>
+                                <td class="px-3 py-3">
+                                    <span class="inline-flex min-w-8 justify-center rounded-lg bg-rose-50 px-2 py-1 text-sm font-extrabold text-rose-700">{{ $row['pending'] }}</span>
+                                </td>
+                                <td class="px-3 py-3">
                                     @if ($row['total'] > 0)
-                                        <div
-                                            class="flex items-center justify-between text-xs font-bold text-[#334155]">
+                                        <div class="flex items-center justify-between gap-2 text-xs font-bold text-[#334155]">
                                             <span>{{ $row['validated'] }}/{{ $row['total'] }}</span>
                                             <span class="font-medium text-[#5B6478]">{{ $row['validated_rate'] ?? 0 }}%</span>
                                         </div>
                                         <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#E3E8F2]">
                                             <div
-                                                class="h-full rounded-full bg-[#20B879] transition-[width] duration-700 ease-out motion-reduce:transition-none"
+                                                class="h-full rounded-full bg-violet-500 transition-[width] duration-700 ease-out motion-reduce:transition-none"
                                                 role="progressbar"
                                                 aria-valuemin="0"
                                                 aria-valuemax="100"
@@ -479,49 +496,41 @@
                                             ></div>
                                         </div>
                                     @else
-                                        <span class="text-xs text-[#94A3B8]">No entries sent</span>
+                                        <span class="text-xs text-[#94A3B8]">No entries</span>
                                     @endif
                                 </td>
-
-                                {{-- Status chip follows the active KPI/dropdown filter --}}
-                                <td class="px-4 py-3">
-                                    <span
-                                        x-bind:class="filter === 'overdue' ? 'bg-[#FFE4E6] text-[#9F1239]' : filter === 'waiting' ? 'bg-[#FEF3C7] text-[#7C2D12]' : filter === 'validated' ? 'bg-[#D1FAE5] text-[#065F46]' : filter === 'revision' ? 'bg-[#FFEDD5] text-[#9A3412]' : pendingCount > 0 ? 'bg-[#FEF3C7] text-[#7C2D12]' : revisionCount > 0 ? 'bg-[#FFEDD5] text-[#9A3412]' : totalCount > 0 ? 'bg-[#D1FAE5] text-[#065F46]' : 'bg-[#EEF1F7] text-[#5B6478]'"
-                                        class="inline-block rounded-full px-2.5 py-1 text-xs font-bold"
-                                        x-text="filter === 'overdue' ? 'Overdue' : filter === 'waiting' ? weeksWaiting + ' waiting' : filter === 'validated' ? validatedCount + ' validated' : filter === 'revision' ? revisionCount + ' revision' : pendingCount > 0 ? weeksWaiting + ' waiting' : revisionCount > 0 ? 'Revision requested' : totalCount > 0 ? 'Up to date' : 'Nothing sent'"
-                                    >{{ $row['review_label'] }}</span>
-                                </td>
-
-                                {{-- Oldest waiting age --}}
-                                <td class="px-4 py-3">
-                                    <span
-                                        @class([
-                                            'inline-flex min-w-11 justify-center rounded-full px-2.5 py-1 text-xs font-bold',
-                                            'bg-[#FFE4E6] text-[#9F1239]' => $row['priority'] === 'Overdue',
-                                            'bg-[#FEF3C7] text-[#7C2D12]' => $row['priority'] === 'Waiting',
-                                            'bg-[#EEF1F7] text-[#64748B]' => $row['priority'] === null,
-                                        ])
-                                    >
+                                <td class="px-3 py-3">
+                                    <span class="inline-flex min-w-11 justify-center rounded-full px-2.5 py-1 text-xs font-bold {{ $row['oldest_days'] !== null && $row['oldest_days'] > 60 ? 'bg-rose-100 text-rose-700' : ($row['oldest_days'] !== null && $row['oldest_days'] >= 8 ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600') }}">
                                         {{ $row['oldest_days'] !== null ? $row['oldest_days'].'d' : '—' }}
                                     </span>
                                 </td>
-
-                                <td class="px-4 py-3 text-right">
-                                    <a
-                                        href="{{ route('supervisor.students.show', ['id' => $student->student_id, 'week' => $row['oldest_week']]) }}"
-                                        data-no-ajax
-                                        x-on:click.stop
-                                        x-bind:class="firstVisibleId === @js((string) $student->student_id) ? 'bg-[#2F5BFF] text-white hover:bg-[#1F45D6]' : 'border border-[#CBD3E3] bg-white text-[#1F45D6] hover:bg-[#F3F5FC]'"
-                                        class="inline-flex min-h-9 items-center gap-2 rounded-xl px-4 text-xs font-bold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2F5BFF]"
-                                    >
-                                        {{ $row['pending'] > 0 ? 'Review' : 'Open' }}
-                                        <i class="fa-solid fa-arrow-right text-[10px]" aria-hidden="true"></i>
-                                    </a>
+                                <td class="px-3 py-3 text-right">
+                                    <div class="flex items-center justify-end gap-2">
+                                        <button
+                                            type="button"
+                                            x-on:click.stop="openReview($el.closest('tr'))"
+                                            aria-label="View {{ $student->name }} quick preview"
+                                            class="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-[#CBD3E3] bg-white px-2.5 text-xs font-bold text-[#334155] transition hover:bg-[#F3F5FC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2F5BFF] motion-reduce:transition-none"
+                                        >
+                                            <i class="fa-regular fa-eye" aria-hidden="true"></i>
+                                            View
+                                        </button>
+                                        <a
+                                            href="{{ route('supervisor.students.show', ['id' => $student->student_id, 'week' => $row['oldest_week']]) }}"
+                                            data-no-ajax
+                                            x-on:click.stop
+                                            x-bind:class="firstVisibleId === @js((string) $student->student_id) ? 'bg-[#2F5BFF] text-white hover:bg-[#1F45D6]' : 'border border-[#CBD3E3] bg-white text-[#1F45D6] hover:bg-[#F3F5FC]'"
+                                            class="inline-flex min-h-9 items-center gap-1 rounded-lg px-2.5 text-xs font-bold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2F5BFF] motion-reduce:transition-none"
+                                        >
+                                            {{ $row['pending'] > 0 ? 'Review' : 'Open' }}
+                                            <i class="fa-solid fa-arrow-right text-[10px]" aria-hidden="true"></i>
+                                        </a>
+                                    </div>
                                 </td>
                             </tr>
                         @endforeach
                         <tr x-show="visibleCount === 0">
-                            <td colspan="5" class="px-4 py-10 text-center text-sm text-[#5B6478]">
+                            <td colspan="6" class="px-4 py-10 text-center text-sm text-[#5B6478]">
                                 No students match this search or filter.
                             </td>
                         </tr>
@@ -531,110 +540,88 @@
         </section>
 
         {{-- Supporting progress and task panels --}}
-        <section class="grid gap-4 lg:grid-cols-5 lg:gap-5">
-            <div class="{{ $card }} h-full p-4 sm:p-6 lg:col-span-5">
-                <h2 class="flex items-center gap-2.5 text-base font-extrabold text-[#0F1B4D] sm:gap-3 sm:text-lg">
-                    <span
-                        class="flex h-8 w-8 flex-none items-center justify-center rounded-xl bg-[#E8EFFF] text-[#1F45D6] sm:h-9 sm:w-9"
-                    >
-                        <i
-                            class="fa-regular fa-clock text-sm"
-                            aria-hidden="true"
-                        ></i>
+        <section class="grid items-stretch gap-4 min-[1100px]:grid-cols-3 min-[1100px]:gap-5">
+            <div class="{{ $card }} flex h-full min-w-0 flex-col p-4 sm:p-5">
+                <h2 class="flex items-center gap-2.5 text-base font-extrabold text-[#0F1B4D] sm:text-lg">
+                    <span class="flex h-8 w-8 flex-none items-center justify-center rounded-xl bg-[#E8F7F4] text-[#0F9D8A]">
+                        <i class="fa-regular fa-clock text-sm" aria-hidden="true"></i>
                     </span>
                     This week so far
                 </h2>
-                <p class="mb-3 mt-1 text-xs text-[#5B6478] sm:mb-4">
-                    Not sent to you yet. Each week arrives after the student's last working day.
-                </p>
+                <p class="mb-3 mt-1 text-xs text-[#5B6478]">One teal slot for each working day with activity logged.</p>
 
-                <div class="space-y-3 sm:space-y-4">
+                <div class="flex-1 space-y-3">
                     @forelse ($inProgress as $row)
-                        <div>
-                            <div class="flex items-center justify-between gap-2 text-[13px]">
-                                <span class="min-w-0 truncate font-bold text-[#0F1B4D]">
-                                    {{ $row['student']->name }}
-                                    <span class="font-medium text-[#5B6478]">&middot;
-                                        W{{ $row['week'] }}</span>
+                        @php $slotCount = max(1, count($row['slots'])); @endphp
+                        <div class="rounded-xl border border-[#E8F1F0] bg-[#FBFEFD] p-2.5">
+                            <div class="flex items-center gap-2">
+                                <span class="flex h-8 w-8 flex-none items-center justify-center rounded-lg text-[10px] font-extrabold text-white" style="background: {{ $avatarColor($row['student']) }}" aria-hidden="true">
+                                    {{ $initials($row['student']->name) }}
                                 </span>
-                                <span class="flex-none font-bold text-[#334155]">
-                                    {{ $row['logged'] }}/{{ $row['required'] }} days
-                                    @if ($row['extra'])
-                                        <span
-                                            class="font-medium text-[#5B6478]">+{{ $row['extra'] }}</span>
-                                    @endif
-                                </span>
+                                <div class="min-w-0 flex-1">
+                                    <div class="truncate text-[13px] font-bold text-[#0F1B4D]">{{ $row['student']->name }}</div>
+                                    <div class="text-[11px] text-[#64748B]">Week {{ $row['week'] }} &middot; {{ $row['logged'] }}/{{ $row['required'] }} days</div>
+                                </div>
+                                @if ($row['extra'])
+                                    <span class="flex-none rounded-full bg-teal-50 px-2 py-1 text-[10px] font-bold text-teal-700">+{{ $row['extra'] }} extra</span>
+                                @endif
                             </div>
-                            <div
-                                class="mt-1.5 h-2 overflow-hidden rounded-full bg-[#E3E8F2]"
-                                role="progressbar"
-                                aria-valuemin="0"
-                                aria-valuemax="100"
-                                aria-valuenow="{{ $row['percent'] }}"
-                            >
-                                <div
-                                    class="h-full rounded-full bg-[#2F5BFF]"
-                                    style="width: {{ min(100, max(0, (int) $row['percent'])) }}%"
-                                ></div>
+                            <div class="mt-2 grid gap-1" style="grid-template-columns: repeat({{ $slotCount }}, minmax(0, 1fr));" role="group" aria-label="Week {{ $row['week'] }} activity by working day">
+                                @forelse ($row['slots'] as $slot)
+                                    <span
+                                        title="{{ $slot['label'] }}, {{ $slot['date'] }}{{ $slot['completed'] ? ': activity logged' : ': no activity logged' }}"
+                                        aria-label="{{ $slot['label'] }}, {{ $slot['date'] }}: {{ $slot['completed'] ? 'activity logged' : 'no activity logged' }}"
+                                        class="flex h-7 items-center justify-center rounded-md text-[9px] font-bold {{ $slot['completed'] ? 'bg-[#0F9D8A] text-white' : 'border border-dashed border-teal-200 bg-teal-50 text-teal-700' }}"
+                                    >{{ $slot['label'] }}</span>
+                                @empty
+                                    <span class="col-span-full text-center text-[11px] text-[#94A3B8]">No working days this week.</span>
+                                @endforelse
                             </div>
-                            <div class="mt-1 text-[11px] text-[#94A3B8]">
-                                Sent after {{ $row['closes']->format('D, d M') }}
-                            </div>
+                            <div class="mt-1 text-right text-[10px] text-[#94A3B8]">Sent after {{ $row['closes']->format('D, d M') }}</div>
                         </div>
                     @empty
-                        <p class="text-sm text-[#5B6478]">No student is in an active internship week.
-                        </p>
+                        <p class="rounded-xl border border-dashed border-[#B8E6DD] bg-[#F3FBF9] px-3 py-5 text-center text-sm text-[#5B6478]">No student is in an active internship week.</p>
                     @endforelse
                 </div>
             </div>
 
             {{-- Tasks you assigned --}}
-            <div class="lg:col-span-3 [&>*]:h-full">
-                @include('supervisor.dashboard.task-card')
-            </div>
+            <livewire:supervisor.dashboard-tasks :page-query="request()->except('task_filter')" />
 
             {{-- Review progress --}}
-            <div class="{{ $card }} h-full p-4 sm:p-6 lg:col-span-2">
-                <h2 class="mb-3 flex items-center gap-2.5 text-base font-extrabold text-[#0F1B4D] sm:mb-4 sm:gap-3 sm:text-lg">
-                    <span
-                        class="flex h-8 w-8 flex-none items-center justify-center rounded-xl bg-[#DDF5E8] text-[#047857] sm:h-9 sm:w-9"
+            @php $overallValidatedRate = min(100, max(0, (int) ($kpis['reviewed_rate'] ?? 0))); @endphp
+            <div class="{{ $card }} flex h-full min-w-0 flex-col p-4 sm:p-5">
+                <div class="flex items-center justify-between gap-2">
+                    <h2 class="flex items-center gap-2.5 text-base font-extrabold text-[#0F1B4D] sm:text-lg">
+                        <span class="flex h-8 w-8 flex-none items-center justify-center rounded-xl bg-[#F1ECFF] text-violet-700">
+                            <i class="fa-solid fa-chart-line text-sm" aria-hidden="true"></i>
+                        </span>
+                        Review progress
+                    </h2>
+                    <div
+                        role="img"
+                        aria-label="{{ $overallValidatedRate }} percent of sent entries validated"
+                        class="relative flex h-14 w-14 flex-none items-center justify-center rounded-full"
+                        style="background: conic-gradient(#8B5CF6 0 {{ $overallValidatedRate }}%, #EDE9FE {{ $overallValidatedRate }}% 100%)"
                     >
-                        <i
-                            class="fa-solid fa-chart-line text-sm"
-                            aria-hidden="true"
-                        ></i>
-                    </span>
-                    Review progress
-                </h2>
+                        <span class="flex h-10 w-10 items-center justify-center rounded-full bg-white text-xs font-extrabold text-violet-700">{{ $overallValidatedRate }}%</span>
+                    </div>
+                </div>
+                <p class="mb-3 mt-1 text-xs text-[#5B6478]">Validated entries in the latest four weeks.</p>
 
-                <div class="space-y-3 sm:space-y-4">
+                <div class="flex-1 divide-y divide-violet-50">
                     @foreach ($trend as $row)
-                        <div>
-                            <div class="flex items-start justify-between gap-3">
-                                <div>
-                                    <div class="text-[13px] font-bold text-[#0F1B4D]">
-                                        {{ $row['label'] }}</div>
-                                    <div class="text-[11px] text-[#5B6478]">
-                                        @if ($row['rate'] === null)
-                                            No entries
-                                        @else
-                                            {{ $row['pending'] }} of {{ $row['total'] }} waiting
-                                        @endif
-                                    </div>
-                                </div>
-                                @if ($row['rate'] !== null)
-                                    <span
-                                        class="flex-none rounded-full bg-[#EEF1F7] px-2.5 py-0.5 text-xs font-extrabold text-[#334155]"
-                                    >
-                                        {{ $row['rate'] }}% reviewed
-                                    </span>
+                        <div class="py-2 first:pt-0 last:pb-0">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-xs font-bold text-[#0F1B4D]">{{ $row['label'] }}</span>
+                                @if ($row['rate'] === null)
+                                    <span class="text-[11px] text-[#94A3B8]">No entries</span>
+                                @else
+                                    <span class="text-[11px] font-semibold text-violet-700">{{ $row['validated'] }}/{{ $row['total'] }} validated</span>
                                 @endif
                             </div>
-                            <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-[#E3E8F2]">
-                                <div
-                                    class="h-full rounded-full bg-[#10B981]"
-                                    style="width: {{ min(100, max(0, (int) ($row['rate'] ?? 0))) }}%"
-                                ></div>
+                            <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-violet-100">
+                                <div class="h-full rounded-full bg-violet-500 transition-[width] duration-500 ease-out motion-reduce:transition-none" style="width: {{ min(100, max(0, (int) ($row['rate'] ?? 0))) }}%"></div>
                             </div>
                         </div>
                     @endforeach
@@ -645,63 +632,80 @@
         <div
             x-cloak
             x-show="selectedReview"
-            x-transition.opacity
-            x-on:click.self="selectedReview = null"
-            class="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/50 p-4"
+            x-transition:enter="transition-opacity ease-out duration-200 motion-reduce:transition-none"
+            x-transition:enter-start="opacity-0"
+            x-transition:enter-end="opacity-100"
+            x-transition:leave="transition-opacity ease-in duration-150 motion-reduce:transition-none"
+            x-transition:leave-start="opacity-100"
+            x-transition:leave-end="opacity-0"
+            x-on:click.self="closeReview()"
+            class="fixed inset-0 z-[120] bg-slate-950/50"
             role="presentation"
         >
             <section
                 x-show="selectedReview"
-                x-transition
+                x-transition:enter="transform transition ease-out duration-300 motion-reduce:transition-none"
+                x-transition:enter-start="translate-x-full"
+                x-transition:enter-end="translate-x-0"
+                x-transition:leave="transform transition ease-in duration-200 motion-reduce:transition-none"
+                x-transition:leave-start="translate-x-0"
+                x-transition:leave-end="translate-x-full"
+                x-on:click.stop
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="quick-review-title"
-                class="max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-6"
+                class="absolute inset-y-0 right-0 flex w-full max-w-[440px] flex-col overflow-hidden bg-white shadow-2xl md:w-[440px]"
+                style="height: 100dvh;"
             >
-                <div class="flex items-start justify-between gap-4">
-                    <div class="min-w-0">
-                        <p class="text-xs font-bold uppercase tracking-wide text-[#64748B]">Quick review</p>
-                        <h2 id="quick-review-title" class="mt-1 truncate text-xl font-extrabold text-[#0F1B4D]" x-text="selectedReview?.studentName"></h2>
-                        <p class="mt-1 text-sm text-[#5B6478]">
-                            <span x-text="selectedReview?.matricNo"></span>
-                            <span x-show="selectedReview?.course"> &middot; <span x-text="selectedReview?.course"></span></span>
-                        </p>
+                <header class="shrink-0 bg-gradient-to-br from-[#2449D8] via-[#4668EE] to-[#8297FA] p-4 text-white sm:p-5">
+                    <div class="flex items-start justify-between gap-3">
+                        <div class="flex min-w-0 items-center gap-3">
+                            <span class="flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-white/20 text-sm font-extrabold text-white" x-text="selectedReview?.studentName?.split(' ').map(name => name[0]).slice(0, 2).join('')"></span>
+                            <div class="min-w-0">
+                                <p class="text-[10px] font-bold uppercase tracking-[0.16em] text-white/80">Quick preview</p>
+                                <h2 id="quick-review-title" class="mt-0.5 truncate text-lg font-extrabold" x-text="selectedReview?.studentName"></h2>
+                                <p class="truncate text-xs text-white/85">
+                                    <span x-text="selectedReview?.matricNo"></span>
+                                    <span x-show="selectedReview?.course"> &middot; <span x-text="selectedReview?.course"></span></span>
+                                </p>
+                            </div>
+                        </div>
+                        <button
+                            x-ref="reviewClose"
+                            type="button"
+                            x-on:click="closeReview()"
+                            aria-label="Close quick review"
+                            class="flex h-10 w-10 flex-none items-center justify-center rounded-xl text-white transition hover:bg-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-white motion-reduce:transition-none"
+                        >
+                            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                        </button>
                     </div>
-                    <button
-                        type="button"
-                        x-on:click="selectedReview = null"
-                        aria-label="Close quick review"
-                        class="flex h-9 w-9 flex-none items-center justify-center rounded-lg text-[#64748B] transition hover:bg-[#F1F4F9] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2F5BFF]"
-                    >
-                        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
-                    </button>
+                </header>
+
+                <div class="shrink-0 grid grid-cols-3 gap-2 border-b border-[#EDF0F7] p-3 sm:gap-3 sm:p-4">
+                    <div class="rounded-xl bg-amber-50 p-2.5 sm:p-3">
+                        <p class="text-[10px] font-semibold text-amber-800 sm:text-xs">Weeks waiting</p>
+                        <p class="mt-1 text-xl font-extrabold text-amber-900" x-text="selectedReview?.weeksWaiting"></p>
+                        <p class="mt-0.5 text-[9px] leading-tight text-amber-700">Sent weeks with pending entries</p>
+                    </div>
+                    <div class="rounded-xl bg-rose-50 p-2.5 sm:p-3">
+                        <p class="text-[10px] font-semibold text-rose-800 sm:text-xs">Pending entries</p>
+                        <p class="mt-1 text-xl font-extrabold text-rose-900" x-text="selectedReview?.pending"></p>
+                        <p class="mt-0.5 text-[9px] leading-tight text-rose-700">Individual entries to review</p>
+                    </div>
+                    <div class="rounded-xl bg-violet-50 p-2.5 sm:p-3">
+                        <p class="text-[10px] font-semibold text-violet-800 sm:text-xs">Validated</p>
+                        <p class="mt-1 text-xl font-extrabold text-violet-900"><span x-text="selectedReview?.validated"></span>/<span x-text="selectedReview?.total"></span></p>
+                        <p class="mt-0.5 text-[9px] leading-tight text-violet-700">Of all sent entries</p>
+                    </div>
                 </div>
 
-                <div class="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    <div class="rounded-xl bg-[#F7F9FD] p-3">
-                        <p class="text-xs text-[#64748B]">Validated</p>
-                        <p class="mt-1 font-extrabold text-[#0F1B4D]"><span x-text="selectedReview?.validated"></span>/<span x-text="selectedReview?.total"></span></p>
-                    </div>
-                    <div class="rounded-xl bg-[#F7F9FD] p-3">
-                        <p class="text-xs text-[#64748B]">Waiting</p>
-                        <p class="mt-1 font-extrabold text-[#0F1B4D]" x-text="selectedReview?.pending"></p>
-                    </div>
-                    <div class="rounded-xl bg-[#F7F9FD] p-3">
-                        <p class="text-xs text-[#64748B]">Revisions</p>
-                        <p class="mt-1 font-extrabold text-[#0F1B4D]" x-text="selectedReview?.revision"></p>
-                    </div>
-                    <div class="rounded-xl bg-[#F7F9FD] p-3">
-                        <p class="text-xs text-[#64748B]">Oldest waiting</p>
-                        <p class="mt-1 font-extrabold text-[#0F1B4D]"><span x-text="selectedReview?.oldestDays ?? '—'"></span><span x-show="selectedReview?.oldestDays !== null">d</span></p>
-                    </div>
-                </div>
-
-                <div class="mt-5">
-                    <h3 class="text-sm font-extrabold text-[#0F1B4D]">
+                <div class="flex min-h-0 flex-1 flex-col px-4 pt-4">
+                    <h3 class="shrink-0 text-sm font-extrabold text-[#0F1B4D]">
                         <span x-show="selectedReview?.oldestWeek">Week <span x-text="selectedReview?.oldestWeek"></span> pending entries</span>
                         <span x-show="!selectedReview?.oldestWeek">No week is waiting for review</span>
                     </h3>
-                    <div class="mt-2 space-y-2">
+                    <div class="mt-2 min-h-0 flex-1 space-y-2 overflow-y-auto pb-4">
                         <template x-for="entry in (selectedReview?.entries ?? [])" :key="entry.id">
                             <article class="rounded-xl border border-[#E6EAF2] bg-white p-3">
                                 <div class="flex flex-wrap items-center justify-between gap-2">
@@ -711,36 +715,22 @@
                                 <p class="mt-1 whitespace-pre-line text-sm text-[#475569]" x-text="entry.description"></p>
                             </article>
                         </template>
-                        <p
-                            x-show="selectedReview?.oldestWeek && !selectedReview?.entries?.length"
-                            class="rounded-xl bg-[#F7F9FD] px-3 py-4 text-sm text-[#64748B]"
-                        >No pending entry details are available for this week.</p>
-                        <p
-                            x-show="selectedReview?.moreEntries"
-                            class="text-xs text-[#64748B]"
-                        >And <span x-text="selectedReview?.moreEntries"></span> more pending entries.</p>
-                        <p
-                            x-show="!selectedReview?.oldestWeek"
-                            class="rounded-xl bg-[#F7F9FD] px-3 py-4 text-sm text-[#64748B]"
-                        >This student has no pending week right now.</p>
+                        <p x-show="selectedReview?.oldestWeek && !selectedReview?.entries?.length" class="rounded-xl bg-[#F7F9FD] px-3 py-4 text-sm text-[#64748B]">No pending entry details are available for this week.</p>
+                        <p x-show="selectedReview?.moreEntries" class="px-1 text-xs text-[#64748B]">And <span x-text="selectedReview?.moreEntries"></span> more pending entries.</p>
+                        <p x-show="!selectedReview?.oldestWeek" class="rounded-xl bg-[#F7F9FD] px-3 py-4 text-sm text-[#64748B]">This student has no pending week right now.</p>
                     </div>
                 </div>
 
-                <div class="mt-6 flex justify-end gap-2">
-                    <button
-                        type="button"
-                        x-on:click="selectedReview = null"
-                        class="min-h-10 rounded-xl border border-[#CBD3E3] px-4 text-sm font-bold text-[#334155] transition hover:bg-[#F3F5FC]"
-                    >Close</button>
+                <footer class="shrink-0 border-t border-[#EDF0F7] bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
                     <a
                         x-bind:href="selectedReview?.reviewUrl"
                         data-no-ajax
-                        class="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#2F5BFF] px-4 text-sm font-bold text-white transition hover:bg-[#1F45D6]"
+                        class="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#2F5BFF] px-4 text-sm font-bold text-white transition hover:bg-[#1F45D6] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2F5BFF] focus-visible:ring-offset-2 motion-reduce:transition-none"
                     >
                         Open review
                         <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
                     </a>
-                </div>
+                </footer>
             </section>
         </div>
     </div>

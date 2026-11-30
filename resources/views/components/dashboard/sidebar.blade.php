@@ -112,7 +112,7 @@
 
         {{-- Scrollable middle: profile + menu --}}
         <div
-            class="relative min-h-0 flex-1 overflow-y-auto px-3 pb-4 pt-5 [scrollbar-color:rgba(255,255,255,0.2)_transparent] [scrollbar-width:thin] messages-sidebar-menu">
+            class="relative min-h-0 flex-1 overflow-y-auto px-3 pb-4 pt-5 messages-sidebar-menu">
 
             {{-- Profile card --}}
             <div

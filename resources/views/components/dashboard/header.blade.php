@@ -483,6 +483,7 @@
                 <div class="p-1.5">
                     <a
                         href="{{ $dashboardHref }}"
+                        wire:navigate.hover
                         class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
                     >
                         <i class="fa-solid fa-house w-4 text-slate-400"></i>

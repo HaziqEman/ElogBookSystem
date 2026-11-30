@@ -12,6 +12,8 @@ use Livewire\Component;
 
 class Dashboard extends Component
 {
+    private const PER_PAGE = 8;
+
     private const FILTERS = [
         'all',
         'attention',
@@ -28,10 +30,23 @@ class Dashboard extends Component
 
     public string $filter = 'all';
 
+    public int $page = 1;
+
     public function mount(): void
     {
         $this->q = (string) request()->query('q', '');
         $this->filter = (string) request()->query('filter', 'all');
+        $requestedPage = filter_var(request()->query('page', 1), FILTER_VALIDATE_INT);
+        $this->page = max(1, $requestedPage ?: 1);
+    }
+
+    public function setResults(string $q, string $filter, int $page = 1): void
+    {
+        abort_unless(in_array($filter, self::FILTERS, true), 422);
+
+        $this->q = trim($q);
+        $this->filter = $filter;
+        $this->page = max(1, $page);
     }
 
     public function render(): View
@@ -49,6 +64,31 @@ class Dashboard extends Component
             return [$order[$b['priority'] ?? ''] ?? 0, mb_strtolower((string) $a['student']->name)]
                 <=> [$order[$a['priority'] ?? ''] ?? 0, mb_strtolower((string) $b['student']->name)];
         })->values();
+        $needle = mb_strtolower(trim($this->q));
+        $matchingRows = $rows->filter(function (array $row) use ($needle): bool {
+            $student = $row['student'];
+            $matchesSearch = $needle === ''
+                || mb_stripos($student->name.' '.$student->matric_no, $needle) !== false;
+            $matchesFilter = match ($this->filter) {
+                'attention' => in_array($row['priority'], ['High', 'Medium'], true),
+                'attendance' => $row['recent_missing_attendance'] > 0,
+                'logbook' => $row['missing_entries'] > 0,
+                'risk' => $row['priority'] === 'High',
+                'review' => $row['review_label'] === 'Pending review',
+                'revision' => $row['review_label'] === 'Revision requested',
+                'tasks' => $row['tasks_overdue'] > 0,
+                'nodates' => ! $row['has_dates'],
+                default => true,
+            };
+
+            return $matchesSearch && $matchesFilter;
+        })->values();
+        $totalMatches = $matchingRows->count();
+        $pageCount = max(1, (int) ceil($totalMatches / self::PER_PAGE));
+        $this->page = min($this->page, $pageCount);
+        $studentPage = $matchingRows
+            ->forPage($this->page, self::PER_PAGE)
+            ->values();
 
         $kpis = $insights['kpis'];
         $studentCount = max(1, $kpis['students']);
@@ -132,8 +172,12 @@ class Dashboard extends Component
             'weekChart' => $weekChart,
             'barMax' => $barMax,
             'trend' => $insights['trend'],
-            'students' => $rows,
+            'students' => $studentPage,
             'totalStudents' => $rows->count(),
+            'totalMatches' => $totalMatches,
+            'pageCount' => $pageCount,
+            'page' => $this->page,
+            'perPage' => self::PER_PAGE,
             'q' => $this->q,
             'filter' => $this->filter,
         ]);

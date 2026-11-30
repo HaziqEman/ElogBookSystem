@@ -45,6 +45,11 @@ class Student extends Authenticatable
         'internship_weeks',
         'working_days',
         'working_schedule',
+        'banner_theme',
+        'banner_motto',
+        'banner_image_path',
+        'banner_sticker_style',
+        'banner_image_has_alpha',
     ];
 
     protected $hidden = [
@@ -53,6 +58,8 @@ class Student extends Authenticatable
 
     protected $casts = [
         'internship_start' => 'date',
+        'banner_sticker_style' => 'boolean',
+        'banner_image_has_alpha' => 'boolean',
     ];
 
     /** @return BelongsTo<Lecturer, $this> */

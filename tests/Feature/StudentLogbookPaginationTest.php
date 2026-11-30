@@ -199,9 +199,45 @@ class StudentLogbookPaginationTest extends TestCase
             ->assertOk()
             ->assertSee('Selected week entry')
             ->assertSee('week-entry.pdf')
+            ->assertDontSee('data-logbook-image-popup', false)
             ->assertSee('Selected week feedback')
             ->assertSee('data-edit-entry', false)
             ->assertSee('data-no-ajax', false);
+    }
+
+    public function test_student_logbook_image_attachments_render_full_size_preview_controls(): void
+    {
+        $student = $this->createStudent();
+        $student->forceFill([
+            'internship_start' => now()->startOfWeek(Carbon::MONDAY)->toDateString(),
+            'internship_weeks' => 2,
+        ]);
+        $entry = $this->createLogbook($student, 'Image preview entry');
+        Attachment::create([
+            'logbook_id' => $entry->logbook_id,
+            'file_name' => 'week-photo.jpg',
+            'file_path' => 'uploads/week-photo.jpg',
+            'upload_date' => now()->toDateString(),
+        ]);
+        Attachment::create([
+            'logbook_id' => $entry->logbook_id,
+            'file_name' => 'week-photo-2.png',
+            'file_path' => 'uploads/week-photo-2.png',
+            'upload_date' => now()->toDateString(),
+        ]);
+
+        $this->actingAs($student, 'student')
+            ->get('/student/logbooks?week=1')
+            ->assertOk()
+            ->assertSee('data-logbook-image-popup', false)
+            ->assertSee('data-image-popup-src="/uploads/week-photo.jpg"', false)
+            ->assertSee('aria-label="View full-size image: week-photo.jpg"', false)
+            ->assertSee('data-logbook-image-dialog', false)
+            ->assertSee('data-logbook-image-dialog-close', false)
+            ->assertSee('data-logbook-image-dialog-image', false)
+            ->assertSee('data-logbook-image-step="-1"', false)
+            ->assertSee('data-logbook-image-step="1"', false)
+            ->assertSee('data-logbook-image-dialog-count', false);
     }
 
     public function test_selected_week_is_available_to_the_edit_refresh(): void

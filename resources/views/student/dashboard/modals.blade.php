@@ -54,6 +54,7 @@
      HTML, which would wipe this form (and its tab buttons) while the student is using it. --}}
 <div
     id="universityModal"
+    wire:ignore
     onclick="if (event.target === this) closeUniversityModal()"
     class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4"
     role="dialog"

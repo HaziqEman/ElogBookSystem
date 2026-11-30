@@ -3,17 +3,17 @@
 namespace App\Http\Controllers\Student;
 
 use App\Http\Controllers\Controller;
-use App\Models\Attendance;
 use App\Models\Attachment;
+use App\Models\Attendance;
 use App\Models\CalendarDailyNote;
 use App\Models\CalendarDailyNoteImage;
 use App\Models\Logbook;
 use App\Models\Todo;
 use App\Services\AttachmentStorage;
+use App\Services\StudentCalendarNoteService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
@@ -157,7 +157,7 @@ class StudentCalendarController extends Controller
         ));
     }
 
-    public function saveDailyNote(Request $request, AttachmentStorage $storage)
+    public function saveDailyNote(Request $request, StudentCalendarNoteService $noteService)
     {
         $data = $request->validate([
             'note_date' => 'required|date_format:Y-m-d',
@@ -171,42 +171,9 @@ class StudentCalendarController extends Controller
         ]);
 
         $student = Auth::guard('student')->user();
-        $storedPaths = [];
-
         try {
-            DB::transaction(function () use ($request, $data, $student, $storage, &$storedPaths) {
-                $note = CalendarDailyNote::firstOrNew([
-                    'student_id' => $student->student_id,
-                    'note_date' => $data['note_date'],
-                ]);
-                $note->body = trim((string) ($data['body'] ?? '')) ?: null;
-                $note->save();
-
-                foreach ($request->file('images', []) as $file) {
-                    $stored = $storage->store($file);
-                    $storedPaths[] = $stored['file_path'];
-                    $note->images()->create($stored);
-                }
-            });
-        } catch (\Throwable $e) {
-            foreach ($storedPaths as $path) {
-                try {
-                    $storage->delete(new Attachment(['file_path' => $path]));
-                } catch (\Throwable $cleanupError) {
-                    Log::error('Calendar daily note image cleanup failed: '.$cleanupError->getMessage(), [
-                        'student_id' => $student->student_id,
-                        'file_path' => $path,
-                        'exception' => $cleanupError,
-                    ]);
-                }
-            }
-
-            Log::error('Calendar daily note save failed: '.$e->getMessage(), [
-                'student_id' => $student->student_id,
-                'note_date' => $data['note_date'],
-                'exception' => $e,
-            ]);
-
+            $noteService->save($student, $data, $request->file('images', []));
+        } catch (\Throwable) {
             return back()->withInput()->with('error', 'Your daily note or images could not be saved. Please try again.');
         }
 

@@ -1,4 +1,152 @@
 
+window.studentBannerCustomizer = function (initial, wire) {
+    let activeObjectUrl = null;
+
+    return {
+        themes: initial.themes,
+        theme: initial.theme,
+        motto: initial.motto,
+        defaultMotto: initial.defaultMotto,
+        stickerStyle: initial.stickerStyle,
+        imageHasAlpha: initial.imageHasAlpha,
+        previewImage: initial.imageUrl,
+        uploadProgress: 0,
+        uploading: false,
+        uploadReady: true,
+        uploadError: '',
+        saveError: '',
+        saving: false,
+
+        async selectImage(event) {
+            const input = event.target;
+            const file = input.files && input.files[0];
+            if (!file) return;
+
+            const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+            if (!allowedTypes.includes(file.type) || file.size > 2 * 1024 * 1024) {
+                this.uploadError = file.size > 2 * 1024 * 1024
+                    ? 'Choose an image up to 2 MB.'
+                    : 'Choose a JPG, PNG or WebP image.';
+                input.value = '';
+                return;
+            }
+
+            const previousImage = this.previewImage;
+            const previousAlpha = this.imageHasAlpha;
+            const previousObjectUrl = activeObjectUrl;
+            const objectUrl = URL.createObjectURL(file);
+
+            activeObjectUrl = objectUrl;
+            this.previewImage = objectUrl;
+            this.uploading = true;
+            this.uploadReady = false;
+            this.uploadProgress = 0;
+            this.uploadError = '';
+            this.saveError = '';
+            this.imageHasAlpha = await this.inspectTransparency(file);
+
+            wire.upload(
+                'bannerUpload',
+                file,
+                () => {
+                    if (previousObjectUrl) URL.revokeObjectURL(previousObjectUrl);
+                    this.uploading = false;
+                    this.uploadReady = true;
+                    this.uploadProgress = 100;
+                },
+                () => {
+                    URL.revokeObjectURL(objectUrl);
+                    activeObjectUrl = previousObjectUrl;
+                    this.previewImage = previousImage;
+                    this.imageHasAlpha = previousAlpha;
+                    this.uploading = false;
+                    this.uploadReady = true;
+                    this.uploadError = 'The picture could not be uploaded. Please try again.';
+                },
+                (progressEvent) => {
+                    this.uploadProgress = progressEvent.detail?.progress || 0;
+                },
+                () => {
+                    URL.revokeObjectURL(objectUrl);
+                    activeObjectUrl = previousObjectUrl;
+                    this.previewImage = previousImage;
+                    this.imageHasAlpha = previousAlpha;
+                    this.uploading = false;
+                    this.uploadReady = true;
+                    this.uploadError = 'Picture upload cancelled.';
+                }
+            );
+        },
+
+        async inspectTransparency(file) {
+            if (!['image/png', 'image/webp'].includes(file.type)) return false;
+            if (typeof createImageBitmap !== 'function') return true;
+
+            let bitmap = null;
+            try {
+                bitmap = await createImageBitmap(file);
+                const canvas = document.createElement('canvas');
+                canvas.width = 96;
+                canvas.height = 96;
+                const context = canvas.getContext('2d', { willReadFrequently: true });
+                if (!context) return true;
+
+                context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+                const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+                for (let index = 3; index < pixels.length; index += 4) {
+                    if (pixels[index] < 255) return true;
+                }
+
+                return false;
+            } catch (error) {
+                console.warn('Could not inspect image transparency; preserving alpha-capable format.', error);
+                return true;
+            } finally {
+                if (bitmap) bitmap.close();
+            }
+        },
+
+        async save() {
+            if (this.uploading || !this.uploadReady) return;
+            this.saving = true;
+            this.saveError = '';
+
+            try {
+                await wire.saveBanner(this.theme, this.motto, this.stickerStyle);
+            } catch (error) {
+                console.error('Student banner could not be saved.', error);
+                this.saveError = 'Your banner could not be saved. Please try again.';
+            } finally {
+                this.saving = false;
+            }
+        },
+
+        async reset() {
+            if (this.uploading || this.saving) return;
+            this.saving = true;
+            this.saveError = '';
+
+            try {
+                await wire.resetBanner();
+            } catch (error) {
+                console.error('Student banner could not be reset.', error);
+                this.saveError = 'Your banner could not be reset. Please try again.';
+            } finally {
+                this.saving = false;
+            }
+        },
+
+        close() {
+            if (this.uploading) return;
+            wire.closeBannerCustomizer();
+        },
+
+        destroy() {
+            if (activeObjectUrl) URL.revokeObjectURL(activeObjectUrl);
+        }
+    };
+};
+
 function openUniversityModal() {
     const modal = document.getElementById('universityModal');
     if (!modal) return;
@@ -185,6 +333,22 @@ document.addEventListener('keydown', function (event) {
 
     document.addEventListener('livewire:navigated', refreshLogbookForm);
     refreshLogbookForm();
+
+    function registerDashboardMorphHook() {
+        if (window.__studentDashboardMorphHook || !window.Livewire || typeof window.Livewire.hook !== 'function') return;
+
+        window.__studentDashboardMorphHook = true;
+        window.Livewire.hook('morphed', function ({ el }) {
+            if (el.id !== 'student-dashboard-livewire') return;
+
+            refreshLogbookForm();
+            document.dispatchEvent(new Event('async:swapped'));
+            syncDashboardFolds();
+        });
+    }
+
+    registerDashboardMorphHook();
+    document.addEventListener('livewire:init', registerDashboardMorphHook);
 
     function openEntry(focusName, date) {
         var panel = byId('new-entry');
@@ -749,6 +913,9 @@ document.addEventListener('keydown', function (event) {
     // Click a day: the day tab (right side) shows that day. Other tabs filter the task list.
     var calSelected = null;
     var todoTab = 'all';          // 'day' | 'all' | 'overdue' | 'upcoming'
+    var dashboardTasksOnly = false;
+    var dashboardTaskFilterKey = '';
+    var dashboardTaskListType = null;
 
     function applyCalendar(key) {
         var card = byId('calendar-card');
@@ -782,6 +949,87 @@ document.addEventListener('keydown', function (event) {
 
         if (active && label) label.textContent = active.getAttribute('data-cal-short');
         if (active && count) count.textContent = active.getAttribute('data-cal-count');
+    }
+
+    function applyDashboardTaskFilter(restore) {
+        var card = byId('calendar-card');
+        if (!card) return;
+
+        var key = card.getAttribute('data-task-filter-key') || 'student-dashboard-calendar-tasks-only';
+        if (restore || key !== dashboardTaskFilterKey) {
+            dashboardTaskFilterKey = key;
+            try {
+                dashboardTasksOnly = window.localStorage.getItem(key) === 'true';
+            } catch (error) {
+                dashboardTasksOnly = false;
+                console.error('Unable to restore the student calendar task filter.', error);
+            }
+        }
+
+        card.querySelectorAll('[data-calendar-agenda-item]').forEach(function (item) {
+            var isTask = item.getAttribute('data-agenda-type') === 'task';
+            item.classList.toggle('hidden', dashboardTasksOnly && !isTask);
+        });
+        card.querySelectorAll('[data-calendar-agenda-list]').forEach(function (list) {
+            var hasVisibleItems = Array.from(list.querySelectorAll('[data-calendar-agenda-item]'))
+                .some(function (item) { return !item.classList.contains('hidden'); });
+            list.classList.toggle('hidden', !hasVisibleItems);
+        });
+        card.querySelectorAll('[data-cal-more="other"]').forEach(function (item) {
+            item.classList.toggle('hidden', dashboardTasksOnly);
+        });
+
+        var toggle = card.querySelector('[data-calendar-tasks-toggle]');
+        if (toggle) {
+            toggle.textContent = dashboardTasksOnly ? 'Show all' : 'Tasks only';
+            toggle.setAttribute('aria-pressed', dashboardTasksOnly ? 'true' : 'false');
+        }
+    }
+
+    function setDashboardTasksOnly(enabled) {
+        dashboardTasksOnly = enabled;
+        applyDashboardTaskFilter(false);
+
+        if (!dashboardTaskFilterKey) return;
+        try {
+            window.localStorage.setItem(dashboardTaskFilterKey, dashboardTasksOnly ? 'true' : 'false');
+        } catch (error) {
+            console.error('Unable to save the student calendar task filter.', error);
+        }
+    }
+
+    function applyDashboardTaskList(type) {
+        var card = byId('calendar-card');
+        if (!card) return;
+
+        var panel = card.querySelector('[data-dashboard-task-panel]');
+        if (!panel) return;
+
+        dashboardTaskListType = dashboardTaskListType === type ? null : type;
+        panel.classList.toggle('hidden', !dashboardTaskListType);
+        panel.querySelector('[data-dashboard-task-heading]').textContent =
+            dashboardTaskListType === 'overdue' ? 'Overdue tasks' : 'Open tasks';
+
+        var shown = 0;
+        panel.querySelectorAll('[data-dashboard-task-row]').forEach(function (row) {
+            var visible = dashboardTaskListType === 'open' ||
+                (dashboardTaskListType === 'overdue' && row.getAttribute('data-overdue') === 'true');
+            row.classList.toggle('hidden', !visible);
+            if (visible) shown++;
+        });
+
+        var empty = panel.querySelector('[data-dashboard-task-empty]');
+        if (empty) {
+            empty.textContent = dashboardTaskListType === 'overdue'
+                ? 'No overdue tasks. You’re all caught up.'
+                : 'No open tasks.';
+            empty.classList.toggle('hidden', !dashboardTaskListType || shown > 0);
+        }
+
+        card.querySelectorAll('[data-task-list-toggle]').forEach(function (button) {
+            var expanded = button.getAttribute('data-task-list-toggle') === dashboardTaskListType;
+            button.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+        });
     }
 
     function applyTodoTab(tab) {
@@ -976,6 +1224,18 @@ document.addEventListener('keydown', function (event) {
         var target = event.target;
         if (!target || !target.closest) return;
 
+        var taskListToggle = target.closest('[data-task-list-toggle]');
+        if (taskListToggle) {
+            applyDashboardTaskList(taskListToggle.getAttribute('data-task-list-toggle'));
+            return;
+        }
+
+        var taskFilterToggle = target.closest('[data-calendar-tasks-toggle]');
+        if (taskFilterToggle) {
+            setDashboardTasksOnly(!dashboardTasksOnly);
+            return;
+        }
+
         var day = target.closest('[data-cal-day]');
         if (day) {
             var selectedDate = day.getAttribute('data-cal-day');
@@ -1005,6 +1265,15 @@ document.addEventListener('keydown', function (event) {
     document.addEventListener('async:swapped', function () {
         applyCalendar(calSelected);
         applyTodoTab();
+        dashboardTaskListType = null;
+        applyDashboardTaskFilter(true);
+    });
+
+    document.addEventListener('livewire:navigated', function () {
+        if (!byId('calendar-card')) return;
+        dashboardTaskListType = null;
+        applyDashboardTaskFilter(true);
+        applyCalendar(null);
     });
 
     var dashboardFoldMedia = window.matchMedia('(max-width: 767px)');
@@ -1034,6 +1303,7 @@ document.addEventListener('keydown', function (event) {
     }, true);
 
     applyCalendar(null);
+    applyDashboardTaskFilter(true);
     applyTodoTab();
 
     // Working days: submit asynchronously, then refresh only the current week section.

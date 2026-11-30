@@ -26,19 +26,89 @@
                 <i class="fa-solid fa-chevron-down text-xs text-[#5B6478] transition-transform group-open:rotate-180"></i>
             </summary>
 
-            <div id="calendar-card" data-live data-today="{{ $todayKey }}" class="min-w-0 overflow-hidden rounded-2xl border border-[#DCE3F0] bg-white shadow-sm">
-                <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-                    <h2 class="text-lg font-extrabold">Calendar</h2>
-                    <div class="flex items-center gap-2">
-                        <a href="/student/calendar?month={{ $calendar['prev'] }}" aria-label="Previous month" class="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E3E8F2] bg-white transition hover:bg-[#F3F5FC]">
-                            <i class="fa-solid fa-chevron-left text-xs"></i>
-                        </a>
-                        <div class="min-w-[116px] text-center text-sm font-extrabold">{{ $calendar['title'] }}</div>
-                        <a href="/student/calendar?month={{ $calendar['next'] }}" aria-label="Next month" class="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E3E8F2] bg-white transition hover:bg-[#F3F5FC]">
-                            <i class="fa-solid fa-chevron-right text-xs"></i>
-                        </a>
+            <div
+                id="calendar-card"
+                data-live
+                data-today="{{ $todayKey }}"
+                data-task-filter-key="student-dashboard-calendar-tasks-only-{{ $student->student_id }}"
+                class="min-w-0 overflow-hidden rounded-2xl border border-[#DCE3F0] bg-white shadow-sm"
+            >
+                <div class="mb-4 space-y-3 px-3 pt-3 sm:px-4 sm:pt-4">
+                    <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+                        <h2 class="text-lg font-extrabold">Calendar</h2>
+                        <div class="col-span-2 row-start-2 flex items-center justify-self-center gap-2 sm:col-span-1 sm:col-start-2 sm:row-start-1">
+                            <a href="/student/calendar?month={{ $calendar['prev'] }}" wire:navigate.hover aria-label="Previous month" class="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E3E8F2] bg-white transition hover:bg-[#F3F5FC]">
+                                <i class="fa-solid fa-chevron-left text-xs"></i>
+                            </a>
+                            <div class="min-w-[116px] text-center text-sm font-extrabold">{{ $calendar['title'] }}</div>
+                            <a href="/student/calendar?month={{ $calendar['next'] }}" wire:navigate.hover aria-label="Next month" class="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E3E8F2] bg-white transition hover:bg-[#F3F5FC]">
+                                <i class="fa-solid fa-chevron-right text-xs"></i>
+                            </a>
+                        </div>
+                        <a href="/student/calendar" wire:navigate.hover class="col-start-2 row-start-1 flex min-h-8 items-center justify-self-end text-[13px] font-bold text-[#1F45D6] hover:underline sm:col-start-3">View all</a>
                     </div>
-                    <a href="/student/calendar" class="flex min-h-8 items-center text-[13px] font-bold text-[#1F45D6] hover:underline">View all</a>
+
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button
+                            type="button"
+                            data-task-list-toggle="overdue"
+                            aria-controls="dashboard-calendar-task-panel"
+                            aria-expanded="false"
+                            class="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3 text-xs font-extrabold text-rose-700 transition hover:bg-rose-100"
+                        >{{ $overdueCount }} overdue</button>
+                        <button
+                            type="button"
+                            data-task-list-toggle="open"
+                            aria-controls="dashboard-calendar-task-panel"
+                            aria-expanded="false"
+                            class="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 text-xs font-extrabold text-blue-700 transition hover:bg-blue-100"
+                        >{{ $openCount }} open tasks</button>
+                        <button
+                            type="button"
+                            data-calendar-tasks-toggle
+                            aria-pressed="false"
+                            class="inline-flex min-h-8 items-center rounded-full border border-[#D9E2F8] bg-white px-3 text-xs font-bold text-[#3158D8] transition hover:bg-[#F3F6FF]"
+                        >Tasks only</button>
+                    </div>
+
+                    <section
+                        id="dashboard-calendar-task-panel"
+                        data-dashboard-task-panel
+                        aria-live="polite"
+                        class="hidden rounded-xl border border-[#E7ECF5] bg-[#FAFBFE] p-3"
+                    >
+                        <h3 data-dashboard-task-heading class="mb-2 text-sm font-extrabold text-[#1E293B]">Open tasks</h3>
+                        <div class="max-h-56 space-y-1.5 overflow-y-auto">
+                            @foreach ($openTodos as $todo)
+                                @php
+                                    $todoDueKey = $todo->due_date?->toDateString();
+                                    $todoIsOverdue = $todoDueKey !== null && $todoDueKey < $todayKey;
+                                    $todoIsDueToday = $todoDueKey === $todayKey;
+                                    $todoDueLabel = $todoIsOverdue
+                                        ? 'Overdue · '.$todo->due_date->format('M j')
+                                        : ($todoIsDueToday
+                                            ? 'Due today'
+                                            : ($todoDueKey
+                                                ? 'Due '.$todo->due_date->format('M j')
+                                                : 'No due date'));
+                                    $todoDueTone = $todoIsOverdue
+                                        ? 'bg-rose-50 text-rose-700'
+                                        : ($todoIsDueToday
+                                            ? 'bg-amber-50 text-amber-800'
+                                            : 'bg-blue-50 text-blue-700');
+                                @endphp
+                                <div
+                                    data-dashboard-task-row
+                                    data-overdue="{{ $todoIsOverdue ? 'true' : 'false' }}"
+                                    class="flex items-center justify-between gap-3 rounded-lg bg-white px-3 py-2"
+                                >
+                                    <span class="min-w-0 flex-1 truncate text-xs font-semibold text-[#334155]" title="{{ $todo->title }}">{{ $todo->title }}</span>
+                                    <span class="flex-none whitespace-nowrap rounded-full px-2 py-1 text-[10px] font-bold {{ $todoDueTone }}">{{ $todoDueLabel }}</span>
+                                </div>
+                            @endforeach
+                            <p data-dashboard-task-empty class="hidden text-xs text-[#64748B]">No open tasks.</p>
+                        </div>
+                    </section>
                 </div>
 
                 <div class="grid grid-cols-7 border-b border-[#E7ECF5] bg-[#F7F9FD] text-center text-[10px] font-bold text-[#64748B] sm:text-xs">
@@ -52,8 +122,13 @@
                         @if ($cell['in_month'])
                             @php
                                 $agendaItems = $calendar['agenda'][$cell['key']] ?? [];
-                                $visibleItems = array_slice($agendaItems, 0, 2);
-                                $remainingItems = max(count($agendaItems) - count($visibleItems), 0);
+                                $taskItems = array_values(array_filter($agendaItems, fn ($item) => $item['type'] === 'due'));
+                                $otherItems = array_values(array_filter($agendaItems, fn ($item) => $item['type'] !== 'due'));
+                                $visibleTaskItems = array_slice($taskItems, 0, 2);
+                                $visibleOtherItems = array_slice($otherItems, 0, max(2 - count($visibleTaskItems), 0));
+                                $visibleItems = array_merge($visibleTaskItems, $visibleOtherItems);
+                                $remainingTasks = count($taskItems) - count($visibleTaskItems);
+                                $remainingOtherItems = count($otherItems) - count($visibleOtherItems);
                             @endphp
                             <button
                                 type="button"
@@ -69,27 +144,62 @@
                                     {{ $cell['label'] }}
                                 </span>
                                 @if ($visibleItems)
-                                    <div class="mt-1 space-y-1">
+                                    <div data-calendar-agenda-list class="mt-1 space-y-1">
                                         @foreach ($visibleItems as $item)
                                             @php
+                                                $isTask = $item['type'] === 'due';
                                                 $eventStyle = match ($item['type']) {
-                                                    'log' => ['bg-blue-50 text-blue-700 ring-blue-100', 'fa-book'],
-                                                    'due' => ['bg-indigo-50 text-indigo-700 ring-indigo-100', 'fa-list-check'],
+                                                    'log' => ['bg-slate-50 text-slate-500 ring-slate-100', 'fa-book'],
                                                     'leave' => ['bg-amber-50 text-amber-700 ring-amber-100', 'fa-umbrella-beach'],
-                                                    'attendance' => ['bg-emerald-50 text-emerald-700 ring-emerald-100', 'fa-circle-check'],
-                                                    'note' => ['bg-violet-50 text-violet-700 ring-violet-100', 'fa-note-sticky'],
-                                                    default => ['bg-violet-50 text-violet-700 ring-violet-100', 'fa-circle-exclamation'],
+                                                    'attendance' => ['bg-slate-50 text-slate-500 ring-slate-100', 'fa-circle-check'],
+                                                    'note' => ['bg-violet-50 text-violet-600 ring-violet-100', 'fa-note-sticky'],
+                                                    default => ['bg-slate-50 text-slate-500 ring-slate-100', 'fa-circle-exclamation'],
                                                 };
                                             @endphp
-                                            <span class="flex items-center gap-1 overflow-hidden rounded-md px-1 py-1 text-[9px] font-bold ring-1 ring-inset sm:px-1.5 sm:text-[10px] {{ $eventStyle[0] }}">
-                                                <i class="fa-solid {{ $eventStyle[1] }} flex-none"></i>
-                                                <span class="truncate">{{ $item['title'] }}</span>
-                                            </span>
+                                            @if ($isTask)
+                                                @php
+                                                    $taskTone = match ($item['status']) {
+                                                        'overdue' => 'bg-rose-50 text-rose-800 ring-rose-200',
+                                                        'today' => 'bg-amber-50 text-amber-900 ring-amber-200',
+                                                        default => 'bg-blue-50 text-blue-800 ring-blue-200',
+                                                    };
+                                                    $taskLabel = match ($item['status']) {
+                                                        'overdue' => 'Late',
+                                                        'today' => 'Today',
+                                                        default => 'Next',
+                                                    };
+                                                @endphp
+                                                <span
+                                                    data-calendar-agenda-item
+                                                    data-agenda-type="task"
+                                                    data-task-status="{{ $item['status'] }}"
+                                                    title="{{ ucfirst($item['status']) }}: {{ $item['title'] }}"
+                                                    class="block overflow-hidden rounded-md px-1.5 py-1 text-[10px] font-semibold ring-1 ring-inset sm:px-2 sm:py-1.5 sm:text-[11px] {{ $taskTone }}"
+                                                >
+                                                    <span class="flex items-center gap-1 font-extrabold leading-tight">
+                                                        <i class="fa-solid fa-list-check flex-none"></i>
+                                                        <span>{{ $taskLabel }}</span>
+                                                    </span>
+                                                    <span class="mt-0.5 block truncate font-semibold leading-tight">{{ $item['title'] }}</span>
+                                                </span>
+                                            @else
+                                                <span
+                                                    data-calendar-agenda-item
+                                                    data-agenda-type="{{ $item['type'] }}"
+                                                    class="flex items-center gap-1 overflow-hidden rounded-md px-1 py-0.5 text-[8px] font-medium ring-1 ring-inset sm:text-[9px] {{ $eventStyle[0] }}"
+                                                >
+                                                    <i class="fa-solid {{ $eventStyle[1] }} flex-none"></i>
+                                                    <span class="truncate">{{ $item['title'] }}</span>
+                                                </span>
+                                            @endif
                                         @endforeach
                                     </div>
                                 @endif
-                                @if ($remainingItems > 0)
-                                    <span class="mt-1 block truncate text-[9px] font-semibold text-[#64748B]">+{{ $remainingItems }} more</span>
+                                @if ($remainingTasks > 0)
+                                    <span data-cal-more="tasks" class="mt-1 block truncate text-[9px] font-extrabold text-rose-700">+{{ $remainingTasks }} tasks</span>
+                                @endif
+                                @if ($remainingOtherItems > 0 && $remainingTasks === 0)
+                                    <span data-cal-more="other" class="mt-1 block truncate text-[9px] font-semibold text-[#64748B]">+{{ $remainingOtherItems }} more</span>
                                 @endif
                             </button>
                         @else
@@ -98,11 +208,13 @@
                     @endforeach
                 </div>
 
-                <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[#E9EDF5] bg-[#FAFBFE] px-3 py-2.5 text-[10px] font-semibold text-[#64748B] sm:px-5 sm:text-xs">
-                    <span class="inline-flex items-center gap-1.5"><i class="fa-solid fa-book text-blue-600"></i> Logbook</span>
-                    <span class="inline-flex items-center gap-1.5"><i class="fa-solid fa-circle-check text-emerald-600"></i> Attendance</span>
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-[#E9EDF5] bg-[#FAFBFE] px-3 py-2.5 text-[11px] font-semibold text-[#475569] sm:gap-x-4 sm:px-5 sm:text-xs">
+                    <span class="inline-flex items-center gap-1.5"><i class="fa-solid fa-list-check text-rose-600"></i> Overdue task</span>
+                    <span class="inline-flex items-center gap-1.5"><i class="fa-solid fa-list-check text-amber-600"></i> Due today</span>
+                    <span class="inline-flex items-center gap-1.5"><i class="fa-solid fa-list-check text-blue-600"></i> Upcoming task</span>
+                    <span class="inline-flex items-center gap-1.5 text-slate-500"><i class="fa-solid fa-book"></i> Logbook</span>
+                    <span class="inline-flex items-center gap-1.5 text-emerald-700"><i class="fa-solid fa-circle-check"></i> Attendance</span>
                     <span class="inline-flex items-center gap-1.5"><i class="fa-solid fa-umbrella-beach text-amber-600"></i> Leave</span>
-                    <span class="inline-flex items-center gap-1.5"><i class="fa-solid fa-list-check text-indigo-600"></i> Task due</span>
                 </div>
 
                 <div class="hidden" aria-hidden="true">
@@ -131,7 +243,7 @@
                 <i class="fa-solid fa-chevron-down ml-auto text-xs text-[#5B6478] transition-transform group-open:rotate-180 md:hidden"></i>
             </summary>
             <div class="mb-3 flex justify-end">
-                <a href="/student/calendar" class="whitespace-nowrap text-xs font-bold text-[#1F45D6] hover:underline">View all</a>
+                <a href="/student/calendar" wire:navigate.hover class="whitespace-nowrap text-xs font-bold text-[#1F45D6] hover:underline">View all</a>
             </div>
 
             @if (count($deadlines) === 0)
@@ -172,7 +284,7 @@
                     <i class="fa-solid fa-book-open text-lg"></i>
                     New logbook entry
                 </a>
-                <a href="/student/calendar" class="flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-2xl bg-[#D1FAE5] p-2 text-center text-xs font-bold text-[#047857] transition hover:brightness-95">
+                <a href="/student/calendar" wire:navigate.hover class="flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-2xl bg-[#D1FAE5] p-2 text-center text-xs font-bold text-[#047857] transition hover:brightness-95">
                     <i class="fa-solid fa-calendar-days text-lg"></i>
                     View calendar
                 </a>
@@ -180,7 +292,7 @@
                     <i class="fa-solid fa-cloud-arrow-up text-lg"></i>
                     Upload files
                 </a>
-                <a href="{{ $chatHref }}" class="flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-2xl bg-[#FFF1E6] p-2 text-center text-xs font-bold text-[#C2410C] transition hover:brightness-95">
+                <a href="{{ $chatHref }}" wire:navigate.hover class="flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-2xl bg-[#FFF1E6] p-2 text-center text-xs font-bold text-[#C2410C] transition hover:brightness-95">
                     <i class="fa-solid fa-comments text-lg"></i>
                     Chat with supervisor
                 </a>
@@ -281,7 +393,7 @@
                     <section class="rounded-2xl border border-[#DDE5F2] bg-gradient-to-r from-[#F8FAFF] to-[#F3F6FF] p-3">
                         <div class="mb-2 flex items-center justify-between gap-2">
                             <h3 class="text-xs font-extrabold text-[#1E293B]"><i class="fa-solid fa-book-open mr-1.5 text-sm text-[#3158D8]"></i>Logbook Preview</h3>
-                            <a data-popup-logbook-link class="whitespace-nowrap text-[11px] font-bold text-[#3158D8] hover:underline">View Details <i class="fa-solid fa-arrow-right ml-0.5"></i></a>
+                            <a data-popup-logbook-link wire:navigate.hover class="whitespace-nowrap text-[11px] font-bold text-[#3158D8] hover:underline">View Details <i class="fa-solid fa-arrow-right ml-0.5"></i></a>
                         </div>
                         <div data-popup-logbook class="space-y-2"></div>
                     </section>
@@ -293,7 +405,7 @@
                             <i class="fa-solid fa-lightbulb mr-1 text-blue-600"></i>
                             Need to manage this date? Go to the full calendar for more options.
                         </p>
-                        <a data-popup-full-calendar class="inline-flex min-h-9 items-center gap-2 rounded-xl bg-[#3158D8] px-3.5 text-xs font-bold text-white transition hover:bg-blue-700">
+                        <a data-popup-full-calendar wire:navigate.hover class="inline-flex min-h-9 items-center gap-2 rounded-xl bg-[#3158D8] px-3.5 text-xs font-bold text-white transition hover:bg-blue-700">
                             View Full Calendar <i class="fa-solid fa-arrow-right"></i>
                         </a>
                     </div>
@@ -307,10 +419,10 @@
                     <i class="fa-solid fa-wave-square text-[#2F5BFF]"></i>
                     Recent activities
                 </h2>
-                <a href="/student/logbooks" class="whitespace-nowrap text-xs font-bold text-[#1F45D6] hover:underline">View all</a>
+                <a href="/student/logbooks" wire:navigate.hover class="whitespace-nowrap text-xs font-bold text-[#1F45D6] hover:underline">View all</a>
             </div>
             @forelse ($recentActivities as $activity)
-                <a href="{{ $activity['href'] }}" class="flex items-center gap-3 border-t border-[#EDF0F7] py-2.5 first:border-0">
+                <a href="{{ $activity['href'] }}" wire:navigate.hover class="flex items-center gap-3 border-t border-[#EDF0F7] py-2.5 first:border-0">
                     <span class="flex h-9 w-9 flex-none items-center justify-center rounded-xl {{ $activity['tone'] }}">
                         <i class="fa-solid {{ $activity['icon'] }}"></i>
                     </span>

@@ -29,7 +29,13 @@ class StudentDashboardController extends Controller
 
     public function index(Request $request)
     {
+        return view('student.dashboard');
+    }
+
+    public function dashboardData(Request $request, ?int $selectedWeek = null): array
+    {
         $student = Auth::guard('student')->user();
+        abort_unless($student, 403);
         $today = Carbon::now(Attendance::TIMEZONE);
         $todayKey = $today->toDateString();
         $planner = new WeekPlanner($student, $today);
@@ -94,7 +100,6 @@ class StudentDashboardController extends Controller
                 ->orderByRaw('due_date IS NULL')
                 ->orderBy('due_date')
                 ->orderBy('todo_id')
-                ->take(50)
                 ->get();
 
             $doneTodos = Todo::with('supervisor')
@@ -155,7 +160,7 @@ class StudentDashboardController extends Controller
             $weeks = $planner->weeks($logbooksByDate, $attendanceByDate);
 
             $default = max(1, min($planner->totalWeeks(), $currentWeek ?? 1));
-            $number = max(1, min($planner->totalWeeks(), (int) $request->query('week', $default)));
+            $number = max(1, min($planner->totalWeeks(), $selectedWeek ?? (int) $request->query('week', $default)));
             $selected = $weeks[$number - 1] ?? null;
         }
 
@@ -276,8 +281,13 @@ class StudentDashboardController extends Controller
             }
 
             foreach ($dayTodos as $todo) {
+                $taskStatus = $key < $todayKey
+                    ? 'overdue'
+                    : ($key === $todayKey ? 'today' : 'upcoming');
+
                 $items[] = [
                     'type' => 'due',
+                    'status' => $taskStatus,
                     'title' => $todo->title,
                     'meta' => 'Task due'.(! empty($todo->supervisor_id) ? ' · From '.(optional($todo->supervisor)->name ?? 'your supervisor') : ''),
                     'action' => null,
@@ -302,7 +312,16 @@ class StudentDashboardController extends Controller
                 ];
             }
 
-            $agenda[$key] = $items;
+            $agenda[$key] = collect($items)
+                ->sortBy(fn ($item) => $item['type'] === 'due'
+                    ? match ($item['status']) {
+                        'overdue' => 0,
+                        'today' => 1,
+                        default => 2,
+                    }
+                    : 3)
+                ->values()
+                ->all();
 
             if ($inMonth) {
                 $dayDetails[$key] = [
@@ -442,7 +461,7 @@ class StudentDashboardController extends Controller
 
         $universities = $this->visibleUniversitiesFor($student);
 
-        return view('student.dashboard', compact(
+        return compact(
             'student',
             'universities',
             'today',
@@ -469,7 +488,7 @@ class StudentDashboardController extends Controller
             'deadlines',
             'recentActivities',
             'calendar',
-        ));
+        );
     }
 
     /** Full weekly logbook review, including the entry feedback history. */

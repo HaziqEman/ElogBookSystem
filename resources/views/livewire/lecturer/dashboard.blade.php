@@ -137,13 +137,20 @@
         x-data="{
             filter: @js($filter),
             search: @js($q),
-            page: 1,
-            perPage: 8,
+            page: @js($page),
+            perPage: @js($perPage),
             matchingIds: [],
-            totalMatches: 0,
-            pageCount: 1,
+            totalMatches: @js($totalMatches),
+            pageCount: @js($pageCount),
             refreshing: false,
             refreshError: false,
+            requestPending: false,
+            queuedRequest: false,
+            clientUpdatePending: false,
+            requestError: false,
+            loadingVisible: false,
+            searchTimer: null,
+            loadingTimer: null,
             lastUpdated: '',
             contactOpen: false,
             contact: null,
@@ -162,8 +169,9 @@
             messageSent: false,
             init() {
                 this.readUrl();
+                this.syncServerState();
             },
-            readUrl() {
+            readUrl(syncServer = false) {
                 const params = new URLSearchParams(window.location.search);
                 const filters = ['all', 'attention', 'attendance', 'logbook', 'risk', 'review', 'revision', 'tasks', 'nodates'];
                 const requestedFilter = params.get('filter');
@@ -171,6 +179,10 @@
                 this.search = params.get('q') || '';
                 this.page = Math.max(1, Number.parseInt(params.get('page') || '1', 10) || 1);
                 this.updateQueue();
+                if (syncServer) {
+                    this.clientUpdatePending = true;
+                    this.requestResults();
+                }
             },
             syncUrl() {
                 const url = new URL(window.location.href);
@@ -203,11 +215,59 @@
                 this.matchingIds = rows.filter((row) => this.matchesRow(row)).map((row) => Number(row.dataset.studentId));
                 this.totalMatches = this.matchingIds.length;
                 this.pageCount = Math.max(1, Math.ceil(this.totalMatches / this.perPage));
-                this.page = Math.min(this.page, this.pageCount);
             },
             isVisible(studentId) {
-                const start = (this.page - 1) * this.perPage;
-                return this.matchingIds.slice(start, start + this.perPage).includes(studentId);
+                return this.matchingIds.includes(studentId);
+            },
+            syncServerState() {
+                const body = this.$refs.studentRows;
+                const rows = Array.from(body.querySelectorAll('[data-student-row]'));
+                this.matchingIds = rows
+                    .filter((row) => this.matchesRow(row))
+                    .map((row) => Number(row.dataset.studentId));
+                if (!this.queuedRequest && !this.clientUpdatePending) {
+                    this.page = Number(body.dataset.serverPage);
+                    this.totalMatches = Number(body.dataset.serverTotalMatches);
+                    this.pageCount = Number(body.dataset.serverPageCount);
+                }
+            },
+            scheduleResults() {
+                this.clientUpdatePending = true;
+                window.clearTimeout(this.searchTimer);
+                this.searchTimer = window.setTimeout(() => {
+                    this.searchTimer = null;
+                    this.requestResults();
+                }, 300);
+            },
+            async requestResults() {
+                if (this.requestPending) {
+                    this.queuedRequest = true;
+                    return;
+                }
+
+                this.clientUpdatePending = false;
+                this.requestPending = true;
+                this.requestError = false;
+                this.loadingVisible = false;
+                this.loadingTimer = window.setTimeout(() => {
+                    if (this.requestPending) this.loadingVisible = true;
+                }, 150);
+
+                try {
+                    await this.$wire.setResults(this.search, this.filter, this.page);
+                    this.syncServerState();
+                } catch (error) {
+                    this.requestError = true;
+                    console.error('Unable to update lecturer student results.', error);
+                } finally {
+                    window.clearTimeout(this.loadingTimer);
+                    this.requestPending = false;
+                    this.loadingVisible = false;
+                    if (this.queuedRequest) {
+                        this.queuedRequest = false;
+                        this.requestResults();
+                    }
+                }
             },
             issueOptions() {
                 if (!this.contact) return [];
@@ -389,12 +449,15 @@
                 }
             },
             async refreshLatest() {
-                if (this.refreshing) return;
+                if (this.refreshing || this.requestPending) return;
+                window.clearTimeout(this.searchTimer);
+                this.searchTimer = null;
+                this.clientUpdatePending = false;
                 this.refreshing = true;
                 this.refreshError = false;
                 try {
-                    await this.$wire.$refresh();
-                    this.updateQueue();
+                    await this.$wire.setResults(this.search, this.filter, this.page);
+                    this.syncServerState();
                     this.syncUrl();
                     this.$dispatch('dashboard-data-refreshed');
                     this.lastUpdated = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date());
@@ -404,9 +467,13 @@
                 } finally {
                     this.refreshing = false;
                 }
+            },
+            destroy() {
+                window.clearTimeout(this.searchTimer);
+                window.clearTimeout(this.loadingTimer);
             }
         }"
-        x-on:popstate.window="readUrl()"
+        x-on:popstate.window="readUrl(true)"
     >
 
         {{-- Hero (compact version of the supervisor hero) --}}
@@ -426,10 +493,7 @@
                 <h1 class="text-2xl font-extrabold leading-tight tracking-tight">
                     {{ $greeting }}, {{ $lecturer->name }}
                 </h1>
-                <p class="mt-1 text-sm text-white/90">
-                    {{ $today->format('l, d F Y') }} &middot; Here is how your assigned students are
-                    doing.
-                </p>
+                <p class="mt-1 text-sm text-white/90">Here is how your assigned students are doing.</p>
             </div>
         </section>
 
@@ -437,7 +501,7 @@
         <section
             id="lecturer-kpis"
             aria-label="Key figures"
-            class="grid grid-cols-2 gap-3.5 xl:grid-cols-5"
+            class="grid grid-cols-2 gap-3 xl:grid-cols-5"
         >
             @foreach ($kpiCards as $kpi)
                 <button
@@ -447,12 +511,12 @@
                     data-kpi-bar="{{ (int) $kpi['bar'] }}"
                     aria-label="Filter student progress: {{ $kpi['label'] }}"
                     x-bind:aria-pressed="filter === @js($kpi['filter'])"
-                    x-on:click="filter = @js($kpi['filter']); page = 1; updateQueue(); syncUrl(); $dispatch('queue-filter-changed')"
+                    x-on:click="filter = @js($kpi['filter']); page = 1; clientUpdatePending = true; updateQueue(); syncUrl(); requestResults(); $dispatch('queue-filter-changed')"
                     x-on:queue-filter-changed.window="animate()"
                     x-on:dashboard-data-refreshed.window="target = $el.dataset.kpiValue === '' ? null : Number($el.dataset.kpiValue); barTarget = Number($el.dataset.kpiBar); animate()"
                     x-bind:class="filter === @js($kpi['filter']) ? 'ring-2 ring-[#2F5BFF] ring-offset-2' : ''"
                     title="{{ $kpi['title'] ?? '' }}"
-                    class="{{ $kpi['surface'] }} {{ $loop->last ? 'col-span-2 xl:col-span-1' : '' }} group rounded-[20px] border px-3 py-3.5 text-left shadow-[0_6px_18px_rgba(15,27,77,0.05)] transition hover:-translate-y-0.5 hover:shadow-[0_10px_24px_rgba(15,27,77,0.10)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2F5BFF] focus-visible:ring-offset-2 motion-reduce:transform-none sm:px-[18px] sm:py-4"
+                    class="{{ $kpi['surface'] }} {{ $loop->last ? 'col-span-2 xl:col-span-1' : '' }} group rounded-[20px] border px-3 py-2.5 text-left shadow-[0_6px_18px_rgba(15,27,77,0.05)] transition hover:-translate-y-0.5 hover:shadow-[0_10px_24px_rgba(15,27,77,0.10)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2F5BFF] focus-visible:ring-offset-2 motion-reduce:transform-none sm:px-4 sm:py-3"
                     x-data="{
                         displayed: @js($kpi['value'] === null ? '-' : 0),
                         target: @js($kpi['value']),
@@ -486,20 +550,23 @@
                     x-init="animate()"
                 >
                     <div class="flex items-center gap-3">
-                        <span class="{{ $kpi['tile'] }} flex h-10 w-10 flex-none items-center justify-center rounded-2xl bg-white sm:h-11 sm:w-11">
+                        <span class="{{ $kpi['tile'] }} flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-white sm:h-10 sm:w-10">
                             <i class="fa-solid {{ $kpi['icon'] }}" aria-hidden="true"></i>
                         </span>
                         <div class="min-w-0">
                             <div class="line-clamp-2 text-[11px] font-semibold leading-tight text-[#334155] sm:text-xs">
                                 {{ $kpi['label'] }}
                             </div>
-                            <div class="text-2xl font-extrabold leading-tight text-[#0F1B4D] sm:text-[28px]">
+                            <div class="text-2xl font-extrabold leading-tight text-[#0F1B4D]">
                                 <span x-text="displayed === '-' ? '-' : displayed + @js($kpi['suffix'] ?? '')">{{ $kpi['value'] === null ? '-' : $kpi['value'].($kpi['suffix'] ?? '') }}</span>
                             </div>
                         </div>
                     </div>
-                    <p class="mt-1.5 text-[11px] leading-tight text-[#5B6478] sm:mt-2 sm:text-xs">{{ $kpi['note'] }}</p>
-                    <div class="mt-3 h-2 overflow-hidden rounded-full bg-white/90">
+                    <p
+                        class="mt-1 truncate text-[11px] leading-tight text-[#5B6478]"
+                        title="{{ $kpi['note'] }}"
+                    >{{ $kpi['note'] }}</p>
+                    <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-white/90">
                         <div
                             class="{{ $kpi['barColor'] }} h-full rounded-full transition-[width] duration-700 ease-out motion-reduce:transition-none"
                             role="progressbar"
@@ -525,8 +592,8 @@
                 <div>
                     <h2 id="student-progress-heading" class="text-xl font-extrabold">Student progress</h2>
                     <p class="text-[13px] text-[#5B6478]">
-                        Showing <span x-text="Math.min(perPage, Math.max(0, totalMatches - ((page - 1) * perPage)))">{{ min(8, $totalStudents) }}</span>
-                        of <span x-text="totalMatches">{{ $totalStudents }}</span> {{ \Illuminate\Support\Str::plural('student', $totalStudents) }}
+                        Showing <span x-text="Math.min(perPage, Math.max(0, totalMatches - ((page - 1) * perPage)))">{{ min($perPage, $totalMatches) }}</span>
+                        of <span x-text="totalMatches">{{ $totalMatches }}</span> {{ \Illuminate\Support\Str::plural('student', $totalMatches) }}
                     </p>
                     <span
                         x-show="refreshing"
@@ -550,6 +617,25 @@
                         role="alert"
                         class="mt-1 text-xs font-semibold text-[#BE123C]"
                     >Could not refresh student data. Please try again.</p>
+                    <span
+                        x-show="loadingVisible"
+                        x-cloak
+                        role="status"
+                        aria-live="polite"
+                        class="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold text-[#1F45D6]"
+                    >
+                        <i class="fa-solid fa-spinner animate-spin" aria-hidden="true"></i>
+                        Updating student results...
+                    </span>
+                    <p
+                        x-show="requestError"
+                        x-cloak
+                        role="alert"
+                        class="mt-1 text-xs font-semibold text-[#BE123C]"
+                    >
+                        Could not update student results.
+                        <button type="button" x-on:click="requestResults()" class="underline">Retry</button>
+                    </p>
                 </div>
                 <div
                     role="search"
@@ -559,14 +645,14 @@
                     <input
                         type="search"
                         x-model="search"
-                        x-on:input="page = 1; updateQueue(); syncUrl()"
+                        x-on:input="page = 1; updateQueue(); syncUrl(); scheduleResults()"
                         placeholder="Search name or matric"
                         aria-label="Search students"
                         class="min-h-10 w-52 rounded-xl border border-[#CBD3E3] px-3 text-sm focus:border-[#2F5BFF] focus:outline-none"
                     >
                     <select
                         x-model="filter"
-                        x-on:change="page = 1; updateQueue(); syncUrl()"
+                        x-on:change="page = 1; clientUpdatePending = true; updateQueue(); syncUrl(); requestResults()"
                         aria-label="Filter students"
                         class="min-h-10 rounded-xl border border-[#CBD3E3] bg-white px-3 text-sm focus:border-[#2F5BFF] focus:outline-none"
                     >
@@ -584,13 +670,13 @@
                         type="button"
                         x-show="filter !== 'all' || search !== ''"
                         x-cloak
-                        x-on:click="filter = 'all'; search = ''; page = 1; updateQueue(); syncUrl()"
+                        x-on:click="filter = 'all'; search = ''; page = 1; clientUpdatePending = true; updateQueue(); syncUrl(); requestResults()"
                         class="text-sm font-semibold text-[#5B6478] hover:underline"
                     >Clear</button>
                     <button
                         type="button"
                         x-on:click="refreshLatest()"
-                        x-bind:disabled="refreshing"
+                        x-bind:disabled="refreshing || requestPending"
                         x-bind:aria-label="refreshing ? 'Refreshing student data' : 'Refresh student data'"
                         title="Refresh student data"
                         class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#CBD3E3] bg-white text-[#1F45D6] transition hover:bg-[#F3F5FC] disabled:cursor-wait disabled:opacity-60"
@@ -624,6 +710,9 @@
                     </thead>
                     <tbody
                         x-ref="studentRows"
+                        data-server-page="{{ $page }}"
+                        data-server-page-count="{{ $pageCount }}"
+                        data-server-total-matches="{{ $totalMatches }}"
                         class="divide-y divide-[#EDF0F7] [&_td]:px-3 [&_td]:py-3 [&_td]:align-middle [&_td]:text-[13px]"
                     >
                         @forelse($students as $row)
@@ -794,14 +883,16 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr>
-                                <td
-                                    colspan="6"
-                                    class="!py-10 text-center text-sm text-[#5B6478]"
-                                >
-                                    No students are assigned to you yet. Please ask the administrator.
-                                </td>
-                            </tr>
+                            @if ($totalStudents === 0)
+                                <tr>
+                                    <td
+                                        colspan="6"
+                                        class="!py-10 text-center text-sm text-[#5B6478]"
+                                    >
+                                        No students are assigned to you yet. Please ask the administrator.
+                                    </td>
+                                </tr>
+                            @endif
                         @endforelse
                         @if ($totalStudents > 0)
                             <tr x-cloak x-show="totalMatches === 0">
@@ -822,15 +913,15 @@
             >
                 <button
                     type="button"
-                    x-on:click="page = Math.max(1, page - 1); syncUrl()"
-                    x-bind:disabled="page <= 1"
+                    x-on:click="page = Math.max(1, page - 1); clientUpdatePending = true; syncUrl(); requestResults()"
+                    x-bind:disabled="page <= 1 || requestPending"
                     class="rounded-lg border border-[#CBD3E3] px-3 py-1.5 font-semibold text-[#334155] disabled:opacity-40"
                 >Previous</button>
                 <span class="text-[#5B6478]" x-text="'Page ' + page + ' of ' + pageCount"></span>
                 <button
                     type="button"
-                    x-on:click="page = Math.min(pageCount, page + 1); syncUrl()"
-                    x-bind:disabled="page >= pageCount"
+                    x-on:click="page = Math.min(pageCount, page + 1); clientUpdatePending = true; syncUrl(); requestResults()"
+                    x-bind:disabled="page >= pageCount || requestPending"
                     class="rounded-lg border border-[#CBD3E3] px-3 py-1.5 font-semibold text-[#334155] disabled:opacity-40"
                 >Next</button>
             </nav>

@@ -70,6 +70,17 @@ async function refreshLive(url) {
 
 window.refreshLive = refreshLive;
 
+async function navigateLive(url) {
+    if (!await refreshLive(url)) return false;
+
+    window.history.pushState({ live: true }, '', url);
+    liveNavigated = true;
+
+    return true;
+}
+
+window.navigateLive = navigateLive;
+
 document.addEventListener('submit', async function (event) {
     if (event.defaultPrevented) return;                      // a confirm() or another handler cancelled it
 
@@ -166,10 +177,7 @@ document.addEventListener('click', async function (event) {
 
     event.preventDefault();
 
-    if (await refreshLive(link.href)) {
-        window.history.pushState({ live: true }, '', link.href);
-        liveNavigated = true;
-    } else {
+    if (!await navigateLive(link.href)) {
         window.location.assign(link.href);
     }
 });

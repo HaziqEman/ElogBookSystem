@@ -4,13 +4,22 @@ import Pusher from 'pusher-js';
 import './chat';
 import './student-dashboard.js';
 
-const carouselInTemplate = Array.from(document.querySelectorAll('template')).some((template) =>
-	template.content.querySelector('[data-attachment-carousel]')
-);
+let attachmentCarouselModule = null;
 
-if (document.querySelector('[data-attachment-carousel]') || carouselInTemplate) {
-	import('./attachment-carousel.js');
-}
+const loadAttachmentCarouselWhenPresent = () => {
+	const selector = '[data-attachment-carousel], [data-logbook-image-popup]';
+	const inDocument = document.querySelector(selector);
+	const inTemplate = Array.from(document.querySelectorAll('template')).some((template) =>
+		template.content.querySelector(selector)
+	);
+
+	if (!attachmentCarouselModule && (inDocument || inTemplate)) {
+		attachmentCarouselModule = import('./attachment-carousel.js');
+	}
+};
+
+loadAttachmentCarouselWhenPresent();
+document.addEventListener('livewire:navigated', loadAttachmentCarouselWhenPresent);
 
 if ('serviceWorker' in navigator) {
 	window.addEventListener('load', () => {

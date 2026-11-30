@@ -2,15 +2,19 @@
 
 namespace Tests\Feature;
 
+use App\Livewire\Student\CalendarNoteForm;
 use App\Models\Attendance;
 use App\Models\CalendarDailyNote;
 use App\Models\Lecturer;
 use App\Models\Logbook;
 use App\Models\Student;
 use App\Models\Todo;
+use App\Services\AttachmentStorage;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Str;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class StudentCalendarControllerTest extends TestCase
@@ -48,6 +52,7 @@ class StudentCalendarControllerTest extends TestCase
             ->assertSee('id="calendar-daily-panel"', false)
             ->assertSee('data-day=', false)
             ->assertSee('Your Notes')
+            ->assertSee('wire:submit="save(', false)
             ->assertSee('Day Summary')
             ->assertSee('Filter View')
             ->assertSee('data-calendar-search', false)
@@ -60,7 +65,7 @@ class StudentCalendarControllerTest extends TestCase
 
                         return $calendarDay['log_items'] === [[
                             'title' => 'Week '.$log->week_no,
-                            'summary' => \Illuminate\Support\Str::limit(trim((string) $log->description), 90),
+                            'summary' => Str::limit(trim((string) $log->description), 90),
                             'locked' => true,
                         ]]
                             && $calendarDay['task_items'] === [[
@@ -105,6 +110,35 @@ class StudentCalendarControllerTest extends TestCase
                 'daily_note_image_id' => $image->daily_note_image_id,
             ]);
         }
+    }
+
+    public function test_student_can_save_calendar_notes_and_images_asynchronously_with_livewire(): void
+    {
+        $date = '2026-11-25';
+        $student = $this->createStudent();
+        $storage = \Mockery::mock(AttachmentStorage::class);
+        $storage->shouldReceive('store')
+            ->once()
+            ->with(\Mockery::type(UploadedFile::class))
+            ->andReturn(['file_name' => 'whiteboard.png', 'file_path' => 'uploads/whiteboard.png']);
+        $this->app->instance(AttachmentStorage::class, $storage);
+
+        $this->actingAs($student, 'student');
+
+        Livewire::test(CalendarNoteForm::class, ['selectedDate' => $date])
+            ->set('images', [UploadedFile::fake()->image('whiteboard.png')])
+            ->call('save', $date, 'Review the whiteboard with my supervisor.')
+            ->assertHasNoErrors()
+            ->assertDispatched('calendar-note-saved');
+
+        $note = CalendarDailyNote::with('images')
+            ->where('student_id', $student->student_id)
+            ->whereDate('note_date', $date)
+            ->firstOrFail();
+
+        $this->assertSame('Review the whiteboard with my supervisor.', $note->body);
+        $this->assertCount(1, $note->images);
+        $this->assertSame('uploads/whiteboard.png', $note->images->first()->file_path);
     }
 
     public function test_student_can_only_view_their_own_daily_notes_and_tasks_keep_the_selected_date(): void

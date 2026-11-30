@@ -52,7 +52,19 @@
         </svg>
     @endif
 
-    @if($thumb)
+    @if($thumb && $kind === 'image')
+        <button
+            type="button"
+            data-logbook-image-popup
+            data-image-popup-src="{{ $file->url }}"
+            data-image-popup-alt="{{ $file->file_name }}"
+            aria-label="View full-size image: {{ $file->file_name }}"
+            title="View full-size image"
+            class="absolute inset-0 z-10 block h-full w-full cursor-zoom-in border-0 bg-transparent p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+        >
+            <img src="{{ $thumb }}" alt="" loading="lazy" class="h-full w-full object-cover" onerror="this.closest('button').remove()">
+        </button>
+    @elseif($thumb)
         <img src="{{ $thumb }}" alt="" loading="lazy" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()">
     @endif
 </div>
