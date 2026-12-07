@@ -440,7 +440,7 @@ class StudentDashboardController extends Controller
                 'label' => 'Submitted logbook entry for Week '.$logbook->week_no,
                 'date' => $logbook->updated_at,
                 'icon' => 'fa-book-open',
-                'tone' => 'bg-[#D1FAE5] text-[#047857]',
+                'tone' => 'bg-[#DDF3F1] text-[#0E9F9E]',
                 'href' => '/student/logbooks',
             ]);
 
@@ -449,7 +449,7 @@ class StudentDashboardController extends Controller
                 'label' => 'Clocked in'.($attendance->workModeLabel() ? ' · '.$attendance->workModeLabel() : ''),
                 'date' => $attendance->check_in,
                 'icon' => 'fa-clock',
-                'tone' => 'bg-[#E8EFFF] text-[#2F5BFF]',
+                'tone' => 'bg-[#E5EBFC] text-[#3B63E0]',
                 'href' => '/student/attendance',
             ]);
         }

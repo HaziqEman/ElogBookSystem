@@ -10,7 +10,7 @@
 ])
 
 <div class="flex flex-wrap gap-2">
-    <a href="{{ $editUrl }}" class="inline-flex items-center rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-900 transition hover:bg-amber-600">
+    <a href="{{ $editUrl }}" wire:navigate.hover class="inline-flex items-center rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-900 transition hover:bg-amber-600">
         Edit
     </a>
     <form action="{{ $resetUrl }}" method="POST" class="inline" onsubmit="return confirm('{{ addslashes($resetConfirmation) }}');">

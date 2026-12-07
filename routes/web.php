@@ -13,6 +13,7 @@ use App\Http\Controllers\AttendanceMcController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ChatController;
 use App\Http\Controllers\CronController;
+use App\Http\Controllers\EntryCheckController;
 use App\Http\Controllers\EvaluationViewController;
 use App\Http\Controllers\Lecturer\LecturerController;
 use App\Http\Controllers\Lecturer\LecturerMessageController;
@@ -64,6 +65,9 @@ Route::middleware('auth:student')->group(function () {
     Route::get('/student/dashboard', [StudentDashboardController::class, 'index']);
     Route::get('/student/logbooks', [StudentDashboardController::class, 'logbooks']);
     Route::get('/student/logbooks/pdf', [LogbookPdfController::class, 'student'])->name('student.logbooks.pdf');
+    Route::post('/logbook/check', EntryCheckController::class)
+        ->middleware('throttle:20,1')
+        ->name('logbook.check');
     Route::post('/student/logbook/store', [LogbookController::class, 'store']);
     Route::get('/student/logbook/edit/{id}', [StudentLogbookEditController::class, 'edit'])->whereNumber('id');
     Route::post('/student/logbook/update/{id}', [StudentLogbookEditController::class, 'update'])->whereNumber('id');

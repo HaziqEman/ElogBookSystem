@@ -15,14 +15,14 @@
     $sortOptions = ['name' => 'Name A-Z', 'company' => 'Company', 'students' => 'Most students', 'newest' => 'Newest added'];
 @endphp
 
-<div class="space-y-5">
+<x-admin.directory-filter-shell class="space-y-5">
     {{-- Header --}}
     <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
             <h2 class="text-2xl font-bold text-slate-800">Company Supervisor Management</h2>
             <p class="mt-2 text-sm text-slate-500">Create supervisor accounts, see who has reviews waiting, and move students between supervisors.</p>
         </div>
-        <a href="/admin/supervisors/create" class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700">
+        <a href="/admin/supervisors/create" wire:navigate.hover class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700">
             <i class="fa-solid fa-plus"></i> Add Supervisor
         </a>
     </div>
@@ -30,9 +30,11 @@
     @include('components.feedback.flash')
 
     {{-- Quick filters --}}
-    <div class="flex flex-wrap gap-2">
+    <div data-admin-directory-meta class="flex flex-wrap gap-2">
         @foreach($chips as $chip)
             <a href="/admin/supervisors{{ $chip['query'] ? '?'.http_build_query($chip['query']) : '' }}"
+               wire:navigate.hover
+               data-admin-directory-link
                class="inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:shadow-sm {{ $chipTone[$chip['tone']] }} {{ $activeChip === $chip['key'] ? 'ring-2 ring-blue-500' : '' }}">
                 {{ $chip['label'] }}
                 <span class="rounded-full bg-white/80 px-2 py-0.5 text-[11px]">{{ $chip['count'] }}</span>
@@ -41,20 +43,20 @@
     </div>
 
     {{-- Search and filters --}}
-    <x-admin.filter action="/admin/supervisors" grid-class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" :has-filters="$hasFilters" :per-page="$perPage" :sort-options="$sortOptions">
+    <x-admin.filter action="/admin/supervisors" grid-class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" :has-filters="$hasFilters" :per-page="$perPage" :sort-options="$sortOptions" :directory="true">
             <div class="relative lg:col-span-2">
                 <i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-400"></i>
                 <input type="search" name="q" value="{{ request('q') }}" placeholder="Search name, email, company or position" class="{{ $inputClass }} pl-9">
             </div>
 
-            <select name="company" onchange="this.form.submit()" class="{{ $inputClass }}">
+            <select name="company" class="{{ $inputClass }}">
                 <option value="">All companies</option>
                 @foreach($companies as $company)
                     <option value="{{ $company }}" {{ request('company') === $company ? 'selected' : '' }}>{{ $company }}</option>
                 @endforeach
             </select>
 
-            <select name="state" onchange="this.form.submit()" class="{{ $inputClass }}">
+            <select name="state" class="{{ $inputClass }}">
                 <option value="">Any status</option>
                 <option value="waiting" {{ request('state') === 'waiting' ? 'selected' : '' }}>Reviews waiting</option>
                 <option value="no_students" {{ request('state') === 'no_students' ? 'selected' : '' }}>No students</option>
@@ -62,6 +64,7 @@
             </select>
     </x-admin.filter>
 
+    <div data-admin-directory-page class="space-y-5">
     {{-- Bulk actions --}}
     <x-admin.bulk-actions :action="'/admin/supervisors/bulk?'.http_build_query(request()->except('page'))" :input-class="$inputClass" noun="supervisors" :total="$supervisors->total()">
         <x-slot:actions>
@@ -136,7 +139,7 @@
                             </td>
                             <td class="px-4 py-4">
                                 @if($supervisor->students_count > 0)
-                                    <a href="/admin/students?supervisor={{ $supervisor->supervisor_id }}" class="rounded-full bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-700 transition hover:bg-blue-200" title="Show these students">
+                                    <a href="/admin/students?supervisor={{ $supervisor->supervisor_id }}" wire:navigate.hover class="rounded-full bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-700 transition hover:bg-blue-200" title="Show these students">
                                         {{ $supervisor->students_count }} {{ $supervisor->students_count === 1 ? 'student' : 'students' }}
                                     </a>
                                 @else
@@ -175,7 +178,7 @@
                             <td colspan="7" class="px-4 py-10 text-center text-slate-500">
                                 No company supervisors found.
                                 @if($hasFilters)
-                                    <a href="/admin/supervisors" class="font-semibold text-blue-600 hover:underline">Clear filters</a>
+                                    <a href="/admin/supervisors" wire:navigate.hover data-admin-directory-link class="font-semibold text-blue-600 hover:underline">Clear filters</a>
                                 @endif
                             </td>
                         </tr>
@@ -186,9 +189,10 @@
     </div>
 
     <div class="flex justify-end">
-        {{ $supervisors->links() }}
+        {{ $supervisors->links('components.admin.pagination', ['asyncDirectory' => true]) }}
     </div>
-</div>
+    </div>
+</x-admin.directory-filter-shell>
 
 @include('components.admin.bulk-actions-script')
 @endsection

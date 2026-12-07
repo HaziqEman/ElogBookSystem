@@ -25,8 +25,9 @@ class AiHelpLogbookRequest extends FormRequest
         return [
             'week_no' => 'nullable|integer|min:1|max:60',
             'activity_date' => 'nullable|date',
-            'description' => 'nullable|string|max:2000',
+            'description' => 'nullable|string|max:5000',
             'role' => 'nullable|string|max:150',
+            'format' => 'nullable|in:numbered,paragraph,task',
             'use_file' => 'nullable|boolean',
             'attachment' => 'nullable|file|max:4096|mimes:jpg,jpeg,png,webp,pdf',
         ];

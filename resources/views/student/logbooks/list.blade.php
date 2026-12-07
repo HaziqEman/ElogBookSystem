@@ -219,33 +219,260 @@
             >
         </div>
 
-        <div>
+        <div
+            data-entry-checker
+            x-data="{
+                checking: false,
+                errorMessage: '',
+                results: null,
+                draftText: @js(old('description', '')),
+                draftFormat: 'numbered',
+                splitEntries(text) {
+                    const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+                    const marker = /^(?:\d+[.)]|[-*•])\s+/;
+
+                    if (lines.length < 2 || !marker.test(lines[0])) {
+                        return [{ text: text.trim() }];
+                    }
+
+                    const entries = [];
+                    for (const line of lines) {
+                        const match = line.match(marker);
+                        if (match) {
+                            entries.push({ text: line.slice(match[0].length).trim() });
+                        } else if (entries.length) {
+                            entries[entries.length - 1].text += ` ${line}`;
+                        } else {
+                            return [{ text: text.trim() }];
+                        }
+                    }
+
+                    const parsed = entries.filter((entry) => entry.text);
+                    return parsed.length > 1 ? parsed : [{ text: text.trim() }];
+                },
+                hasStatusConflict(text) {
+                    const progressMatch = text.match(/\b(?:the\s+)?(core\s+system|system|project|task|proposal|result|work|it)\s+(?:(?:is|remains)\s+(?:currently\s+|still\s+)?|currently\s+)in\s+progress\b|\b(it|the result)\s+(?:is\s+)?still\s+in\s+progress\b|\bstill\s+in\s+progress\b|\bongoing\b/i);
+                    const finishedMatch = text.match(/\b(?:i|we)\s+(?:have\s+)?(?:finish(?:ed)?|complete(?:d)?)\s+(?:(?:the|my|this)\s+)?(core\s+system|system|project|task|proposal|result|work|it)\b/i);
+                    const finished = finishedMatch
+                        || /\b(?:i|we)\s+(?:have\s+)?(?:finish(?:ed)?|complete(?:d)?)\b|\b(?:finish(?:ed)?|complete(?:d)?)\s+(?:the\s+|my\s+|this\s+)?(?:system|project|task)\b|\b(?:system|project|task)\s+(?:is|was)\s+(?:finished|complete|completed)\b/i.test(text);
+
+                    if (!progressMatch || !finished) return false;
+
+                    const progressScope = (progressMatch[1] || progressMatch[2] || '').toLowerCase();
+                    const finishedScope = finishedMatch && finishedMatch[1].toLowerCase();
+                    if (!progressScope || !finishedScope) return true;
+
+                    const normalizeScope = (scope) => scope.replace(/^core\s+/, '');
+                    const broadScopes = ['it', 'result', 'work'];
+
+                    return normalizeScope(progressScope) === normalizeScope(finishedScope)
+                        || broadScopes.includes(progressScope);
+                },
+                hasAnyStatusConflict() {
+                    return this.splitEntries(this.draftText)
+                        .some((entry) => this.hasStatusConflict(entry.text));
+                },
+                chooseTaskStatus(result, status) {
+                    result.statusChoice = status;
+                    result.statusFollowUp = status === 'in_progress'
+                        ? 'What part are you working on now?'
+                        : 'What happened after you presented or completed it?';
+                    result.statusStarter = status === 'in_progress'
+                        ? 'I presented [the proposal or system] to [person] using [tool, if any]. It is still in progress, and I am working on [unfinished part]. I learned [lesson, if applicable].'
+                        : 'I completed [the system] and presented it to [person] using [tool, if any]. The result was [actual outcome or feedback]. I learned [lesson, if applicable].';
+                },
+                async requestCheck(text) {
+                    const response = await fetch(@js(route('logbook.check')), {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': @js(csrf_token()),
+                        },
+                        body: JSON.stringify({ text }),
+                    });
+
+                    if (response.status === 401 || response.status === 419) {
+                        const error = new Error('Your session expired. Reload the page and try again.');
+                        error.status = response.status;
+                        throw error;
+                    }
+
+                    let data;
+                    try {
+                        data = await response.json();
+                    } catch {
+                        throw new Error('The entry checker returned an invalid response.');
+                    }
+
+                    if (!response.ok) {
+                        const validationMessage = data.errors && data.errors.text && data.errors.text[0];
+                        throw new Error(validationMessage || data.message || 'Unable to check this entry.');
+                    }
+
+                    if (data.error) {
+                        throw new Error('The entry checker is unavailable right now. Please try again later.');
+                    }
+
+                    if (!Array.isArray(data.suggestions) || data.suggestions.some((suggestion) => typeof suggestion !== 'string')) {
+                        throw new Error('The entry checker returned an unexpected response.');
+                    }
+
+                    return data;
+                },
+                async checkEntry() {
+                    const text = this.$refs.draft.value.trim();
+                    this.results = null;
+                    this.errorMessage = '';
+
+                    if (!text) {
+                        this.errorMessage = 'Write a short description before checking it.';
+                        this.$refs.draft.focus();
+                        return;
+                    }
+
+                    if (text.length > 5000) {
+                        this.errorMessage = 'The checker supports entries up to 5,000 characters.';
+                        this.$refs.draft.focus();
+                        return;
+                    }
+
+                    const entries = this.splitEntries(text);
+                    if (entries.length > 10) {
+                        this.errorMessage = 'Check up to 10 numbered or bulleted tasks at a time.';
+                        return;
+                    }
+
+                    this.checking = true;
+                    try {
+                        const results = [];
+                        for (const entry of entries) {
+                            try {
+                                const data = await this.requestCheck(entry.text);
+                                const statusConflict = this.hasStatusConflict(entry.text);
+                                results.push({
+                                    text: entry.text,
+                                    acknowledged: typeof data.acknowledged === 'string' ? data.acknowledged : null,
+                                    suggestions: statusConflict
+                                        ? data.suggestions.filter((suggestion) => !/\bfinish(?:ed)?\b.*\bstill in progress\b/i.test(suggestion))
+                                        : data.suggestions,
+                                    errorMessage: '',
+                                    statusConflict,
+                                    statusChoice: '',
+                                });
+                            } catch (error) {
+                                if (error && (error.status === 401 || error.status === 419)) {
+                                    throw error;
+                                }
+                                results.push({
+                                    text: entry.text,
+                                    acknowledged: null,
+                                    suggestions: [],
+                                    errorMessage: error instanceof Error
+                                        ? error.message
+                                        : 'Unable to check this task. Please try again.',
+                                    statusConflict: this.hasStatusConflict(entry.text),
+                                    statusChoice: '',
+                                });
+                            }
+                        }
+                        this.results = results;
+                    } catch (error) {
+                        this.errorMessage = error instanceof Error
+                            ? error.message
+                            : 'Unable to check this entry. Please try again.';
+                    } finally {
+                        this.checking = false;
+                    }
+                },
+            }"
+        >
             <label
                 for="description-field"
                 class="mb-1 block text-xs font-semibold text-[#334155]"
             >Activity Description <span class="text-red-600">*</span></label>
-            <div class="mb-2 flex items-center justify-between gap-2">
-                <span class="text-[11px] text-[#5B6478]">Need help drafting a polished entry?</span>
-                <button
-                    type="button"
-                    id="ai-help-btn"
-                    data-ai-help-button
-                    class="shrink-0 rounded-lg border border-[#D3E0FF] bg-[#E8EFFF] px-3 py-1.5 text-xs font-bold text-[#1F45D6] transition hover:bg-[#D3E0FF] disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                    <i class="fa-solid fa-wand-magic-sparkles"></i> <span
-                        id="ai-help-label"
-                        data-ai-help-label
-                    >AI Help</span>
-                </button>
+            <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[11px] text-[#5B6478]">Numbered or bulleted tasks are checked separately (up to 10).</span>
+                <div class="flex flex-wrap gap-2">
+                    <button
+                        type="button"
+                        id="ai-help-btn"
+                        data-ai-help-button
+                        x-bind:disabled="hasAnyStatusConflict()"
+                        x-bind:title="hasAnyStatusConflict() ? 'Resolve the conflicting completion status before asking AI Help.' : ''"
+                        class="shrink-0 rounded-lg border border-[#D3E0FF] bg-[#E8EFFF] px-3 py-1.5 text-xs font-bold text-[#1F45D6] transition hover:bg-[#D3E0FF] disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                        <i class="fa-solid fa-wand-magic-sparkles"></i> <span
+                            id="ai-help-label"
+                            data-ai-help-label
+                        >AI Help</span>
+                    </button>
+                    <button
+                        type="button"
+                        data-guided-entry-open
+                        aria-haspopup="dialog"
+                        class="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+                    >
+                        <i class="fa-solid fa-list-check" aria-hidden="true"></i> Guided entry
+                    </button>
+                    <button
+                        type="button"
+                        x-on:click="checkEntry()"
+                        x-bind:disabled="checking"
+                        x-bind:aria-busy="checking"
+                        aria-controls="entry-check-result"
+                        class="shrink-0 rounded-lg border border-[#DCDDFE] bg-[#E9E9FE] px-3 py-1.5 text-xs font-bold text-[#6366F1] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                        <i class="fa-solid fa-clipboard-check" aria-hidden="true"></i>
+                        <span x-text="checking ? 'Checking...' : 'Check entry'">Check entry</span>
+                    </button>
+                </div>
             </div>
             <textarea
                 id="description-field"
                 data-ai-description
+                data-task-attachment-description
+                x-ref="draft"
+                x-model="draftText"
                 rows="5"
                 name="description"
                 placeholder="Detail tasks performed..."
                 class="{{ $errors->has('description') ? 'border-red-400 focus:border-red-500' : 'border-[#CBD3E3] focus:border-[#2F5BFF]' }} w-full rounded-xl border p-2.5 text-sm focus:outline-none"
             >{{ old('description') }}</textarea>
+            <fieldset
+                x-show="splitEntries(draftText).length > 1"
+                class="mt-2 rounded-xl border border-[#E3E8F2] bg-[#F8FAFC] p-3"
+            >
+                <legend class="px-1 text-xs font-bold text-[#334155]">How should AI Help organize these tasks?</legend>
+                <div class="mt-1 flex flex-wrap gap-x-5 gap-y-2 text-xs text-[#475569]">
+                    <label class="inline-flex items-center gap-2">
+                        <input
+                            type="radio"
+                            value="numbered"
+                            data-ai-format
+                            x-model="draftFormat"
+                            class="text-[#2F5BFF] focus:ring-[#2F5BFF]"
+                        >
+                        Keep numbered tasks (recommended)
+                    </label>
+                    <label class="inline-flex items-center gap-2">
+                        <input
+                            type="radio"
+                            value="paragraph"
+                            data-ai-format
+                            x-model="draftFormat"
+                            class="text-[#2F5BFF] focus:ring-[#2F5BFF]"
+                        >
+                        Combine into one paragraph
+                    </label>
+                </div>
+            </fieldset>
+            <p class="mt-1.5 text-xs text-[#5B6478]">
+                Try one task per numbered or bulleted line. Optional format:
+                “I [action] [task]. I used [tool, if any]. The result is [status].
+                I learned [lesson, if applicable].” Only include details that are true.
+            </p>
             <p
                 id="description-error"
                 class="{{ $errors->has('description') ? '' : 'hidden ' }}mt-1.5 text-xs font-semibold text-red-600"
@@ -255,23 +482,154 @@
                 data-ai-help-status
                 class="mt-2 text-xs text-[#5B6478]"
             ></p>
+            <div
+                data-ai-preview
+                class="mt-2 hidden rounded-xl border border-[#C7D2FE] bg-[#F8FAFC] p-3"
+                aria-live="polite"
+            >
+                <p class="mb-1 text-xs font-bold text-[#334155]">Review AI draft</p>
+                <p data-ai-preview-text class="whitespace-pre-wrap text-sm text-[#475569]"></p>
+                <div class="mt-3 flex flex-wrap gap-2">
+                    <button
+                        type="button"
+                        data-ai-apply
+                        class="rounded-lg bg-[#2F5BFF] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#2448D8]"
+                    >Use this draft</button>
+                    <button
+                        type="button"
+                        data-ai-dismiss
+                        class="rounded-lg border border-[#CBD3E3] bg-white px-3 py-1.5 text-xs font-bold text-[#334155] hover:bg-slate-50"
+                    >Keep my original</button>
+                </div>
+            </div>
+            @include('student.logbooks._guided-entry-dialog', ['guidedEntryPrefix' => 'new'])
+            <div
+                id="entry-check-result"
+                x-show="errorMessage || results !== null"
+                x-cloak
+                aria-live="polite"
+                class="mt-2 rounded-xl border border-[#E3E8F2] bg-[#F8FAFC] p-3"
+            >
+                <p
+                    x-show="errorMessage"
+                    x-text="errorMessage"
+                    role="alert"
+                    class="text-xs font-semibold text-rose-700"
+                ></p>
+                <template x-for="(result, index) in (results || [])" :key="index">
+                    <section
+                        data-entry-check-item
+                        x-bind:data-entry-text="result.text"
+                        class="border-t border-[#E3E8F2] py-2 first:border-t-0 first:pt-0 last:pb-0"
+                    >
+                        <h3
+                            x-show="results.length > 1"
+                            x-text="`Task ${index + 1}`"
+                            class="mb-1 text-xs font-bold text-[#334155]"
+                        ></h3>
+                        <p
+                            x-show="results.length > 1"
+                            x-text="result.text"
+                            class="mb-2 whitespace-pre-wrap text-xs text-[#475569]"
+                        ></p>
+                        <p
+                            x-show="result.errorMessage"
+                            x-text="result.errorMessage"
+                            role="alert"
+                            class="text-xs font-semibold text-rose-700"
+                        ></p>
+                        <div
+                            x-show="result.statusConflict"
+                            class="my-2 rounded-lg border border-amber-200 bg-amber-50 p-2"
+                        >
+                            <p class="text-xs font-semibold text-amber-900">
+                                Your draft mentions both an in-progress and a finished status. Which is correct?
+                            </p>
+                            <div class="mt-2 flex flex-wrap gap-2">
+                                <button
+                                    type="button"
+                                    x-on:click="chooseTaskStatus(result, 'in_progress')"
+                                    class="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+                                >Still in progress</button>
+                                <button
+                                    type="button"
+                                    x-on:click="chooseTaskStatus(result, 'finished')"
+                                    class="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+                                >Finished</button>
+                            </div>
+                            <div x-show="result.statusChoice" class="mt-2 text-xs text-amber-950">
+                                <p x-text="result.statusFollowUp" class="font-semibold"></p>
+                                <p class="mt-1">Starter to edit:</p>
+                                <p x-text="result.statusStarter" class="mt-1 rounded bg-white p-2"></p>
+                                <p class="mt-1">Replace the brackets with true details, update your draft, then check it again. Your text has not been changed.</p>
+                            </div>
+                        </div>
+                        <p
+                            x-show="result.acknowledged"
+                            x-text="result.acknowledged"
+                            class="mb-1 text-xs font-semibold text-[#334155]"
+                        ></p>
+                        <div x-show="result.suggestions.length">
+                            <p class="mb-1 text-xs font-bold text-[#334155]">Suggestions</p>
+                            <ul class="list-inside list-disc space-y-1 text-xs text-[#475569]">
+                                <template x-for="(suggestion, suggestionIndex) in result.suggestions" :key="suggestionIndex">
+                                    <li x-text="suggestion"></li>
+                                </template>
+                            </ul>
+                        </div>
+                        <p
+                            x-show="!result.errorMessage && !result.suggestions.length"
+                            class="text-xs font-medium text-[#475569]"
+                        >No suggestions needed for this task.</p>
+                        <div x-show="results.length > 1" class="mt-2">
+                            <button
+                                type="button"
+                                data-ai-help-button
+                                x-bind:disabled="result.statusConflict"
+                                x-bind:title="result.statusConflict ? 'Edit the draft to resolve the status conflict, then check again.' : ''"
+                                class="rounded-lg border border-[#D3E0FF] bg-[#E8EFFF] px-2.5 py-1 text-[11px] font-bold text-[#1F45D6] transition hover:bg-[#D3E0FF] disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                                <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
+                                <span data-ai-help-label>Polish this task with AI</span>
+                            </button>
+                            <p data-ai-item-status class="mt-1 text-[11px] text-[#5B6478]"></p>
+                            <div data-ai-polished-box class="mt-2 hidden rounded-lg border border-[#D3E0FF] bg-white p-2">
+                                <p class="mb-1 text-[11px] font-bold text-[#334155]">Optional polished sentence</p>
+                                <p data-ai-polished-text class="whitespace-pre-wrap text-xs text-[#475569]"></p>
+                            </div>
+                        </div>
+                    </section>
+                </template>
+            </div>
+        </div>
+        <div
+            data-task-attachment-list
+            class="hidden rounded-xl border border-[#E3E8F2] bg-[#F8FAFC] p-3"
+        >
+            <p class="mb-2 text-xs text-[#5B6478]">
+                Add photos beside a numbered task to place them under that task in the exported PDF.
+                Use the attachment picker below for photos that should appear together at the end.
+            </p>
+            <p data-task-attachment-warning class="hidden mb-2 text-xs font-semibold text-amber-700"></p>
+            <div data-task-attachment-groups class="space-y-2"></div>
         </div>
         <div>
-            <label class="mb-1 block text-xs font-semibold text-[#334155]">Attachments (up to 5 images,
-                PDF or Word files, max 10 MB each)</label>
-            <input
-                type="file"
-                name="attachments[]"
-                data-ai-file
-                data-logbook-attachment-input
-                multiple
-                accept="image/*,.pdf,.doc,.docx"
-                class="w-full rounded-xl border border-[#CBD3E3] p-2.5 text-sm file:mr-3 file:rounded file:border-0 file:bg-[#E8EFFF] file:px-3 file:py-2 file:text-sm file:font-bold file:text-[#1F45D6]"
-            >
-            <div data-logbook-attachment-preview-section class="mt-2 hidden">
-                <div data-logbook-attachment-previews class="flex flex-wrap gap-2"></div>
+            <label class="mb-1 block text-xs font-semibold text-[#334155]">Bottom attachments (appear after all task text; up to 5 files total including task photos, max 10 MB each)</label>
+            <div data-logbook-attachment-group>
+                <input
+                    type="file"
+                    name="attachments[]"
+                    data-ai-file
+                    data-logbook-attachment-input
+                    multiple
+                    accept="image/*,.pdf,.doc,.docx"
+                    class="w-full rounded-xl border border-[#CBD3E3] p-2.5 text-sm file:mr-3 file:rounded file:border-0 file:bg-[#E8EFFF] file:px-3 file:py-2 file:text-sm file:font-bold file:text-[#1F45D6]"
+                >
+                <div data-logbook-attachment-preview-section class="mt-2 hidden">
+                    <div data-logbook-attachment-previews class="flex flex-wrap gap-2"></div>
+                </div>
+                <p data-logbook-attachment-error class="mt-1 hidden text-xs font-semibold text-rose-600" role="alert"></p>
             </div>
-            <p data-logbook-attachment-error class="mt-1 hidden text-xs font-semibold text-rose-600" role="alert"></p>
         </div>
         <div
             id="ai-read-file-box"

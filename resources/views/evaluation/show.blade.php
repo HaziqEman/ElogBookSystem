@@ -11,7 +11,7 @@
 @endphp
 
 <div class="mx-auto max-w-4xl space-y-5" style="font-family:'Plus Jakarta Sans',ui-sans-serif,system-ui,sans-serif">
-    <a href="{{ $base }}" class="inline-flex items-center gap-2 text-sm font-bold text-[#1F45D6] hover:underline"><i class="fa-solid fa-arrow-left"></i> Back to the list</a>
+    <a href="{{ $base }}" @if (request()->is('admin*')) wire:navigate.hover @endif class="inline-flex items-center gap-2 text-sm font-bold text-[#1F45D6] hover:underline"><i class="fa-solid fa-arrow-left"></i> Back to the list</a>
 
     <section class="px-6 py-5 {{ $card }}">
         <div class="flex flex-wrap items-center justify-between gap-4">

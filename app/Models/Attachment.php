@@ -12,9 +12,14 @@ class Attachment extends Model
 
     protected $fillable = [
         'logbook_id',
+        'task_index',
         'file_name',
         'file_path',
         'upload_date',
+    ];
+
+    protected $casts = [
+        'task_index' => 'integer',
     ];
 
     /** @return BelongsTo<Logbook, $this> */

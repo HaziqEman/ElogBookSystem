@@ -61,16 +61,26 @@
         <label class="mb-1 block text-xs font-semibold text-slate-600">Activity Description <span
                 class="text-red-600"
             >*</span></label>
-        <div class="mb-2 flex items-center justify-between gap-2">
+        <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
             <span class="text-[11px] text-slate-500">Need help drafting a polished entry?</span>
-            <button
-                type="button"
-                data-ai-help-button
-                class="shrink-0 rounded-lg border border-blue-100 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-                <i class="fa-solid fa-wand-magic-sparkles"></i> <span data-ai-help-label>AI
-                    Help</span>
-            </button>
+            <div class="flex flex-wrap gap-2">
+                <button
+                    type="button"
+                    data-ai-help-button
+                    class="shrink-0 rounded-lg border border-blue-100 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                    <i class="fa-solid fa-wand-magic-sparkles"></i> <span data-ai-help-label>AI
+                        Help</span>
+                </button>
+                <button
+                    type="button"
+                    data-guided-entry-open
+                    aria-haspopup="dialog"
+                    class="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+                >
+                    <i class="fa-solid fa-list-check" aria-hidden="true"></i> Guided entry
+                </button>
+            </div>
         </div>
         <textarea
             name="description"
@@ -79,8 +89,20 @@
             minlength="10"
             data-ai-description
             data-edit-description
+            data-task-attachment-description
             class="{{ $errors->has('description') ? 'border-red-400 focus:border-red-500' : 'border-slate-200 focus:border-blue-500' }} w-full rounded-lg border p-2.5 text-sm focus:outline-none"
         >{{ old('description', $logbook->description) }}</textarea>
+        <div
+            data-task-attachment-list
+            class="hidden rounded-lg border border-slate-200 bg-slate-50 p-3"
+        >
+            <p class="mb-2 text-xs text-slate-500">
+                Add photos beside a numbered task to place them under that task in the exported PDF.
+                Use the attachment picker below for files that should appear at the end.
+            </p>
+            <p data-task-attachment-warning class="hidden mb-2 text-xs font-semibold text-amber-700"></p>
+            <div data-task-attachment-groups class="space-y-2"></div>
+        </div>
         @error('description')
             <p class="mt-1 text-xs font-semibold text-red-600">{{ $message }}</p>
         @enderror
@@ -93,6 +115,7 @@
             class="mt-1 hidden text-xs font-semibold text-red-600"
         ></p>
     </div>
+    @include('student.logbooks._guided-entry-dialog', ['guidedEntryPrefix' => 'edit-'.$logbook->logbook_id])
     <div data-ai-help-form>
         <label class="mb-1 block text-xs font-semibold text-slate-600">Your role at the company
             <span class="font-normal text-slate-500">(AI Help uses it to choose the
@@ -123,7 +146,7 @@
         </label>
     </div>
     <div>
-        <label class="mb-1 block text-xs font-semibold text-slate-600">Attachments</label>
+        <label class="mb-1 block text-xs font-semibold text-slate-600">Bottom attachments (appear after all task text)</label>
         @if ($logbook->attachments->count())
             <ul
                 class="mb-3 flex flex-wrap gap-2"
@@ -171,7 +194,7 @@
                         >{{ $attachment->file_name }}</span>
                         <span
                             class="pointer-events-none absolute left-1 top-1 z-10 rounded bg-blue-600 px-1.5 py-0.5 text-[9px] font-bold text-white"
-                        >Attached</span>
+                        >{{ $attachment->task_index ? 'Task '.$attachment->task_index : 'Bottom attachment' }}</span>
                         <button
                             type="button"
                             data-delete-attachment="/student/logbook/{{ $logbook->logbook_id }}/attachments/{{ $attachment->attachment_id }}/delete"
@@ -187,19 +210,21 @@
             data-no-attachments
             class="{{ $logbook->attachments->count() ? 'hidden ' : '' }}mb-2 text-xs text-slate-500"
         >No files attached yet.</p>
-        <input
-            type="file"
-            name="attachments[]"
-            data-ai-file
-            data-logbook-attachment-input
-            multiple
-            accept="image/*,.pdf,.doc,.docx"
-            class="w-full rounded-lg border border-slate-200 p-2.5 text-sm file:mr-3 file:rounded file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-blue-700"
-        >
-        <div data-logbook-attachment-preview-section class="mt-2 hidden">
-            <div data-logbook-attachment-previews class="flex flex-wrap gap-2"></div>
+        <div data-logbook-attachment-group>
+            <input
+                type="file"
+                name="attachments[]"
+                data-ai-file
+                data-logbook-attachment-input
+                multiple
+                accept="image/*,.pdf,.doc,.docx"
+                class="w-full rounded-lg border border-slate-200 p-2.5 text-sm file:mr-3 file:rounded file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-blue-700"
+            >
+            <div data-logbook-attachment-preview-section class="mt-2 hidden">
+                <div data-logbook-attachment-previews class="flex flex-wrap gap-2"></div>
+            </div>
+            <p data-logbook-attachment-error class="mt-1 hidden text-xs font-semibold text-rose-600" role="alert"></p>
         </div>
-        <p data-logbook-attachment-error class="mt-1 hidden text-xs font-semibold text-rose-600" role="alert"></p>
         <p class="mt-1 text-xs text-slate-400">Select up to 5 files to add (10 MB maximum each).
             Existing files will be kept.</p>
     </div>

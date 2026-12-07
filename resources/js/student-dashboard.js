@@ -500,6 +500,145 @@ document.addEventListener('keydown', function (event) {
     document.addEventListener('async:invalid', recheck);
     document.addEventListener('async:error', recheck);
 
+    function guidedEntrySentence(value) {
+        return value.replace(/[.!?]+$/, '').trim() + '.';
+    }
+
+    function updateGuidedEntry(dialog) {
+        var taskInput = dialog.querySelector('[data-guided-entry-task]');
+        var otherToolInput = dialog.querySelector('[data-guided-entry-other-tool]');
+        var learningInput = dialog.querySelector('[data-guided-entry-learning]');
+        var preview = dialog.querySelector('[data-guided-entry-preview]');
+        var useButton = dialog.querySelector('[data-guided-entry-use]');
+        var task = taskInput ? taskInput.value.trim() : '';
+        var tools = Array.from(dialog.querySelectorAll('[data-guided-entry-tool][aria-pressed="true"]'))
+            .map(function (button) { return button.dataset.guidedEntryTool; });
+        var otherTool = otherToolInput ? otherToolInput.value.trim() : '';
+        var statusButton = dialog.querySelector('[data-guided-entry-status][aria-pressed="true"]');
+        var learning = learningInput ? learningInput.value.trim() : '';
+        var lesson = learning.replace(/^(?:(?:I|we)\s+)?(?:have\s+)?learned(?:\s+|$)/i, '').trim();
+
+        if (otherTool && !tools.some(function (tool) { return tool.toLowerCase() === otherTool.toLowerCase(); })) {
+            tools.push(otherTool);
+        }
+
+        var lines = [];
+        if (task) lines.push('Today I worked on ' + guidedEntrySentence(task));
+        if (tools.length) lines.push('I used ' + tools.join(', ') + '.');
+        if (statusButton) {
+            var statusText = {
+                finished: 'I finished it and it works.',
+                in_progress: 'It is still in progress.',
+                stuck: 'I got stuck and need help with it.'
+            };
+            lines.push(statusText[statusButton.dataset.guidedEntryStatus]);
+        }
+        if (lesson) lines.push('I learned ' + guidedEntrySentence(lesson));
+
+        var text = lines.join(' ');
+        var message = text || 'Fill in the questions to build your entry.';
+        if (preview) preview.textContent = message;
+        if (useButton) {
+            useButton.disabled = !task || !statusButton;
+            useButton.dataset.entryText = text;
+        }
+
+        var completed = {
+            task: !!task,
+            tools: tools.length > 0,
+            result: !!statusButton,
+            learning: !!lesson
+        };
+        Object.keys(completed).forEach(function (key) {
+            var check = dialog.querySelector('[data-guided-entry-check="' + key + '"]');
+            if (!check) return;
+
+            var isComplete = completed[key];
+            var icon = check.querySelector('[data-guided-entry-check-icon]');
+            check.dataset.complete = isComplete ? 'true' : 'false';
+            check.classList.toggle('bg-emerald-100', isComplete);
+            check.classList.toggle('text-emerald-800', isComplete);
+            check.classList.toggle('bg-slate-100', !isComplete);
+            check.classList.toggle('text-slate-500', !isComplete);
+            if (icon) icon.textContent = isComplete ? '✓' : '○';
+        });
+    }
+
+    document.addEventListener('click', function (event) {
+        var openButton = event.target.closest ? event.target.closest('[data-guided-entry-open]') : null;
+        if (openButton) {
+            var form = openButton.closest('form');
+            var dialog = form && form.querySelector('[data-guided-entry-dialog]');
+            if (dialog) {
+                if (typeof dialog.showModal === 'function') dialog.showModal();
+                else dialog.setAttribute('open', '');
+
+                var taskInput = dialog.querySelector('[data-guided-entry-task]');
+                if (taskInput) taskInput.focus();
+            }
+            return;
+        }
+
+        var closeButton = event.target.closest ? event.target.closest('[data-guided-entry-close]') : null;
+        if (closeButton) {
+            var closeDialog = closeButton.closest('[data-guided-entry-dialog]');
+            if (closeDialog && typeof closeDialog.close === 'function') closeDialog.close();
+            else if (closeDialog) closeDialog.removeAttribute('open');
+            return;
+        }
+
+        var toolButton = event.target.closest ? event.target.closest('[data-guided-entry-tool]') : null;
+        if (toolButton) {
+            toolButton.setAttribute('aria-pressed', toolButton.getAttribute('aria-pressed') !== 'true' ? 'true' : 'false');
+            updateGuidedEntry(toolButton.closest('[data-guided-entry-dialog]'));
+            return;
+        }
+
+        var statusButton = event.target.closest ? event.target.closest('[data-guided-entry-status]') : null;
+        if (statusButton) {
+            var statusDialog = statusButton.closest('[data-guided-entry-dialog]');
+            statusDialog.querySelectorAll('[data-guided-entry-status]').forEach(function (button) {
+                button.setAttribute('aria-pressed', button === statusButton ? 'true' : 'false');
+            });
+            updateGuidedEntry(statusDialog);
+            return;
+        }
+
+        var useButton = event.target.closest ? event.target.closest('[data-guided-entry-use]') : null;
+        if (!useButton || useButton.disabled) return;
+
+        var useDialog = useButton.closest('[data-guided-entry-dialog]');
+        var useForm = useButton.closest('form');
+        var description = useForm && useForm.querySelector('[data-ai-description]');
+        if (!description) return;
+
+        if (description.value.trim() && !window.confirm('Replace the current description with this guided entry?')) return;
+
+        description.value = useButton.dataset.entryText || '';
+        description.dispatchEvent(new Event('input', { bubbles: true }));
+        description.focus();
+        if (useDialog && typeof useDialog.close === 'function') useDialog.close();
+        else if (useDialog) useDialog.removeAttribute('open');
+    });
+
+    document.addEventListener('input', function (event) {
+        var input = event.target.closest
+            ? event.target.closest('[data-guided-entry-task], [data-guided-entry-other-tool], [data-guided-entry-learning]')
+            : null;
+        if (!input) return;
+
+        var dialog = input.closest('[data-guided-entry-dialog]');
+        if (dialog) updateGuidedEntry(dialog);
+    });
+
+    document.addEventListener('click', function (event) {
+        var dialog = event.target;
+        if (dialog && dialog.matches && dialog.matches('[data-guided-entry-dialog]')) {
+            if (typeof dialog.close === 'function') dialog.close();
+            else dialog.removeAttribute('open');
+        }
+    });
+
     // AI Help
     function updateMeter(left) {
         var leftEl = byId('ai-left');
@@ -546,6 +685,216 @@ document.addEventListener('keydown', function (event) {
         });
     }
 
+    function parseNumberedLogbookTasks(text) {
+        var lines = String(text || '').split(/\r?\n/);
+        var marker = /^\s*(\d+[.)])\s*(.*)$/;
+        var tasks = [];
+
+        for (var i = 0; i < lines.length; i += 1) {
+            var line = lines[i];
+            var match = line.match(marker);
+
+            if (match) {
+                tasks.push({ marker: match[1], text: match[2].trim() });
+            } else if (tasks.length && line.trim()) {
+                tasks[tasks.length - 1].text += '\n' + line.trim();
+            } else if (line.trim()) {
+                return [];
+            }
+        }
+
+        return tasks;
+    }
+
+    function createTaskAttachmentGroup(taskIndex) {
+        var group = document.createElement('div');
+        group.setAttribute('data-logbook-attachment-group', '');
+        group.setAttribute('data-task-attachment-group', '');
+        group.dataset.taskIndex = String(taskIndex);
+        group.className = 'rounded-lg border border-slate-200 bg-white p-2';
+
+        var row = document.createElement('div');
+        row.className = 'flex flex-wrap items-center justify-between gap-2';
+
+        var taskText = document.createElement('p');
+        taskText.setAttribute('data-task-attachment-text', '');
+        taskText.className = 'min-w-0 flex-1 truncate text-xs font-semibold text-slate-700';
+        row.appendChild(taskText);
+
+        var chooseLabel = document.createElement('label');
+        chooseLabel.className = 'relative inline-flex cursor-pointer items-center rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 focus-within:outline-none focus-within:ring-2 focus-within:ring-blue-500';
+        chooseLabel.appendChild(document.createTextNode('Add images'));
+
+        var input = document.createElement('input');
+        input.type = 'file';
+        input.name = 'task_attachments[' + taskIndex + '][]';
+        input.multiple = true;
+        input.accept = 'image/*';
+        input.setAttribute('data-logbook-attachment-input', '');
+        input.setAttribute('aria-label', 'Add images for task ' + taskIndex);
+        input.className = 'absolute inset-0 h-full w-full cursor-pointer opacity-0';
+        chooseLabel.appendChild(input);
+        row.appendChild(chooseLabel);
+        group.appendChild(row);
+
+        var warning = document.createElement('p');
+        warning.setAttribute('data-task-attachment-orphan-warning', '');
+        warning.className = 'mt-1 hidden text-xs font-semibold text-amber-700';
+        group.appendChild(warning);
+
+        var previewSection = document.createElement('div');
+        previewSection.setAttribute('data-logbook-attachment-preview-section', '');
+        previewSection.className = 'mt-2 hidden';
+
+        var previewList = document.createElement('div');
+        previewList.setAttribute('data-logbook-attachment-previews', '');
+        previewList.className = 'flex flex-wrap gap-2';
+        previewSection.appendChild(previewList);
+        group.appendChild(previewSection);
+
+        var error = document.createElement('p');
+        error.setAttribute('data-logbook-attachment-error', '');
+        error.className = 'mt-1 hidden text-xs font-semibold text-rose-600';
+        error.setAttribute('role', 'alert');
+        group.appendChild(error);
+
+        return group;
+    }
+
+    function updateTaskAttachmentGroups(form) {
+        var description = form && form.querySelector('[data-task-attachment-description]');
+        var panel = form && form.querySelector('[data-task-attachment-list]');
+        var groups = panel && panel.querySelector('[data-task-attachment-groups]');
+        var warning = panel && panel.querySelector('[data-task-attachment-warning]');
+        if (!description || !panel || !groups) return;
+
+        var tasks = parseNumberedLogbookTasks(description.value);
+        var existing = {};
+
+        groups.querySelectorAll('[data-task-attachment-group]').forEach(function (group) {
+            existing[group.dataset.taskIndex] = group;
+        });
+
+        tasks.forEach(function (task, index) {
+            var taskIndex = index + 1;
+            var group = existing[String(taskIndex)] || createTaskAttachmentGroup(taskIndex);
+            var text = task.marker + ' ' + task.text;
+            group.dataset.taskIndex = String(taskIndex);
+            group.querySelector('[data-task-attachment-text]').textContent =
+                'Task ' + taskIndex + ': ' + text;
+            group.querySelector('[data-logbook-attachment-input]').name =
+                'task_attachments[' + taskIndex + '][]';
+
+            var orphanWarning = group.querySelector('[data-task-attachment-orphan-warning]');
+            orphanWarning.textContent = '';
+            orphanWarning.classList.add('hidden');
+            groups.appendChild(group);
+            delete existing[String(taskIndex)];
+        });
+
+        var hasOrphanedFiles = false;
+        Object.keys(existing).forEach(function (taskIndex) {
+            var group = existing[taskIndex];
+            var input = group.querySelector('[data-logbook-attachment-input]');
+            var orphanWarning = group.querySelector('[data-task-attachment-orphan-warning]');
+
+            if (input && input.files && input.files.length) {
+                hasOrphanedFiles = true;
+                orphanWarning.textContent = 'This task is no longer in the numbered list. Restore it or remove these images.';
+                orphanWarning.classList.remove('hidden');
+                groups.appendChild(group);
+            } else {
+                group.remove();
+            }
+        });
+
+        var hasGroups = groups.querySelector('[data-task-attachment-group]') !== null;
+        var hasTaskList = tasks.length > 0;
+        panel.classList.toggle('hidden', !hasGroups);
+
+        if (warning) {
+            warning.textContent = hasOrphanedFiles
+                ? 'Some selected task images no longer match a numbered task. Restore the task or remove those images before saving.'
+                : '';
+            warning.classList.toggle('hidden', !hasOrphanedFiles);
+        }
+
+        if (hasGroups && !hasTaskList) {
+            panel.classList.remove('hidden');
+        }
+    }
+
+    function logbookAttachmentCount(form) {
+        return Array.prototype.reduce.call(
+            form.querySelectorAll('[data-logbook-attachment-input]'),
+            function (count, input) {
+                return count + (input.files ? input.files.length : 0);
+            },
+            0
+        );
+    }
+
+    function updateLogbookAttachmentLimit(form, preferredInput) {
+        if (!form) return;
+
+        var errors = form.querySelectorAll('[data-logbook-attachment-error]');
+        errors.forEach(function (error) {
+            if (error.dataset.uploadLimit === '1') {
+                error.textContent = '';
+                error.classList.add('hidden');
+                delete error.dataset.uploadLimit;
+            }
+        });
+
+        if (logbookAttachmentCount(form) <= 5) return;
+
+        var group = preferredInput && preferredInput.closest('[data-logbook-attachment-group]');
+        var error = group && group.querySelector('[data-logbook-attachment-error]');
+        if (!error) error = errors[0];
+        if (error) {
+            error.textContent = 'You can select up to 5 files total, including task images.';
+            error.classList.remove('hidden');
+            error.dataset.uploadLimit = '1';
+        }
+    }
+
+    function refreshTaskAttachmentForms(root) {
+        var scope = root && root.querySelectorAll ? root : document;
+        if (scope.matches && scope.matches('form')) {
+            updateTaskAttachmentGroups(scope);
+        }
+        scope.querySelectorAll('form').forEach(function (form) {
+            updateTaskAttachmentGroups(form);
+        });
+    }
+
+    document.addEventListener('input', function (event) {
+        var description = event.target.closest
+            ? event.target.closest('[data-task-attachment-description]')
+            : null;
+        if (description) updateTaskAttachmentGroups(description.closest('form'));
+    });
+
+    document.addEventListener('submit', function (event) {
+        var form = event.target;
+        if (!form || !form.querySelector || !form.querySelector('[data-task-attachment-list]')) return;
+
+        var tooMany = logbookAttachmentCount(form) > 5;
+        var orphanWarning = form.querySelector('[data-task-attachment-warning]');
+        var hasOrphanedImages = orphanWarning && !orphanWarning.classList.contains('hidden');
+        if (!tooMany && !hasOrphanedImages) return;
+
+        event.preventDefault();
+        event.stopImmediatePropagation();
+
+        if (tooMany) {
+            updateLogbookAttachmentLimit(form, form.querySelector('[data-logbook-attachment-input]'));
+        }
+
+        var description = form.querySelector('[data-task-attachment-description]');
+        if (description) description.focus();
+    }, true);
+
     function releaseLogbookAttachmentPreviews(input) {
         (input.__logbookPendingAttachments || []).forEach(function (item) {
             if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
@@ -554,10 +903,10 @@ document.addEventListener('keydown', function (event) {
     }
 
     function renderLogbookAttachmentPreviews(input) {
-        var form = input.closest('form');
-        var section = form && form.querySelector('[data-logbook-attachment-preview-section]');
-        var previewList = form && form.querySelector('[data-logbook-attachment-previews]');
-        var error = form && form.querySelector('[data-logbook-attachment-error]');
+        var group = input.closest('[data-logbook-attachment-group]');
+        var section = group && group.querySelector('[data-logbook-attachment-preview-section]');
+        var previewList = group && group.querySelector('[data-logbook-attachment-previews]');
+        var error = group && group.querySelector('[data-logbook-attachment-error]');
         var pending = input.__logbookPendingAttachments || [];
 
         if (!section || !previewList) return;
@@ -657,6 +1006,7 @@ document.addEventListener('keydown', function (event) {
             };
         });
         renderLogbookAttachmentPreviews(input);
+        updateLogbookAttachmentLimit(input.closest('form'), input);
     });
 
     document.addEventListener('async:success', function (event) {
@@ -667,6 +1017,7 @@ document.addEventListener('keydown', function (event) {
             releaseLogbookAttachmentPreviews(input);
             renderLogbookAttachmentPreviews(input);
         });
+        refreshTaskAttachmentForms(source);
     });
 
     document.addEventListener('click', function (event) {
@@ -674,8 +1025,9 @@ document.addEventListener('keydown', function (event) {
         if (!button) return;
 
         event.preventDefault();
+        var group = button.closest('[data-logbook-attachment-group]');
         var form = button.closest('form');
-        var input = form && form.querySelector('[data-logbook-attachment-input]');
+        var input = group && group.querySelector('[data-logbook-attachment-input]');
         if (!input) return;
 
         var pending = input.__logbookPendingAttachments || [];
@@ -704,6 +1056,14 @@ document.addEventListener('keydown', function (event) {
         input.dispatchEvent(new Event('change', { bubbles: true }));
     });
 
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function () {
+            refreshTaskAttachmentForms(document);
+        });
+    } else {
+        refreshTaskAttachmentForms(document);
+    }
+
     document.addEventListener('change', function (event) {
         var fileInput = event.target.closest ? event.target.closest('[data-ai-file]') : null;
         if (!fileInput) return;
@@ -728,15 +1088,19 @@ document.addEventListener('keydown', function (event) {
 
         var aiForm = btn.closest('form');
         var field = aiForm && aiForm.querySelector('[data-ai-description]');
-        var status = aiForm && aiForm.querySelector('[data-ai-help-status]');
+        var itemCard = btn.closest('[data-entry-check-item]');
+        var status = itemCard
+            ? itemCard.querySelector('[data-ai-item-status]')
+            : (aiForm && aiForm.querySelector('[data-ai-help-status]'));
         var label = btn.querySelector('[data-ai-help-label]');
         var fileInput = aiForm && aiForm.querySelector('[data-ai-file]');
         var readCheck = aiForm && aiForm.querySelector('[data-ai-read-file]');
         var roleInput = aiForm && aiForm.querySelector('[data-ai-role]');
-        var chosenFile = readCheck && readCheck.checked && fileInput && fileInput.files
+        var chosenFile = !itemCard && readCheck && readCheck.checked && fileInput && fileInput.files
             ? fileInput.files[0]
             : null;
         var chosen = chosenFile && AI_TYPES.indexOf(chosenFile.type) !== -1 ? chosenFile : null;
+        var sourceText = itemCard ? itemCard.dataset.entryText : (field ? field.value : '');
 
         if (!field || !status || !label) return;
 
@@ -745,9 +1109,9 @@ document.addEventListener('keydown', function (event) {
             status.style.color = color;
         };
 
-        if (!field.value.trim() && !chosen) {
+        if (!sourceText.trim() && !chosen) {
             setStatus('Type a few words about what you did, or select an image/PDF and let AI Help read it.', '#C2410C');
-            field.focus();
+            if (!itemCard) field.focus();
             return;
         }
 
@@ -762,8 +1126,16 @@ document.addEventListener('keydown', function (event) {
             var body = new FormData();
             body.append('week_no', weekInput ? weekInput.value : '');
             body.append('activity_date', dateInput ? dateInput.value : '');
-            body.append('description', field.value);
+            body.append('description', sourceText);
             body.append('role', roleInput ? roleInput.value : '');
+            var formatInput = aiForm.querySelector('[data-ai-format]:checked');
+            var numberedTaskCount = (sourceText.match(/^\s*(?:\d+[.)]|[-*•])\s+/gm) || []).length;
+            var outputFormat = itemCard
+                ? 'task'
+                : (numberedTaskCount > 1
+                    ? (formatInput ? formatInput.value : 'numbered')
+                    : 'paragraph');
+            body.append('format', outputFormat);
 
             if (chosen) {
                 var prepared = await shrinkForAi(chosen);
@@ -803,10 +1175,38 @@ document.addEventListener('keydown', function (event) {
                 throw new Error('No text field in response');
             }
 
-            field.value = data.text;
-            field.dispatchEvent(new Event('input', { bubbles: true }));
-            field.focus();
-            setStatus(data.message || 'Draft inserted. Please check it.', data.fallback ? '#C2410C' : '#10b981');
+            if (itemCard) {
+                var polishedText = itemCard.querySelector('[data-ai-polished-text]');
+                var polishedBox = itemCard.querySelector('[data-ai-polished-box]');
+                if (!polishedText || !polishedBox) {
+                    throw new Error('The polished sentence could not be displayed.');
+                }
+
+                polishedText.textContent = data.text;
+                polishedBox.classList.remove('hidden');
+                setStatus('Optional rewrite ready. Review it before using.', data.fallback ? '#C2410C' : '#10b981');
+            } else {
+                var preview = aiForm.querySelector('[data-ai-preview]');
+                if (field.value !== sourceText) {
+                    setStatus('Your notes changed while AI Help was working. Generate a new draft for the latest text.', '#C2410C');
+                } else if (preview) {
+                    var previewText = preview.querySelector('[data-ai-preview-text]');
+                    if (!previewText) {
+                        throw new Error('The AI draft preview could not be displayed.');
+                    }
+
+                    preview.dataset.sourceText = sourceText;
+                    preview.dataset.draftText = data.text;
+                    previewText.textContent = data.text;
+                    preview.classList.remove('hidden');
+                    setStatus('Draft ready. Review it and choose whether to use it.', data.fallback ? '#C2410C' : '#10b981');
+                } else {
+                    field.value = data.text;
+                    field.dispatchEvent(new Event('input', { bubbles: true }));
+                    field.focus();
+                    setStatus(data.message || 'Draft inserted. Please check it.', data.fallback ? '#C2410C' : '#10b981');
+                }
+            }
         } catch (error) {
             setStatus('Error: ' + (error.message || 'Unable to generate text.'), '#ef4444');
         } finally {
@@ -825,6 +1225,69 @@ document.addEventListener('keydown', function (event) {
                 }
             }, 1000);
         }
+    });
+
+    document.addEventListener('input', function (event) {
+        var field = event.target.closest ? event.target.closest('[data-ai-description]') : null;
+        if (!field) return;
+
+        var aiForm = field.closest('form');
+        var preview = aiForm && aiForm.querySelector('[data-ai-preview]');
+        if (!preview || preview.classList.contains('hidden')) return;
+
+        preview.classList.add('hidden');
+        delete preview.dataset.sourceText;
+        delete preview.dataset.draftText;
+        var status = aiForm.querySelector('[data-ai-help-status]');
+        if (status) status.textContent = 'Your notes changed. Generate a new draft to preview the latest text.';
+    });
+
+    document.addEventListener('change', function (event) {
+        var format = event.target.closest ? event.target.closest('[data-ai-format]') : null;
+        if (!format) return;
+
+        var aiForm = format.closest('form');
+        var preview = aiForm && aiForm.querySelector('[data-ai-preview]');
+        if (!preview || preview.classList.contains('hidden')) return;
+
+        preview.classList.add('hidden');
+        delete preview.dataset.sourceText;
+        delete preview.dataset.draftText;
+        var status = aiForm.querySelector('[data-ai-help-status]');
+        if (status) status.textContent = 'The output format changed. Generate a new draft to preview it.';
+    });
+
+    document.addEventListener('click', function (event) {
+        var applyButton = event.target.closest ? event.target.closest('[data-ai-apply]') : null;
+        var dismissButton = event.target.closest ? event.target.closest('[data-ai-dismiss]') : null;
+        var button = applyButton || dismissButton;
+        if (!button) return;
+
+        event.preventDefault();
+        var aiForm = button.closest('form');
+        var field = aiForm && aiForm.querySelector('[data-ai-description]');
+        var preview = aiForm && aiForm.querySelector('[data-ai-preview]');
+        var status = aiForm && aiForm.querySelector('[data-ai-help-status]');
+        if (!field || !preview) return;
+
+        if (applyButton) {
+            if (field.value !== preview.dataset.sourceText) {
+                if (status) status.textContent = 'Your notes changed. Generate a new draft before using this preview.';
+                preview.classList.add('hidden');
+                return;
+            }
+
+            field.value = preview.dataset.draftText || '';
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+            field.focus();
+            if (status) status.textContent = 'Draft applied. Review and edit anything that is not exactly what you did.';
+        } else if (status) {
+            status.textContent = 'Your original notes were kept.';
+        }
+
+        preview.classList.add('hidden');
+        delete preview.dataset.sourceText;
+        delete preview.dataset.draftText;
     });
 
     document.addEventListener('submit', function (event) {

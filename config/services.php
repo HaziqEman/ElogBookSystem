@@ -13,6 +13,7 @@ return [
     | a conventional file to locate the various service credentials.
     |
     */
+    'checker' => ['url' => env('CHECKER_URL', 'http://127.0.0.1:8001')],
 
     'postmark' => [
         'key' => env('POSTMARK_API_KEY'),
@@ -43,7 +44,8 @@ return [
         'key' => env('GEMINI_API_KEY'),
         'api_key' => env('GEMINI_API_KEY'),
         'model' => env('GEMINI_MODEL', 'gemini-2.5-flash'),
-        'endpoint' => 'https://generativelanguage.googleapis.com/v1/models', ],
+        'endpoint' => 'https://generativelanguage.googleapis.com/v1/models',
+    ],
 
     'resend' => [
         'key' => env('RESEND_API_KEY'),

@@ -26,7 +26,7 @@
             <input type="text" name="q" value="{{ $search }}" placeholder="Search name or matric number" class="min-h-10 w-full max-w-sm rounded-xl border border-[#CBD3E3] px-3 text-sm focus:border-[#2F5BFF] focus:outline-none">
             <button type="submit" class="min-h-10 rounded-xl bg-[#2F5BFF] px-4 text-sm font-bold text-white transition hover:bg-[#1F45D6]">Search</button>
             @if($search !== '')
-                <a href="{{ $base }}" class="flex min-h-10 items-center rounded-xl border border-[#CBD3E3] bg-white px-4 text-sm font-bold text-[#334155] transition hover:bg-[#F3F5FC]">Clear</a>
+                <a href="{{ $base }}" @if (request()->is('admin*')) wire:navigate.hover @endif class="flex min-h-10 items-center rounded-xl border border-[#CBD3E3] bg-white px-4 text-sm font-bold text-[#334155] transition hover:bg-[#F3F5FC]">Clear</a>
             @endif
         </form>
     </section>
@@ -70,7 +70,7 @@
                                 @endif
                             </td>
                             <td class="px-5 py-3 text-right">
-                                <a href="{{ $base }}/{{ $student->student_id }}" class="rounded-lg bg-[#E8EFFF] px-3 py-1.5 text-xs font-bold text-[#1F45D6] transition hover:bg-[#D3E0FF]">View</a>
+                                <a href="{{ $base }}/{{ $student->student_id }}" @if (request()->is('admin*')) wire:navigate.hover @endif class="rounded-lg bg-[#E8EFFF] px-3 py-1.5 text-xs font-bold text-[#1F45D6] transition hover:bg-[#D3E0FF]">View</a>
                             </td>
                         </tr>
                     @empty
@@ -81,6 +81,12 @@
         </div>
     </section>
 
-    <div>{{ $students->links() }}</div>
+    <div>
+        @if (request()->is('admin*'))
+            {{ $students->links('components.admin.pagination') }}
+        @else
+            {{ $students->links() }}
+        @endif
+    </div>
 </div>
 @endsection

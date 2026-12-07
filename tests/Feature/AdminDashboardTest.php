@@ -78,6 +78,13 @@ class AdminDashboardTest extends TestCase
         $response->assertSee('Review status');
         $response->assertSee('Logbook entries, last 6 months');
         $response->assertSee('Latest logbook entries');
+        $response->assertSee('aria-label="Key figures"', false);
+        $response->assertSee('role="progressbar"', false);
+        $response->assertSee('aria-label="Students with company supervisor"', false);
+        $this->assertMatchesRegularExpression(
+            '/<a\s+href="\/admin\/students"\s+wire:navigate\.hover\s+class="/',
+            $response->getContent()
+        );
     }
 
     public function test_admin_reports_render_current_export_controls(): void

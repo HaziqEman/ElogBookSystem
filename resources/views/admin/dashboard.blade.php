@@ -32,6 +32,9 @@
                 'icon' => 'fa-user-graduate',
                 'surface' => 'border-[#D3E0FF] bg-[#EEF3FF]',
                 'iconColor' => 'text-[#1F45D6]',
+                'bar' => $students > 0 ? (int) round($studentsWithSupervisor / $students * 100) : 0,
+                'barColor' => 'bg-[#3B6DF6]',
+                'barLabel' => 'Students with company supervisor',
                 'href' => '/admin/students',
             ],
             [
@@ -41,6 +44,9 @@
                 'icon' => 'fa-user-tie',
                 'surface' => 'border-[#DDD0FB] bg-[#F5F0FF]',
                 'iconColor' => 'text-[#6D28D9]',
+                'bar' => $lecturers > 0 ? 100 : 0,
+                'barColor' => 'bg-[#8B5CF6]',
+                'barLabel' => 'Lecturer records available',
                 'href' => '/admin/lecturers',
             ],
             [
@@ -50,6 +56,9 @@
                 'icon' => 'fa-building-user',
                 'surface' => 'border-[#BFEBD3] bg-[#EEFAF3]',
                 'iconColor' => 'text-[#047857]',
+                'bar' => $supervisors > 0 ? (int) round($supervisorsWithStudents / $supervisors * 100) : 0,
+                'barColor' => 'bg-[#10B981]',
+                'barLabel' => 'Company supervisors with students',
                 'href' => '/admin/supervisors',
             ],
             [
@@ -59,6 +68,9 @@
                 'icon' => 'fa-hourglass-half',
                 'surface' => 'border-[#FDE2B8] bg-[#FFF7EA]',
                 'iconColor' => 'text-[#B45309]',
+                'bar' => $awaitingReview > 0 ? (int) round($overdueReviews / $awaitingReview * 100) : 0,
+                'barColor' => 'bg-[#F59E0B]',
+                'barLabel' => 'Overdue supervisor reviews',
                 'href' => '/admin/supervisors?state=waiting',
             ],
         ];
@@ -173,12 +185,14 @@
                 <div class="flex shrink-0 flex-wrap gap-2">
                     <a
                         href="/admin/reports"
+                        wire:navigate.hover
                         class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/40 bg-white/10 px-4 text-sm font-bold text-white transition hover:bg-white/20"
                     >
                         <i class="fa-solid fa-chart-line"></i> Reports
                     </a>
                     <a
                         href="/admin/students/create"
+                        wire:navigate.hover
                         class="inline-flex min-h-10 items-center gap-2 rounded-xl bg-white px-4 text-sm font-bold text-[#1F45D6] shadow-sm transition hover:bg-[#F3F5FC]"
                     >
                         <i class="fa-solid fa-plus"></i> Add Student
@@ -193,23 +207,38 @@
                 {{ session('success') }}</div>
         @endif
 
-        {{-- KPI cards use the lecturer dashboard's tinted card treatment. --}}
-        <section class="grid grid-cols-2 gap-3.5 xl:grid-cols-4">
+        {{-- KPI cards use the supervisor dashboard's compact sizing. --}}
+        <section
+            aria-label="Key figures"
+            class="grid grid-cols-2 gap-3 xl:grid-cols-4"
+        >
             @foreach ($statCards as $card)
                 <a
                     href="{{ $card['href'] }}"
-                    class="{{ $card['surface'] }} rounded-[20px] border p-4 transition hover:shadow-md"
+                    wire:navigate.hover
+                    class="{{ $card['surface'] }} group flex min-w-0 flex-col rounded-[20px] border px-3 py-2 text-left shadow-[0_6px_18px_rgba(15,27,77,0.05)] transition hover:-translate-y-0.5 hover:shadow-[0_10px_24px_rgba(15,27,77,0.10)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2F5BFF] focus-visible:ring-offset-2 motion-reduce:transform-none sm:px-4 sm:py-2.5"
                 >
-                    <div class="flex items-center gap-3">
+                    <div class="flex items-center gap-2">
                         <div
-                            class="{{ $card['iconColor'] }} flex h-11 w-11 flex-none items-center justify-center rounded-2xl bg-white"
+                            class="{{ $card['iconColor'] }} flex h-8 w-8 flex-none items-center justify-center rounded-lg bg-white sm:h-9 sm:w-9"
                         >
                             <i class="fa-solid {{ $card['icon'] }}"></i>
                         </div>
-                        <p class="min-w-0 text-xs font-semibold text-[#334155]">{{ $card['label'] }}</p>
+                        <p class="min-w-0 line-clamp-2 text-[11px] font-semibold leading-tight text-[#334155] sm:text-xs">{{ $card['label'] }}</p>
                     </div>
-                    <p class="mt-2 text-[28px] font-extrabold leading-tight text-slate-900">{{ $card['value'] }}</p>
-                    <p class="mt-2 text-xs text-[#5B6478]">{{ $card['note'] }}</p>
+                    <p class="mt-0.5 text-xl font-extrabold leading-tight text-[#0F1B4D]">{{ $card['value'] }}</p>
+                    <p class="mt-0.5 text-[10px] leading-tight text-[#5B6478]">{{ $card['note'] }}</p>
+                    <div class="mt-1 h-1 overflow-hidden rounded-full bg-white/90">
+                        <div
+                            class="{{ $card['barColor'] }} h-full rounded-full transition-[width] duration-700 ease-out motion-reduce:transition-none"
+                            role="progressbar"
+                            aria-valuemin="0"
+                            aria-valuemax="100"
+                            aria-valuenow="{{ $card['bar'] }}"
+                            aria-label="{{ $card['barLabel'] }}"
+                            style="width: {{ $card['bar'] }}%"
+                        ></div>
+                    </div>
                 </a>
             @endforeach
         </section>
@@ -249,6 +278,7 @@
                             >{{ $item['count'] }}</span>
                             <a
                                 href="{{ $item['href'] }}"
+                                wire:navigate.hover
                                 class="inline-flex items-center rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-700"
                             >View</a>
                         </div>
@@ -293,6 +323,7 @@
                                     >{{ $item['count'] }}</span>
                                     <a
                                         href="{{ $item['href'] }}"
+                                        wire:navigate.hover
                                         class="inline-flex items-center rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-700"
                                     >View</a>
                                 </div>
@@ -381,6 +412,7 @@
                     <a
                         id="workloadViewAll"
                         href="/admin/lecturers"
+                        wire:navigate.hover
                         class="text-xs font-semibold text-blue-600 hover:underline"
                     >View all</a>
                 </div>
@@ -457,6 +489,7 @@
                 </div>
                 <a
                     href="/admin/reports"
+                    wire:navigate.hover
                     class="text-xs font-semibold text-blue-600 hover:underline"
                 >View all</a>
             </div>
@@ -532,6 +565,7 @@
                                         {{-- Adjust this URL if your student detail route is different --}}
                                         <a
                                             href="/admin/students/{{ $entry->student->id }}"
+                                            wire:navigate.hover
                                             class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-600"
                                         >
                                             View <i class="fa-solid fa-arrow-right text-[10px]"></i>

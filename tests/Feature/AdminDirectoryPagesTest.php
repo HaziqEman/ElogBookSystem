@@ -40,6 +40,10 @@ class AdminDirectoryPagesTest extends TestCase
 
         $response->assertOk()
             ->assertSee('Student Management')
+            ->assertSee('data-admin-directory-shell', false)
+            ->assertSee('data-admin-directory-filter', false)
+            ->assertSee('data-admin-directory-meta', false)
+            ->assertSee('data-admin-directory-page', false)
             ->assertSee('Directory Student')
             ->assertDontSee('Directory Student Other Course')
             ->assertSee('name="q" value="Directory Student"', false)
@@ -60,7 +64,7 @@ class AdminDirectoryPagesTest extends TestCase
             ->assertSee('data-noun="students"', false)
             ->assertSee('action="/admin/students/'.$student->student_id.'/reset-password"', false)
             ->assertSee('action="/admin/students/'.$student->student_id.'"', false)
-            ->assertSee('href="/admin/students/'.$student->student_id.'/edit"', false)
+            ->assertSee('href="/admin/students/'.$student->student_id.'/edit" wire:navigate.hover', false)
             ->assertSee('Reset the password for Directory Student? A new temporary password will be shown once.')
             ->assertSee('Delete this student and all of their logbook entries?');
     }
@@ -86,6 +90,10 @@ class AdminDirectoryPagesTest extends TestCase
 
         $response->assertOk()
             ->assertSee('Lecturer Management')
+            ->assertSee('data-admin-directory-shell', false)
+            ->assertSee('data-admin-directory-filter', false)
+            ->assertSee('data-admin-directory-meta', false)
+            ->assertSee('data-admin-directory-page', false)
             ->assertSee('Directory Lecturer')
             ->assertDontSee('<p class="font-semibold text-slate-800">Directory Lecturer Without Students</p>', false)
             ->assertSee('name="q" value="Directory Lecturer"', false)
@@ -104,7 +112,7 @@ class AdminDirectoryPagesTest extends TestCase
             ->assertSee('data-noun="lecturers"', false)
             ->assertSee('action="/admin/lecturers/'.$lecturer->lecturer_id.'/reset-password"', false)
             ->assertSee('action="/admin/lecturers/'.$lecturer->lecturer_id.'"', false)
-            ->assertSee('href="/admin/lecturers/'.$lecturer->lecturer_id.'/edit"', false)
+            ->assertSee('href="/admin/lecturers/'.$lecturer->lecturer_id.'/edit" wire:navigate.hover', false)
             ->assertSee('Reset the password for Directory Lecturer? A new temporary password will be shown once.')
             ->assertSee('Move their 1 students to another lecturer first')
             ->assertSee('Delete this lecturer?');
@@ -123,6 +131,10 @@ class AdminDirectoryPagesTest extends TestCase
 
         $response->assertOk()
             ->assertSee('Company Supervisor Management')
+            ->assertSee('data-admin-directory-shell', false)
+            ->assertSee('data-admin-directory-filter', false)
+            ->assertSee('data-admin-directory-meta', false)
+            ->assertSee('data-admin-directory-page', false)
             ->assertSee('Directory Supervisor')
             ->assertDontSee('<p class="font-semibold text-slate-800">Directory Supervisor Other Company</p>', false)
             ->assertSee('name="q" value="Directory Supervisor"', false)
@@ -141,9 +153,35 @@ class AdminDirectoryPagesTest extends TestCase
             ->assertSee('data-noun="supervisors"', false)
             ->assertSee('action="/admin/supervisors/'.$supervisor->supervisor_id.'/reset-password"', false)
             ->assertSee('action="/admin/supervisors/'.$supervisor->supervisor_id.'"', false)
-            ->assertSee('href="/admin/supervisors/'.$supervisor->supervisor_id.'/edit"', false)
+            ->assertSee('href="/admin/supervisors/'.$supervisor->supervisor_id.'/edit" wire:navigate.hover', false)
             ->assertSee('Reset the password for Directory Supervisor? A new temporary password will be shown once.')
             ->assertSee("Remove this supervisor? Their students will become unassigned.");
+    }
+
+    public function test_admin_student_pagination_uses_livewire_navigation(): void
+    {
+        $admin = $this->createAdmin();
+        $lecturer = $this->createLecturer('Pagination Lecturer', 'Pagination Faculty');
+
+        for ($sequence = 1; $sequence <= 11; $sequence++) {
+            $this->createStudent(
+                $lecturer,
+                null,
+                'Pagination Student '.$sequence,
+                'PAGE'.str_pad((string) $sequence, 4, '0', STR_PAD_LEFT),
+                'Pagination Course'
+            );
+        }
+
+        $response = $this->actingAs($admin, 'admin')
+            ->get('/admin/students')
+            ->assertOk();
+
+        $response->assertSee('aria-label="Go to page 2"', false);
+        $this->assertMatchesRegularExpression(
+            '/<a\s+wire:navigate\.hover\s+href="[^"]*\/admin\/students\?page=2"\s+aria-label="Go to page 2"\s+data-admin-directory-link/',
+            $response->getContent()
+        );
     }
 
     private function createAdmin(): Admin

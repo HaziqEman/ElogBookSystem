@@ -161,7 +161,7 @@
             aria-modal="true"
             aria-labelledby="student-banner-customizer-title"
         >
-            <div class="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-3xl bg-white shadow-2xl">
+            <div class="max-h-[92vh] w-full max-w-3xl overflow-x-hidden overflow-y-auto rounded-3xl bg-white shadow-2xl">
                 <div class="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white px-5 py-4 sm:px-7">
                     <div>
                         <h2 id="student-banner-customizer-title" class="text-lg font-extrabold text-slate-900">Customise your welcome banner</h2>
@@ -178,13 +178,13 @@
                     </button>
                 </div>
 
-                <div class="grid gap-6 p-5 sm:p-7 lg:grid-cols-[1fr_0.95fr]">
-                    <div class="space-y-5">
+                <div class="grid min-w-0 gap-6 p-5 sm:p-7 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+                    <div class="min-w-0 space-y-5">
                         <fieldset>
                             <legend class="mb-2 text-sm font-bold text-slate-800">Choose a colour theme</legend>
                             <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
                                 @foreach ($bannerThemes as $themeKey => $themeOption)
-                                    <label class="cursor-pointer">
+                                    <label class="min-w-0 cursor-pointer">
                                         <input
                                             type="radio"
                                             name="student-banner-theme"
@@ -192,16 +192,16 @@
                                             x-model="theme"
                                             class="peer sr-only"
                                         >
-                                        <span class="flex min-h-16 items-center gap-2 rounded-xl border border-slate-200 p-2 text-sm font-semibold text-slate-700 transition peer-checked:border-blue-600 peer-checked:ring-2 peer-checked:ring-blue-100">
+                                        <span class="flex min-h-16 min-w-0 items-center gap-2 rounded-xl border border-slate-200 p-2 text-sm font-semibold text-slate-700 transition peer-checked:border-blue-600 peer-checked:ring-2 peer-checked:ring-blue-100">
                                             <span class="h-9 w-9 shrink-0 rounded-lg" style="background: {{ $themeOption['background'] }};"></span>
-                                            {{ $themeOption['label'] }}
+                                            <span class="min-w-0 break-words">{{ $themeOption['label'] }}</span>
                                         </span>
                                     </label>
                                 @endforeach
                             </div>
                         </fieldset>
 
-                        <div>
+                        <div class="min-w-0">
                             <label for="student-banner-motto" class="mb-2 block text-sm font-bold text-slate-800">Your motto</label>
                             <textarea
                                 id="student-banner-motto"
@@ -268,9 +268,9 @@
                             x-bind:style="'background: ' + themes[theme].background"
                         >
                             <p class="text-xs font-semibold text-white/80">Welcome back, {{ $firstName }}!</p>
-                            <div class="mt-3 flex min-h-28 items-center justify-between gap-2">
+                            <div class="mt-3 flex min-h-28 min-w-0 items-center justify-between gap-2">
                                 <p
-                                    class="max-w-[55%] break-words text-right text-lg leading-tight sm:text-2xl"
+                                    class="min-w-0 flex-1 break-words text-right text-lg leading-tight sm:text-2xl"
                                     style="font-family:'Caveat',cursive;transform:rotate(-5deg)"
                                     x-text="motto.trim() || defaultMotto"
                                 ></p>
@@ -278,12 +278,12 @@
                                     x-show="previewImage"
                                     x-bind:src="previewImage || ''"
                                     x-bind:class="stickerStyle ? (imageHasAlpha ? 'student-banner-photo--sticker-transparent' : 'student-banner-photo--sticker-framed') : ''"
-                                    class="h-20 w-28 shrink-0 rounded-lg object-cover sm:h-24 sm:w-36"
+                                    class="h-20 w-24 shrink-0 rounded-lg object-cover sm:h-24 sm:w-36"
                                     alt="Banner picture preview"
                                 >
                                 <div
                                     x-show="!previewImage"
-                                    class="flex h-20 w-28 shrink-0 items-center justify-center rounded-lg bg-white/15 text-3xl text-white/80 sm:h-24 sm:w-36"
+                                    class="flex h-20 w-24 shrink-0 items-center justify-center rounded-lg bg-white/15 text-3xl text-white/80 sm:h-24 sm:w-36"
                                     aria-hidden="true"
                                 >
                                     <i class="fa-solid fa-laptop"></i>
@@ -341,106 +341,120 @@
         $statOpen = (int) ($openCount ?? 0);
         $statOverdue = (int) ($overdueCount ?? 0);
         $statUnread = (int) ($unreadMessages ?? 0);
-
-        $statCard =
-            'group flex min-w-0 items-center gap-2.5 rounded-[20px] border border-[#E3E8F2] bg-white px-3 py-2.5 text-left shadow-[0_6px_18px_rgba(15,27,77,0.05)] transition hover:shadow-md sm:gap-3 sm:px-4 sm:py-3';
+        $attendanceDaysRecorded = $statPresent + $statOff;
+        $statCards = [
+            [
+                'href' => '/student/logbooks',
+                'label' => 'Logbook entries',
+                'value' => $statEntries,
+                'unit' => 'written',
+                'note' => $statFeedback.' feedback',
+                'icon' => 'fa-book',
+                'badgeIcon' => 'fa-check',
+                'iconBackground' => '#E5EBFC',
+                'iconColor' => '#3B63E0',
+                'badgeBackground' => '#DDF3F1',
+                'badgeColor' => '#0E9F9E',
+                'progressColor' => '#3B63E0',
+                'progress' => $statEntries > 0 ? min(100, (int) round($statFeedback / $statEntries * 100)) : 0,
+            ],
+            [
+                'href' => '/student/attendance',
+                'label' => 'Attendance',
+                'value' => $statPresent,
+                'unit' => $statPresent === 1 ? 'day present' : 'days present',
+                'note' => $statOff.' '.($statOff === 1 ? 'day off' : 'days off'),
+                'icon' => 'fa-user-check',
+                'badgeIcon' => null,
+                'iconBackground' => '#DDF3F1',
+                'iconColor' => '#0E9F9E',
+                'badgeBackground' => '#E6E8EB',
+                'badgeColor' => '#64748B',
+                'progressColor' => '#0E9F9E',
+                'progress' => $attendanceDaysRecorded > 0
+                    ? (int) round($statPresent / $attendanceDaysRecorded * 100)
+                    : 0,
+            ],
+            [
+                'href' => '/student/calendar',
+                'label' => 'Open tasks',
+                'value' => $statOpen,
+                'unit' => 'to do',
+                'note' => $statOverdue > 0 ? $statOverdue.' overdue' : 'Nothing overdue',
+                'icon' => 'fa-list-check',
+                'badgeIcon' => $statOverdue > 0 ? 'fa-circle-exclamation' : 'fa-check',
+                'iconBackground' => '#E9E9FE',
+                'iconColor' => '#6366F1',
+                'badgeBackground' => $statOverdue > 0 ? '#FCE2E9' : '#DDF3F1',
+                'badgeColor' => $statOverdue > 0 ? '#E11D48' : '#0E9F9E',
+                'progressColor' => '#6366F1',
+                'progress' => $statOpen > 0
+                    ? (int) round(max(0, $statOpen - $statOverdue) / $statOpen * 100)
+                    : 0,
+            ],
+            [
+                'href' => '/student/messages',
+                'label' => 'Messages',
+                'value' => $statUnread,
+                'unit' => 'new',
+                'note' => $statUnread > 0 ? 'Reply' : 'All caught up',
+                'icon' => 'fa-envelope',
+                'badgeIcon' => $statUnread > 0 ? 'fa-reply' : 'fa-check',
+                'iconBackground' => '#E6E8EB',
+                'iconColor' => '#64748B',
+                'badgeBackground' => $statUnread > 0 ? '#E3E9FF' : '#DDF3F1',
+                'badgeColor' => $statUnread > 0 ? '#3B63E0' : '#0E9F9E',
+                'progressColor' => '#64748B',
+                'progress' => min(100, $statUnread * 20),
+            ],
+        ];
     @endphp
 
-    <div
-        id="stats-grid"
-        class="grid grid-cols-2 gap-3 xl:grid-cols-4"
-    >
-        <a
-            href="/student/logbooks"
-            wire:navigate.hover
-            class="{{ $statCard }} hover:border-[#9DB4FF]"
-        >
-            <span class="flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-[#E8EFFF] text-[#1F45D6] sm:h-10 sm:w-10">
-                <i class="fa-solid fa-book" aria-hidden="true"></i>
-            </span>
-            <div class="min-w-0 flex-1">
-                <div class="truncate text-[11px] font-semibold text-[#5B6478] sm:text-xs">Logbook entries</div>
-                <div class="flex items-baseline gap-1.5">
-                    <span class="text-2xl font-extrabold leading-tight text-[#0F1B4D]">{{ $statEntries }}</span>
-                    <span class="text-xs font-semibold text-[#5B6478]">written</span>
+    <div id="stats-grid" class="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        @foreach ($statCards as $stat)
+            <a
+                href="{{ $stat['href'] }}"
+                wire:navigate.hover
+                class="group flex min-w-0 flex-col rounded-[20px] border border-[#E4E7EC] bg-white px-3 py-2.5 text-left shadow-[0_6px_18px_rgba(15,27,77,0.05)] transition hover:-translate-y-0.5 hover:shadow-[0_10px_24px_rgba(15,27,77,0.10)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#3B63E0] focus-visible:ring-offset-2 motion-reduce:transform-none sm:px-4 sm:py-3"
+            >
+                <div class="flex items-center gap-3">
+                    <span
+                        class="flex h-9 w-9 flex-none items-center justify-center rounded-xl sm:h-10 sm:w-10"
+                        style="background-color: {{ $stat['iconBackground'] }}; color: {{ $stat['iconColor'] }};"
+                    >
+                        <i class="fa-solid {{ $stat['icon'] }}" aria-hidden="true"></i>
+                    </span>
+                    <div class="min-w-0">
+                        <div class="truncate text-[11px] font-medium leading-tight text-[#667085] sm:text-xs">
+                            {{ $stat['label'] }}
+                        </div>
+                        <div class="flex items-baseline gap-1.5">
+                            <span class="text-2xl font-extrabold leading-tight text-[#111827]">{{ $stat['value'] }}</span>
+                            <span class="whitespace-nowrap text-xs font-medium text-[#667085] sm:text-sm">{{ $stat['unit'] }}</span>
+                        </div>
+                    </div>
                 </div>
-                <div class="mt-0.5 truncate text-[11px] font-medium text-[#5B6478]">
-                    {{ $statFeedback }} feedback received
+                <div class="mt-1 flex min-h-5 items-center">
+                    <span
+                        class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold leading-tight"
+                        style="background-color: {{ $stat['badgeBackground'] }}; color: {{ $stat['badgeColor'] }};"
+                    >
+                        @if ($stat['badgeIcon'])
+                            <i class="fa-solid {{ $stat['badgeIcon'] }}" aria-hidden="true"></i>
+                        @endif
+                        {{ $stat['note'] }}
+                    </span>
                 </div>
-            </div>
-            <i class="fa-solid fa-chevron-right flex-none text-xs text-[#CBD3E3] transition group-hover:text-[#2F5BFF]" aria-hidden="true"></i>
-        </a>
-
-        <a
-            href="/student/attendance"
-            wire:navigate.hover
-            class="{{ $statCard }} hover:border-[#8FD6B3]"
-        >
-            <span class="flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-[#D1FAE5] text-[#047857] sm:h-10 sm:w-10">
-                <i class="fa-solid fa-user-check" aria-hidden="true"></i>
-            </span>
-            <div class="min-w-0 flex-1">
-                <div class="truncate text-[11px] font-semibold text-[#5B6478] sm:text-xs">Attendance this month</div>
-                <div class="flex items-baseline gap-1.5">
-                    <span class="text-2xl font-extrabold leading-tight text-[#0F1B4D]">{{ $statPresent }}</span>
-                    <span class="text-xs font-semibold text-[#5B6478]">{{ $statPresent === 1 ? 'day' : 'days' }} present</span>
+                <div class="mt-auto pt-2">
+                    <div class="h-1.5 overflow-hidden rounded-full bg-[#F1F2F4]" aria-hidden="true">
+                        <div
+                            class="h-full rounded-full transition-[width] duration-700 ease-out motion-reduce:transition-none"
+                            style="width: {{ $stat['progress'] }}%; background-color: {{ $stat['progressColor'] }};"
+                        ></div>
+                    </div>
                 </div>
-                <div class="mt-0.5 truncate text-[11px] font-medium text-[#5B6478]">
-                    {{ $statOff }} {{ $statOff === 1 ? 'day' : 'days' }} off (MC / leave)
-                </div>
-            </div>
-            <i class="fa-solid fa-chevron-right flex-none text-xs text-[#CBD3E3] transition group-hover:text-[#047857]" aria-hidden="true"></i>
-        </a>
-
-        <a
-            href="/student/calendar"
-            wire:navigate.hover
-            class="{{ $statCard }} {{ $statOverdue > 0 ? 'border-[#FBCFCB] hover:border-[#F3A5B5]' : 'hover:border-[#FDE68A]' }}"
-        >
-            <span class="{{ $statOverdue > 0 ? 'bg-[#FFE4E6] text-[#BE123C]' : 'bg-[#FEF3C7] text-[#B45309]' }} flex h-9 w-9 flex-none items-center justify-center rounded-xl sm:h-10 sm:w-10">
-                <i class="fa-solid fa-list-check" aria-hidden="true"></i>
-            </span>
-            <div class="min-w-0 flex-1">
-                <div class="truncate text-[11px] font-semibold text-[#5B6478] sm:text-xs">Open tasks</div>
-                <div class="flex items-baseline gap-1.5">
-                    <span class="text-2xl font-extrabold leading-tight text-[#0F1B4D]">{{ $statOpen }}</span>
-                    <span class="text-xs font-semibold text-[#5B6478]">to do</span>
-                </div>
-                <div class="mt-0.5">
-                    @if ($statOverdue > 0)
-                        <span class="inline-block whitespace-nowrap rounded-full bg-[#FFE4E6] px-2 py-0.5 text-[11px] font-bold text-[#9F1239]">{{ $statOverdue }} overdue</span>
-                    @else
-                        <span class="inline-block whitespace-nowrap rounded-full bg-[#D1FAE5] px-2 py-0.5 text-[11px] font-bold text-[#065F46]">Nothing overdue</span>
-                    @endif
-                </div>
-            </div>
-            <i class="fa-solid fa-chevron-down flex-none text-xs text-[#CBD3E3] transition group-hover:text-[#B45309]" aria-hidden="true"></i>
-        </a>
-
-        <a
-            href="/student/messages"
-            wire:navigate.hover
-            class="{{ $statCard }} {{ $statUnread > 0 ? 'border-[#FBCFCB] hover:border-[#F3A5B5]' : 'hover:border-[#B9A7F5]' }}"
-        >
-            <span class="{{ $statUnread > 0 ? 'bg-[#FFE4E6] text-[#BE123C]' : 'bg-[#F0EAFF] text-[#6D28D9]' }} flex h-9 w-9 flex-none items-center justify-center rounded-xl sm:h-10 sm:w-10">
-                <i class="fa-solid fa-envelope" aria-hidden="true"></i>
-            </span>
-            <div class="min-w-0 flex-1">
-                <div class="truncate text-[11px] font-semibold text-[#5B6478] sm:text-xs">Unread messages</div>
-                <div class="flex items-baseline gap-1.5">
-                    <span class="text-2xl font-extrabold leading-tight text-[#0F1B4D]">{{ $statUnread }}</span>
-                    <span class="text-xs font-semibold text-[#5B6478]">new</span>
-                </div>
-                <div class="{{ $statUnread > 0 ? 'text-[#BE123C]' : 'text-[#5B6478]' }} mt-0.5 truncate text-[11px] font-medium">
-                    {{ $statUnread > 0 ? 'Tap to read and reply' : 'You are all caught up' }}
-                </div>
-            </div>
-            @if ($statUnread > 0)
-                <span class="h-2.5 w-2.5 flex-none rounded-full bg-[#BE123C]" aria-label="Unread"></span>
-            @else
-                <i class="fa-solid fa-chevron-right flex-none text-xs text-[#CBD3E3] transition group-hover:text-[#6D28D9]" aria-hidden="true"></i>
-            @endif
-        </a>
+            </a>
+        @endforeach
     </div>
 
     {{-- Dashboard workspace --}}

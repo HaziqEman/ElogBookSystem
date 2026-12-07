@@ -1,0 +1,7 @@
+__pycache__/
+.venv/
+checker*.joblib
+entries.csv
+real_*.csv
+checker_ft/
+results/

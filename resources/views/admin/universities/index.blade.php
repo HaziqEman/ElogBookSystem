@@ -8,7 +8,7 @@
                 <h2 class="text-2xl font-bold text-slate-800">Universities</h2>
                 <p class="mt-2 text-sm text-slate-500">Names and logos students can pick from. Approve or merge the ones students add.</p>
             </div>
-            <a href="/admin/universities/create" class="inline-flex justify-center rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700">Add University</a>
+            <a href="/admin/universities/create" wire:navigate.hover class="inline-flex justify-center rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700">Add University</a>
         </div>
     </div>
 
@@ -34,6 +34,7 @@
         <div class="flex flex-wrap gap-2">
             @foreach([null => 'All', 'pending' => 'Pending ('.$pendingCount.')', 'verified' => 'Approved'] as $key => $label)
                 <a href="/admin/universities?{{ http_build_query(array_filter(['status' => $key, 'q' => $search])) }}"
+                   wire:navigate.hover
                    class="rounded-full border px-3 py-1.5 text-xs font-semibold {{ ($status ?? null) == $key ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50' }}">{{ $label }}</a>
             @endforeach
         </div>
@@ -82,7 +83,7 @@
                                     </form>
                                 @endunless
 
-                                <a href="/admin/universities/{{ $university->university_id }}/edit" class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">Edit</a>
+                                <a href="/admin/universities/{{ $university->university_id }}/edit" wire:navigate.hover class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">Edit</a>
 
                                 <form method="POST" action="/admin/universities/{{ $university->university_id }}/merge" class="flex items-center gap-1" onsubmit="return confirm('Move all students to the chosen university and delete this one?');">
                                     @csrf
@@ -113,6 +114,6 @@
         </table>
     </div>
 
-    {{ $universities->links() }}
+    {{ $universities->links('components.admin.pagination') }}
 </div>
 @endsection

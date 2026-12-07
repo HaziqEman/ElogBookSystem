@@ -43,8 +43,11 @@ class LogbookAiHelpTest extends TestCase
 
     public function test_ai_help_returns_generated_text(): void
     {
-        Http::fake([
-            'https://generativelanguage.googleapis.com/v1beta/models/*:generateContent*' => Http::response([
+        Http::fake(function ($request) {
+            $prompt = $request->data()['contents'][0]['parts'][0]['text'];
+            $this->assertStringContainsString('Requested output format: paragraph', $prompt);
+
+            return Http::response([
                 'candidates' => [
                     [
                         'content' => [
@@ -54,13 +57,14 @@ class LogbookAiHelpTest extends TestCase
                         ],
                     ],
                 ],
-            ], 200),
-        ]);
+            ], 200);
+        });
 
         $response = $this->post('/student/logbook/ai-help', [
             'week_no' => 3,
             'activity_date' => '2026-06-10',
             'description' => 'I worked on the student dashboard UI.',
+            'format' => 'paragraph',
         ]);
 
         $response->assertOk();
@@ -78,8 +82,12 @@ class LogbookAiHelpTest extends TestCase
 
             $body = $request->data();
             $prompt = $body['contents'][0]['parts'][0]['text'];
+            $instructions = $body['systemInstruction']['parts'][0]['text'];
 
             $this->assertStringContainsString("Student's notes:", $prompt);
+            $this->assertStringContainsString('Requested output format: numbered', $prompt);
+            $this->assertStringContainsString('Return exactly one numbered line per task', $instructions);
+            $this->assertStringContainsString('Never invent a tool, method, result', $instructions);
             $this->assertSame(450, $body['generationConfig']['maxOutputTokens']);
             $this->assertSame(0.5, $body['generationConfig']['temperature']);
             $this->assertSame(0, $body['generationConfig']['thinkingConfig']['thinkingBudget']);
@@ -89,7 +97,7 @@ class LogbookAiHelpTest extends TestCase
                     [
                         'content' => [
                             'parts' => [
-                                ['text' => 'A concise note draft describing the work completed during the internship.'],
+                                ['text' => "1. I sorted the hydrant data in ArcGIS.\n2. I configured the FPV flight controller."],
                             ],
                         ],
                     ],
@@ -98,10 +106,12 @@ class LogbookAiHelpTest extends TestCase
         });
 
         $response = $this->post('/student/logbook/ai-help', [
-            'description' => 'I observed the workflow and updated the form.',
+            'description' => "1. Sort water-hydrant point data in ArcGIS.\n2. Configure the FPV flight controller.",
+            'format' => 'numbered',
         ]);
 
         $response->assertOk();
+        $this->assertStringContainsString("\n2.", $response->json('text'));
     }
 
     public function test_ai_help_falls_back_when_gemini_returns_quota_error(): void
@@ -125,8 +135,39 @@ class LogbookAiHelpTest extends TestCase
         $response->assertJson([
             'fallback' => true,
         ]);
-        $this->assertStringContainsString('AI quota is used up for now, so your notes were tidied into a draft instead.', $response->json('message'));
-        $this->assertStringContainsString('Week 5', $response->json('text'));
-        $this->assertStringContainsString('15 June 2026', $response->json('text'));
+        $this->assertStringContainsString('AI quota is used up for now, so your notes were kept in the selected format.', $response->json('message'));
+        $this->assertSame('I tested the fallback flow.', $response->json('text'));
+    }
+
+    public function test_local_fallback_preserves_numbered_tasks(): void
+    {
+        config(['services.gemini.api_key' => '']);
+
+        $response = $this->post('/student/logbook/ai-help', [
+            'description' => "1. sort water hydrant point data in ArcGIS\n2. configure FPV flight controller",
+            'format' => 'numbered',
+        ]);
+
+        $response->assertOk()
+            ->assertJson([
+                'fallback' => true,
+                'text' => "1. Sort water hydrant point data in ArcGIS.\n2. Configure FPV flight controller.",
+            ]);
+    }
+
+    public function test_local_fallback_combines_tasks_when_paragraph_is_selected(): void
+    {
+        config(['services.gemini.api_key' => '']);
+
+        $response = $this->post('/student/logbook/ai-help', [
+            'description' => "1. sort water hydrant point data in ArcGIS\n2. configure FPV flight controller",
+            'format' => 'paragraph',
+        ]);
+
+        $response->assertOk()
+            ->assertJson([
+                'fallback' => true,
+                'text' => 'Sort water hydrant point data in ArcGIS. Configure FPV flight controller.',
+            ]);
     }
 }

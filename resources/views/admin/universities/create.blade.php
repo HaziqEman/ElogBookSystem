@@ -24,7 +24,7 @@
 
         <div class="flex gap-3">
             <button type="submit" class="inline-flex justify-center rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700">Save University</button>
-            <a href="/admin/universities" class="inline-flex justify-center rounded-lg border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-600 transition hover:bg-slate-50">Cancel</a>
+            <a href="/admin/universities" wire:navigate.hover class="inline-flex justify-center rounded-lg border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-600 transition hover:bg-slate-50">Cancel</a>
         </div>
     </form>
 </div>

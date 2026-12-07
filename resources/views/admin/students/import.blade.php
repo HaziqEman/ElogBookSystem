@@ -7,7 +7,7 @@
             <h2 class="text-2xl font-bold text-slate-800">Import Students</h2>
             <p class="mt-2 text-sm text-slate-500">Add many students at once from an Excel or CSV file.</p>
         </div>
-        <a href="/admin/students" class="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
+        <a href="/admin/students" wire:navigate.hover class="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
             <i class="fa-solid fa-arrow-left"></i> Back to students
         </a>
     </div>

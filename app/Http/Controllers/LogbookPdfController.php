@@ -7,6 +7,7 @@ use App\Models\Lecturer;
 use App\Models\Logbook;
 use App\Models\Student;
 use App\Models\Supervisor;
+use App\Services\LogbookTaskParser;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -76,6 +77,12 @@ class LogbookPdfController extends Controller
     private function prepareAttachments($logbooks): void
     {
         foreach ($logbooks as $logbook) {
+            $tasks = app(LogbookTaskParser::class)->parse((string) $logbook->description);
+            foreach ($tasks as &$task) {
+                $task['images'] = [];
+            }
+            unset($task);
+
             $images = [];
             $files = [];
 
@@ -83,14 +90,29 @@ class LogbookPdfController extends Controller
                 $src = $attachment->kind() === 'image' ? $this->imageDataUri($attachment) : null;
 
                 if ($src) {
-                    $images[] = $src;
+                    $taskIndex = $attachment->task_index;
+                    if ($taskIndex && isset($tasks[$taskIndex - 1])) {
+                        $tasks[$taskIndex - 1]['images'][] = $src;
+                    } else {
+                        $images[] = $src;
+                    }
                 } else {
                     $files[] = $attachment->file_name;
                 }
             }
 
+            $hasTaskImages = false;
+            foreach ($tasks as $task) {
+                if (! empty($task['images'])) {
+                    $hasTaskImages = true;
+                    break;
+                }
+            }
+
             $logbook->setAttribute('pdf_images', $images);
             $logbook->setAttribute('pdf_files', $files);
+            $logbook->setAttribute('pdf_tasks', $tasks);
+            $logbook->setAttribute('pdf_has_task_images', $hasTaskImages);
         }
     }
 

@@ -19,6 +19,7 @@
         .entry-row { page-break-inside: avoid; }
         .label { font-weight: bold; }
         .desc { white-space: pre-wrap; margin-top: 8px; }
+        .task-block { margin-top: 8px; page-break-inside: avoid; }
         .ref-img { max-width: 100%; max-height: 260px; margin: 4px 0 8px; }
         .ref-file { margin: 2px 0; }
         .feedback { margin-top: 8px; font-size: 10px; }
@@ -115,6 +116,8 @@
                 $date = $logbook->activity_date ? \Carbon\Carbon::parse($logbook->activity_date) : null;
                 $images = $logbook->pdf_images ?? [];
                 $files = $logbook->pdf_files ?? [];
+                $tasks = $logbook->pdf_tasks ?? [];
+                $hasTaskImages = $logbook->pdf_has_task_images ?? false;
                 $svFeedback = $logbook->feedbacks->filter(fn ($f) => ! empty($f->supervisor_id))->sortBy('feedback_date');
                 $lecFeedback = $logbook->feedbacks->filter(fn ($f) => empty($f->supervisor_id))->sortBy('feedback_date');
             @endphp
@@ -126,7 +129,20 @@
                 </td>
                 <td class="col-desc">
                     <span class="label">Explanation :</span>
-                    <div class="desc">{{ $logbook->description }}</div>
+                    @if ($hasTaskImages)
+                        <div class="desc">
+                            @foreach ($tasks as $task)
+                                <div class="task-block">
+                                    <div>{{ $task['marker'] }} {{ $task['text'] }}</div>
+                                    @foreach ($task['images'] as $src)
+                                        <img class="ref-img" src="{{ $src }}" alt="">
+                                    @endforeach
+                                </div>
+                            @endforeach
+                        </div>
+                    @else
+                        <div class="desc">{{ $logbook->description }}</div>
+                    @endif
 
                     @if(count($images) || count($files))
                         <div style="margin-top:10px"><span class="label">References :</span></div>

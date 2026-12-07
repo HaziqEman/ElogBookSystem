@@ -23,7 +23,7 @@
     $sortOptions = ['name' => 'Name A-Z', 'matric' => 'Matric', 'start' => 'Start date', 'newest' => 'Newest added'];
 @endphp
 
-<div class="space-y-5">
+<x-admin.directory-filter-shell class="space-y-5">
     {{-- Header --}}
     <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -34,10 +34,10 @@
             <a href="/admin/students/export?{{ http_build_query(request()->except('page')) }}" class="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
                 <i class="fa-solid fa-file-csv"></i> Export CSV
             </a>
-            <a href="/admin/students/import" class="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
+            <a href="/admin/students/import" wire:navigate.hover class="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
                 <i class="fa-solid fa-file-excel"></i> Import Excel
             </a>
-            <a href="/admin/students/create" class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700">
+            <a href="/admin/students/create" wire:navigate.hover class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700">
                 <i class="fa-solid fa-plus"></i> Add Student
             </a>
         </div>
@@ -46,9 +46,11 @@
     @include('components.feedback.flash')
 
     {{-- Quick filters --}}
-    <div class="flex flex-wrap gap-2">
+    <div data-admin-directory-meta class="flex flex-wrap gap-2">
         @foreach($chips as $chip)
             <a href="/admin/students{{ $chip['query'] ? '?'.http_build_query($chip['query']) : '' }}"
+               wire:navigate.hover
+               data-admin-directory-link
                class="inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:shadow-sm {{ $chipTone[$chip['tone']] }} {{ $activeChip === $chip['key'] ? 'ring-2 ring-blue-500' : '' }}">
                 {{ $chip['label'] }}
                 <span class="rounded-full bg-white/80 px-2 py-0.5 text-[11px]">{{ $chip['count'] }}</span>
@@ -57,20 +59,20 @@
     </div>
 
     {{-- Search and filters --}}
-    <x-admin.filter action="/admin/students" grid-class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6" :has-filters="$hasFilters" :per-page="$perPage" :sort-options="$sortOptions">
+    <x-admin.filter action="/admin/students" grid-class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6" :has-filters="$hasFilters" :per-page="$perPage" :sort-options="$sortOptions" :directory="true">
             <div class="relative lg:col-span-2">
                 <i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-400"></i>
                 <input type="search" name="q" value="{{ request('q') }}" placeholder="Search name, matric or email" class="{{ $inputClass }} pl-9">
             </div>
 
-            <select name="course" onchange="this.form.submit()" class="{{ $inputClass }}">
+            <select name="course" class="{{ $inputClass }}">
                 <option value="">All courses</option>
                 @foreach($courses as $course)
                     <option value="{{ $course }}" {{ request('course') === $course ? 'selected' : '' }}>{{ $course }}</option>
                 @endforeach
             </select>
 
-            <select name="lecturer" onchange="this.form.submit()" class="{{ $inputClass }}">
+            <select name="lecturer" class="{{ $inputClass }}">
                 <option value="">All lecturers</option>
                 <option value="none" {{ request('lecturer') === 'none' ? 'selected' : '' }}>Unassigned</option>
                 @foreach($lecturers as $lecturer)
@@ -78,7 +80,7 @@
                 @endforeach
             </select>
 
-            <select name="supervisor" onchange="this.form.submit()" class="{{ $inputClass }}">
+            <select name="supervisor" class="{{ $inputClass }}">
                 <option value="">All supervisors</option>
                 <option value="none" {{ request('supervisor') === 'none' ? 'selected' : '' }}>Unassigned</option>
                 @foreach($supervisors as $supervisor)
@@ -86,7 +88,7 @@
                 @endforeach
             </select>
 
-            <select name="status" onchange="this.form.submit()" class="{{ $inputClass }}">
+            <select name="status" class="{{ $inputClass }}">
                 <option value="">Any internship status</option>
                 <option value="in_progress" {{ request('status') === 'in_progress' ? 'selected' : '' }}>In progress</option>
                 <option value="not_started" {{ request('status') === 'not_started' ? 'selected' : '' }}>Not started</option>
@@ -95,6 +97,7 @@
             </select>
     </x-admin.filter>
 
+    <div data-admin-directory-page class="space-y-5">
     {{-- Bulk actions (appears once rows are ticked) --}}
     <x-admin.bulk-actions :action="'/admin/students/bulk?'.http_build_query(request()->except('page'))" :input-class="$inputClass" noun="students" :total="$students->total()">
         <x-slot:actions>
@@ -252,7 +255,7 @@
                             <td colspan="8" class="px-4 py-10 text-center text-slate-500">
                                 No students found.
                                 @if($hasFilters)
-                                    <a href="/admin/students" class="font-semibold text-blue-600 hover:underline">Clear filters</a>
+                                    <a href="/admin/students" wire:navigate.hover data-admin-directory-link class="font-semibold text-blue-600 hover:underline">Clear filters</a>
                                 @endif
                             </td>
                         </tr>
@@ -263,9 +266,10 @@
     </div>
 
     <div class="flex justify-end">
-        {{ $students->links() }}
+        {{ $students->links('components.admin.pagination', ['asyncDirectory' => true]) }}
     </div>
-</div>
+    </div>
+</x-admin.directory-filter-shell>
 
 @include('components.admin.bulk-actions-script')
 @endsection

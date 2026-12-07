@@ -10,6 +10,7 @@ use App\Models\Attendance;
 use App\Models\Logbook;
 use App\Services\AttachmentStorage;
 use App\Services\GeminiDraftService;
+use App\Services\LogbookTaskParser;
 use App\Services\WeekPlanner;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -74,6 +75,7 @@ class LogbookController extends Controller
             'role' => $role,
             'company' => optional($student->supervisor)->company_name,
             'notes' => $notes,
+            'format' => $data['format'] ?? 'paragraph',
             'week' => $week,
             'date' => $date,
             'previous' => $previous,
@@ -89,7 +91,11 @@ class LogbookController extends Controller
         return response()->json($result);
     }
 
-    public function store(StoreLogbookRequest $request, AttachmentStorage $storage)
+    public function store(
+        StoreLogbookRequest $request,
+        AttachmentStorage $storage,
+        LogbookTaskParser $taskParser
+    )
     {
         $student = Auth::guard('student')->user();
         $today = Carbon::now(Attendance::TIMEZONE)->startOfDay();
@@ -141,9 +147,10 @@ class LogbookController extends Controller
         if (isset($data['attachment'])) {
             $attachments[] = $data['attachment'];
         }
+        $taskAttachments = $data['task_attachments'] ?? [];
 
         try {
-            DB::transaction(function () use ($student, $data, $date, $storage, $attachments) {
+            DB::transaction(function () use ($student, $data, $date, $storage, $attachments, $taskAttachments, $taskParser) {
                 $logbook = $student->logbooks()->create([
                     'week_no' => $data['week_no'],
                     'title' => 'Week '.$data['week_no'],
@@ -153,15 +160,33 @@ class LogbookController extends Controller
                     'supervisor_status' => Logbook::SUPERVISOR_STATUS_PENDING,
                 ]);
 
-                foreach ($attachments as $file) {
+                $saveAttachment = function ($file, ?int $taskIndex = null) use ($storage, $logbook): void {
                     $stored = $storage->store($file);
 
                     Attachment::create([
                         'logbook_id' => $logbook->logbook_id,
+                        'task_index' => $taskIndex,
                         'file_name' => $stored['file_name'],
                         'file_path' => $stored['file_path'],
                         'upload_date' => now(),
                     ]);
+                };
+
+                foreach ($attachments as $file) {
+                    $saveAttachment($file);
+                }
+
+                $taskCount = count($taskParser->parse((string) $data['description']));
+                foreach ($taskAttachments as $taskIndex => $files) {
+                    if ((int) $taskIndex < 1 || (int) $taskIndex > $taskCount) {
+                        throw ValidationException::withMessages([
+                            'task_attachments' => 'Attach task images only to a numbered task in your description.',
+                        ]);
+                    }
+
+                    foreach ($files as $file) {
+                        $saveAttachment($file, (int) $taskIndex);
+                    }
                 }
             });
 

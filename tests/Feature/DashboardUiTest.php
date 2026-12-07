@@ -49,9 +49,9 @@ class DashboardUiTest extends TestCase
             ->assertSee('id="student-dashboard-livewire"', false)
             ->assertSee('id="stats-grid"', false)
             ->assertSee('Logbook entries')
-            ->assertSee('Attendance this month')
+            ->assertSee('Attendance')
             ->assertSee('Open tasks')
-            ->assertSee('Unread messages')
+            ->assertSee('Messages')
             ->assertSee('grid grid-cols-2 gap-3 xl:grid-cols-4', false)
             ->assertSee('px-3 py-2.5 text-left', false)
             ->assertSee('h-9 w-9 flex-none items-center justify-center rounded-xl', false)
@@ -241,9 +241,9 @@ class DashboardUiTest extends TestCase
         $response->assertSee('Smart eLogBook');
         $response->assertSee('Student Portal');
         $response->assertSee('Logbook entries');
-        $response->assertSee('Attendance this month');
+        $response->assertSee('Attendance');
         $response->assertSee('Open tasks');
-        $response->assertSee('Unread messages');
+        $response->assertSee('Messages');
         $response->assertSee('data-mobile-fold="deadlines"', false);
         $response->assertSee('data-mobile-fold="planner"', false);
         $response->assertSee('id="reminder-popup"', false);

@@ -276,23 +276,23 @@
 
         <section class="{{ $card }} p-4 sm:p-5">
             <h2 class="mb-3 flex items-center gap-2 text-base font-extrabold">
-                <i class="fa-solid fa-bolt text-[#2F5BFF]"></i>
+                <i class="fa-solid fa-bolt text-[#2A47B8]"></i>
                 Quick actions
             </h2>
             <div class="grid grid-cols-2 gap-2">
-                <a href="#new-entry" data-write-date="{{ $todayKey }}" class="flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-2xl bg-[#E8EFFF] p-2 text-center text-xs font-bold text-[#1F45D6] transition hover:brightness-95">
+                <a href="#new-entry" data-write-date="{{ $todayKey }}" class="flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-2xl bg-[#E5EBFC] p-2 text-center text-xs font-bold text-[#3B63E0] transition hover:brightness-95">
                     <i class="fa-solid fa-book-open text-lg"></i>
                     New logbook entry
                 </a>
-                <a href="/student/calendar" wire:navigate.hover class="flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-2xl bg-[#D1FAE5] p-2 text-center text-xs font-bold text-[#047857] transition hover:brightness-95">
+                <a href="/student/calendar" wire:navigate.hover class="flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-2xl bg-[#DDF3F1] p-2 text-center text-xs font-bold text-[#0E9F9E] transition hover:brightness-95">
                     <i class="fa-solid fa-calendar-days text-lg"></i>
                     View calendar
                 </a>
-                <a href="#new-entry" data-focus="attachment" class="flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-2xl bg-[#F0EAFF] p-2 text-center text-xs font-bold text-[#6D28D9] transition hover:brightness-95">
+                <a href="#new-entry" data-focus="attachment" class="flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-2xl bg-[#E9E9FE] p-2 text-center text-xs font-bold text-[#6366F1] transition hover:brightness-95">
                     <i class="fa-solid fa-cloud-arrow-up text-lg"></i>
                     Upload files
                 </a>
-                <a href="{{ $chatHref }}" wire:navigate.hover class="flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-2xl bg-[#FFF1E6] p-2 text-center text-xs font-bold text-[#C2410C] transition hover:brightness-95">
+                <a href="{{ $chatHref }}" wire:navigate.hover class="flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-2xl bg-[#E6E8EB] p-2 text-center text-xs font-bold text-[#64748B] transition hover:brightness-95">
                     <i class="fa-solid fa-comments text-lg"></i>
                     Chat with supervisor
                 </a>
@@ -416,10 +416,10 @@
         <section class="{{ $card }} p-4 sm:p-5">
             <div class="mb-2 flex items-center justify-between gap-3">
                 <h2 class="flex items-center gap-2 text-base font-extrabold">
-                    <i class="fa-solid fa-wave-square text-[#2F5BFF]"></i>
+                    <i class="fa-solid fa-wave-square text-[#2A47B8]"></i>
                     Recent activities
                 </h2>
-                <a href="/student/logbooks" wire:navigate.hover class="whitespace-nowrap text-xs font-bold text-[#1F45D6] hover:underline">View all</a>
+                <a href="/student/logbooks" wire:navigate.hover class="whitespace-nowrap text-xs font-bold text-[#3B63E0] hover:underline">View all</a>
             </div>
             @forelse ($recentActivities as $activity)
                 <a href="{{ $activity['href'] }}" wire:navigate.hover class="flex items-center gap-3 border-t border-[#EDF0F7] py-2.5 first:border-0">

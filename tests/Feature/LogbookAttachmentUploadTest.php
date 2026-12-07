@@ -78,6 +78,142 @@ class LogbookAttachmentUploadTest extends TestCase
         $this->assertDatabaseHas('attachments', ['file_name' => 'work-proof.png']);
     }
 
+    public function test_student_can_associate_photos_with_tasks_or_leave_them_at_the_bottom(): void
+    {
+        $student = $this->createStudent();
+
+        $this->mock(AttachmentStorage::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('store')
+                ->times(3)
+                ->andReturn(
+                    ['file_name' => 'bottom-photo.jpg', 'file_path' => 'https://example.test/bottom-photo.jpg'],
+                    ['file_name' => 'task-one.jpg', 'file_path' => 'https://example.test/task-one.jpg'],
+                    ['file_name' => 'task-two.jpg', 'file_path' => 'https://example.test/task-two.jpg'],
+                );
+        });
+
+        $this->actingAs($student, 'student')
+            ->post('/student/logbook/store', [
+                'week_no' => 1,
+                'description' => "1. Prepare the presentation slides.\n2. Present them to my supervisor.",
+                'activity_date' => Carbon::now(Attendance::TIMEZONE)->toDateString(),
+                'attachments' => [
+                    UploadedFile::fake()->image('bottom-photo.jpg'),
+                ],
+                'task_attachments' => [
+                    1 => [UploadedFile::fake()->image('task-one.jpg')],
+                    2 => [UploadedFile::fake()->image('task-two.jpg')],
+                ],
+            ], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJson(['message' => 'Log entry created successfully.']);
+
+        $this->assertDatabaseHas('attachments', [
+            'file_name' => 'bottom-photo.jpg',
+            'task_index' => null,
+        ]);
+        $this->assertDatabaseHas('attachments', [
+            'file_name' => 'task-one.jpg',
+            'task_index' => 1,
+        ]);
+        $this->assertDatabaseHas('attachments', [
+            'file_name' => 'task-two.jpg',
+            'task_index' => 2,
+        ]);
+    }
+
+    public function test_task_photos_require_a_matching_numbered_task(): void
+    {
+        $student = $this->createStudent();
+
+        $response = $this->actingAs($student, 'student')
+            ->post('/student/logbook/store', [
+                'week_no' => 1,
+                'description' => 'Completed the assigned project work today.',
+                'activity_date' => Carbon::now(Attendance::TIMEZONE)->toDateString(),
+                'task_attachments' => [
+                    1 => [UploadedFile::fake()->image('task-one.jpg')],
+                ],
+            ], ['Accept' => 'application/json']);
+
+        $this->assertSame(302, $response->status());
+        $errors = session('errors');
+        $this->assertIsArray($errors);
+        $this->assertSame(
+            'Attach task images only to a numbered task in your description.',
+            $errors['default']['messages']['task_attachments'][0] ?? null
+        );
+    }
+
+    public function test_task_and_bottom_attachments_share_the_five_file_limit(): void
+    {
+        $student = $this->createStudent();
+        $attachments = [];
+        for ($index = 1; $index <= 5; $index++) {
+            $attachments[] = UploadedFile::fake()->image('bottom-'.$index.'.jpg');
+        }
+
+        $response = $this->actingAs($student, 'student')
+            ->post('/student/logbook/store', [
+                'week_no' => 1,
+                'description' => "1. Prepare the presentation slides.\n2. Present them to my supervisor.",
+                'activity_date' => Carbon::now(Attendance::TIMEZONE)->toDateString(),
+                'attachments' => $attachments,
+                'task_attachments' => [
+                    1 => [UploadedFile::fake()->image('task-one.jpg')],
+                ],
+            ], ['Accept' => 'application/json']);
+
+        $this->assertSame(302, $response->status());
+        $errors = session('errors');
+        $this->assertIsArray($errors);
+        $this->assertSame(
+            'You can upload up to 5 files total, including task images.',
+            $errors['default']['messages']['attachments'][0] ?? null
+        );
+    }
+
+    public function test_student_can_add_a_task_photo_while_editing_a_numbered_entry(): void
+    {
+        $student = $this->createStudent();
+        $logbook = Logbook::create([
+            'student_id' => $student->student_id,
+            'week_no' => 1,
+            'title' => 'Week 1',
+            'description' => "1. Prepare the presentation slides.\n2. Present them to my supervisor.",
+            'activity_date' => Carbon::now(Attendance::TIMEZONE)->toDateString(),
+            'status' => Logbook::STATUS_PENDING,
+            'supervisor_status' => Logbook::SUPERVISOR_STATUS_REVISION_REQUESTED,
+        ]);
+
+        $this->mock(AttachmentStorage::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('store')
+                ->once()
+                ->andReturn([
+                    'file_name' => 'task-two.jpg',
+                    'file_path' => 'https://example.test/task-two.jpg',
+                ]);
+        });
+
+        $this->actingAs($student, 'student')
+            ->post('/student/logbook/update/'.$logbook->logbook_id, [
+                'week_no' => 1,
+                'description' => $logbook->description,
+                'activity_date' => $logbook->activity_date,
+                'task_attachments' => [
+                    2 => [UploadedFile::fake()->image('task-two.jpg')],
+                ],
+            ], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJson(['message' => 'Entry updated and sent back for review. 1 attachment uploaded.']);
+
+        $this->assertDatabaseHas('attachments', [
+            'logbook_id' => $logbook->logbook_id,
+            'file_name' => 'task-two.jpg',
+            'task_index' => 2,
+        ]);
+    }
+
     public function test_student_can_update_an_entry_with_a_camera_photo_over_five_megabytes(): void
     {
         $student = $this->createStudent();
