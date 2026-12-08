@@ -7,7 +7,7 @@
             type="submit"
             form="calendar-note-form"
             wire:loading.attr="disabled"
-            wire:target="save"
+            wire:target="save, images"
             class="rounded-lg bg-[#3158D8] px-3 py-1.5 text-[10px] font-bold text-white hover:bg-blue-700 disabled:cursor-wait disabled:opacity-60"
         >
             <span wire:loading.remove wire:target="save">Save Note</span>
@@ -33,7 +33,7 @@
             class="w-full resize-y rounded-xl border border-[#DCE3F0] p-3 text-xs leading-5 text-[#334155] placeholder:text-slate-400 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100"
             wire:ignore
         ></textarea>
-        <label class="mt-2 flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-blue-200 bg-blue-50/60 px-3 text-center text-[10px] font-semibold text-blue-700 hover:bg-blue-50">
+        <label wire:ignore class="mt-2 flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-blue-200 bg-blue-50/60 px-3 text-center text-[10px] font-semibold text-blue-700 hover:bg-blue-50">
             <i class="fa-solid fa-cloud-arrow-up text-base"></i>
             <span>Upload images <span data-image-count class="block font-normal text-slate-500">Select up to 5 images, max 10 MB each</span></span>
             <input type="file" name="images[]" accept="image/*" multiple class="sr-only" wire:model="images">
@@ -63,5 +63,5 @@
         @endif
     </form>
 
-    <div data-daily-images class="mt-2 grid grid-cols-3 gap-2"></div>
+    <div data-daily-images class="mt-2 grid grid-cols-3 gap-2" wire:ignore></div>
 </section>

@@ -80,6 +80,7 @@ Route::middleware('auth:student')->group(function () {
 
     Route::get('/student/calendar', [StudentCalendarController::class, 'index']);
     Route::post('/student/calendar/daily-notes', [StudentCalendarController::class, 'saveDailyNote']);
+    Route::delete('/student/calendar/daily-note-images', [StudentCalendarController::class, 'deleteDailyNoteImages']);
     Route::delete('/student/calendar/daily-note-images/{image}', [StudentCalendarController::class, 'deleteDailyNoteImage'])
         ->whereNumber('image');
 

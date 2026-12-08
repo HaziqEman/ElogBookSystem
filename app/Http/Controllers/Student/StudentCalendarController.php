@@ -189,6 +189,7 @@ class StudentCalendarController extends Controller
 
         try {
             $storage->delete(new Attachment(['file_path' => $image->file_path]));
+            $date = $image->dailyNote->note_date->toDateString();
             $image->delete();
         } catch (\Throwable $e) {
             Log::error('Calendar daily note image deletion failed: '.$e->getMessage(), [
@@ -197,11 +198,64 @@ class StudentCalendarController extends Controller
                 'exception' => $e,
             ]);
 
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'The image could not be removed. Please try again.'], 500);
+            }
+
             return back()->with('error', 'The image could not be removed. Please try again.');
         }
 
-        return redirect($this->calendarUrl($image->dailyNote->note_date->toDateString()))
-            ->with('success', 'Image removed.');
+        if ($request->expectsJson()) {
+            return response()->json([
+                'deleted' => [[
+                    'id' => $image->daily_note_image_id,
+                    'date' => $date,
+                ]],
+            ]);
+        }
+
+        return redirect($this->calendarUrl($date))->with('success', 'Image removed.');
+    }
+
+    public function deleteDailyNoteImages(Request $request, AttachmentStorage $storage)
+    {
+        $validated = $request->validate([
+            'image_ids' => ['required', 'array', 'min:1', 'max:50'],
+            'image_ids.*' => ['required', 'integer', 'distinct', 'min:1'],
+        ]);
+        $student = Auth::guard('student')->user();
+        $images = CalendarDailyNoteImage::whereHas('dailyNote', fn ($query) => $query
+            ->where('student_id', $student->student_id))
+            ->whereIn('daily_note_image_id', $validated['image_ids'])
+            ->with('dailyNote')
+            ->get();
+
+        abort_unless($images->count() === count($validated['image_ids']), 404);
+
+        $deleted = [];
+        foreach ($images as $image) {
+            try {
+                $storage->delete(new Attachment(['file_path' => $image->file_path]));
+                $image->delete();
+                $deleted[] = [
+                    'id' => $image->daily_note_image_id,
+                    'date' => $image->dailyNote->note_date->toDateString(),
+                ];
+            } catch (\Throwable $e) {
+                Log::error('Calendar daily note image deletion failed: '.$e->getMessage(), [
+                    'student_id' => $student->student_id,
+                    'daily_note_image_id' => $image->daily_note_image_id,
+                    'exception' => $e,
+                ]);
+
+                return response()->json([
+                    'message' => 'Some images could not be removed. Please try again.',
+                    'deleted' => $deleted,
+                ], 500);
+            }
+        }
+
+        return response()->json(['deleted' => $deleted]);
     }
 
     private function selectedDate(Request $request, Carbon $month, Carbon $today): string
