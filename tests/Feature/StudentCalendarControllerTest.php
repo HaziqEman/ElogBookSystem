@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Livewire\Student\CalendarNoteForm;
+use App\Models\Attachment;
 use App\Models\Attendance;
 use App\Models\CalendarDailyNote;
 use App\Models\Lecturer;
@@ -126,6 +127,8 @@ class StudentCalendarControllerTest extends TestCase
         $this->actingAs($student, 'student');
 
         Livewire::test(CalendarNoteForm::class, ['selectedDate' => $date])
+            ->assertSee('wire:ignore class="mt-2 flex min-h-14', false)
+            ->assertSee('data-daily-images class="mt-2 grid grid-cols-3 gap-2" wire:ignore', false)
             ->set('images', [UploadedFile::fake()->image('whiteboard.png')])
             ->call('save', $date, 'Review the whiteboard with my supervisor.')
             ->assertHasNoErrors()
@@ -139,6 +142,106 @@ class StudentCalendarControllerTest extends TestCase
         $this->assertSame('Review the whiteboard with my supervisor.', $note->body);
         $this->assertCount(1, $note->images);
         $this->assertSame('uploads/whiteboard.png', $note->images->first()->file_path);
+    }
+
+    public function test_student_can_delete_one_calendar_note_image_without_a_redirect(): void
+    {
+        $student = $this->createStudent();
+        $note = CalendarDailyNote::create([
+            'student_id' => $student->student_id,
+            'note_date' => '2026-11-25',
+            'body' => 'Daily note',
+        ]);
+        $image = $note->images()->create([
+            'file_name' => 'whiteboard.png',
+            'file_path' => 'uploads/whiteboard.png',
+        ]);
+        $storage = \Mockery::mock(AttachmentStorage::class);
+        $storage->shouldReceive('delete')
+            ->once()
+            ->with(\Mockery::on(fn (Attachment $attachment) => $attachment->file_path === 'uploads/whiteboard.png'));
+        $this->app->instance(AttachmentStorage::class, $storage);
+
+        $this->actingAs($student, 'student')
+            ->deleteJson('/student/calendar/daily-note-images/'.$image->daily_note_image_id)
+            ->assertOk()
+            ->assertJsonPath('deleted.0.id', $image->daily_note_image_id)
+            ->assertJsonPath('deleted.0.date', '2026-11-25');
+
+        $this->assertDatabaseMissing('calendar_daily_note_images', [
+            'daily_note_image_id' => $image->daily_note_image_id,
+        ]);
+    }
+
+    public function test_student_can_bulk_delete_own_calendar_note_images_but_not_another_students(): void
+    {
+        $student = $this->createStudent();
+        $otherStudent = $this->createStudent('OTHER002');
+        $ownNote = CalendarDailyNote::create([
+            'student_id' => $student->student_id,
+            'note_date' => '2026-11-25',
+            'body' => 'My note',
+        ]);
+        $ownImages = collect(['one.png', 'two.png'])->map(fn ($name) => $ownNote->images()->create([
+            'file_name' => $name,
+            'file_path' => 'uploads/'.$name,
+        ]));
+        $otherNote = CalendarDailyNote::create([
+            'student_id' => $otherStudent->student_id,
+            'note_date' => '2026-11-25',
+            'body' => 'Another student note',
+        ]);
+        $otherImage = $otherNote->images()->create([
+            'file_name' => 'private.png',
+            'file_path' => 'uploads/private.png',
+        ]);
+        $storage = \Mockery::mock(AttachmentStorage::class);
+        $storage->shouldReceive('delete')->twice();
+        $this->app->instance(AttachmentStorage::class, $storage);
+
+        $this->actingAs($student, 'student')
+            ->deleteJson('/student/calendar/daily-note-images', [
+                'image_ids' => $ownImages->pluck('daily_note_image_id')->all(),
+            ])
+            ->assertOk()
+            ->assertJsonCount(2, 'deleted');
+
+        foreach ($ownImages as $image) {
+            $this->assertDatabaseMissing('calendar_daily_note_images', [
+                'daily_note_image_id' => $image->daily_note_image_id,
+            ]);
+        }
+        $this->assertDatabaseHas('calendar_daily_note_images', [
+            'daily_note_image_id' => $otherImage->daily_note_image_id,
+        ]);
+    }
+
+    public function test_bulk_calendar_note_image_delete_rejects_images_owned_by_another_student(): void
+    {
+        $student = $this->createStudent();
+        $otherStudent = $this->createStudent('OTHER003');
+        $otherNote = CalendarDailyNote::create([
+            'student_id' => $otherStudent->student_id,
+            'note_date' => '2026-11-25',
+            'body' => 'Another student note',
+        ]);
+        $otherImage = $otherNote->images()->create([
+            'file_name' => 'private.png',
+            'file_path' => 'uploads/private.png',
+        ]);
+        $storage = \Mockery::mock(AttachmentStorage::class);
+        $storage->shouldNotReceive('delete');
+        $this->app->instance(AttachmentStorage::class, $storage);
+
+        $this->actingAs($student, 'student')
+            ->deleteJson('/student/calendar/daily-note-images', [
+                'image_ids' => [$otherImage->daily_note_image_id],
+            ])
+            ->assertNotFound();
+
+        $this->assertDatabaseHas('calendar_daily_note_images', [
+            'daily_note_image_id' => $otherImage->daily_note_image_id,
+        ]);
     }
 
     public function test_student_can_only_view_their_own_daily_notes_and_tasks_keep_the_selected_date(): void

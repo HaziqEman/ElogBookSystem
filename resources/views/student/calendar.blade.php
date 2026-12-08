@@ -340,6 +340,7 @@
                 ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
             let pendingImages = [];
             let savedImages = [];
+            let selectedSavedImageIds = new Set();
             let activeDate = null;
 
             function updateImageHint() {
@@ -424,6 +425,7 @@
                         pendingImages.forEach(image => URL.revokeObjectURL(image.previewUrl));
                         pendingImages = [];
                         savedImages = payload.images;
+                        selectedSavedImageIds.clear();
                         imageInput.value = '';
                         imageError.textContent = '';
                         imageError.classList.add('hidden');
@@ -456,19 +458,33 @@
             }
 
             function renderImages(images, date) {
+                const selectedCount = selectedSavedImageIds.size;
                 const savedMarkup = images.map(image => `
                     <div class="relative aspect-square overflow-hidden rounded-lg border border-slate-200">
                         <button type="button" data-image-preview="${esc(image.url)}" data-image-name="${esc(image.name)}" aria-label="Preview ${esc(image.name)}" class="block h-full w-full text-left">
                             <img src="${esc(image.url)}" alt="${esc(image.name)}" loading="lazy" class="h-full w-full object-cover">
                             <span class="absolute inset-x-0 bottom-0 truncate bg-slate-900/65 px-1.5 py-1 text-[9px] text-white">${esc(image.name)}</span>
                         </button>
+                        <label class="absolute left-1 top-1 z-10 flex h-5 w-5 cursor-pointer items-center justify-center rounded bg-white/90 shadow-sm" aria-label="Select ${esc(image.name)} for deletion">
+                            <input type="checkbox" data-select-saved-image="${image.id}" ${selectedSavedImageIds.has(String(image.id)) ? 'checked' : ''} class="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+                        </label>
                         <form action="/student/calendar/daily-note-images/${image.id}" method="POST" class="absolute right-1 top-1">
                             <input type="hidden" name="_token" value="${esc(csrf)}">
                             <input type="hidden" name="_method" value="DELETE">
                             <input type="hidden" name="note_date" value="${esc(date)}">
-                            <button type="submit" aria-label="Delete saved image ${esc(image.name)}" title="Delete saved image" class="flex h-5 w-5 items-center justify-center rounded-full bg-white/75 text-[9px] text-slate-500 shadow-sm transition hover:bg-white hover:text-rose-500"><i class="fa-solid fa-xmark"></i></button>
+                            <button type="submit" data-delete-saved-image aria-label="Delete saved image ${esc(image.name)}" title="Delete saved image" class="flex h-5 w-5 items-center justify-center rounded-full bg-white/75 text-[9px] text-slate-500 shadow-sm transition hover:bg-white hover:text-rose-500"><i class="fa-solid fa-xmark"></i></button>
                         </form>
                     </div>`).join('');
+                const toolbarMarkup = images.length ? `
+                    <div class="col-span-3 flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2 py-1.5">
+                        <label class="flex cursor-pointer items-center gap-1.5 text-[10px] font-semibold text-slate-600">
+                            <input type="checkbox" data-select-all-saved-images ${selectedCount === images.length ? 'checked' : ''} class="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+                            Select all
+                        </label>
+                        <button type="button" data-delete-selected-images ${selectedCount ? '' : 'disabled'} class="rounded-md bg-rose-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50">
+                            Delete selected${selectedCount ? ` (${selectedCount})` : ''}
+                        </button>
+                    </div>` : '';
                 const pendingMarkup = pendingImages.map((image, index) => `
                     <div class="relative aspect-square overflow-hidden rounded-lg border border-blue-300 ring-1 ring-blue-100">
                         <button type="button" data-image-preview="${esc(image.previewUrl)}" data-image-name="${esc(image.file.name)}" aria-label="Preview ${esc(image.file.name)}" class="block h-full w-full text-left">
@@ -478,7 +494,64 @@
                         <span class="absolute left-1 top-1 rounded bg-blue-600 px-1.5 py-0.5 text-[8px] font-bold text-white">Pending</span>
                         <button type="button" data-remove-pending-image="${index}" aria-label="Remove ${esc(image.file.name)} from pending uploads" title="Remove image" class="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-white/75 text-[9px] text-slate-500 shadow-sm transition hover:bg-white hover:text-rose-500"><i class="fa-solid fa-xmark"></i></button>
                     </div>`).join('');
-                imagesBox.innerHTML = savedMarkup + pendingMarkup;
+                imagesBox.innerHTML = toolbarMarkup + savedMarkup + pendingMarkup;
+            }
+
+            function applyDeletedImages(deleted) {
+                if (!Array.isArray(deleted) || deleted.length === 0) return;
+
+                deleted.forEach(item => selectedSavedImageIds.delete(String(item.id)));
+                savedImages = savedImages.filter(image =>
+                    !deleted.some(item => String(item.id) === String(image.id)));
+                renderImages(savedImages, activeDate);
+
+                const affectedDates = new Set(deleted.map(item => item.date));
+                affectedDates.forEach(date => {
+                    const cell = Array.from(document.querySelectorAll('[data-calendar-day]'))
+                        .find(dayCell => dayCell.dataset.date === date);
+                    if (!cell) return;
+
+                    const day = JSON.parse(cell.dataset.day);
+                    day.images = day.images.filter(image =>
+                        !deleted.some(item => item.date === date && String(item.id) === String(image.id)));
+                    cell.dataset.day = JSON.stringify(day);
+                    updateNoteEvent(cell, day.note || '', day.images);
+                });
+                filterEvents();
+            }
+
+            async function sendImageDelete(url, ids) {
+                const response = await fetch(url, {
+                    method: 'DELETE',
+                    headers: {
+                        'Accept': 'application/json',
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': csrf
+                    },
+                    body: url.endsWith('/daily-note-images')
+                        ? JSON.stringify({ image_ids: ids })
+                        : undefined
+                });
+                const result = await response.json().catch(() => ({}));
+                applyDeletedImages(result.deleted);
+
+                if (!response.ok) {
+                    throw new Error(result.message || 'The selected images could not be removed.');
+                }
+
+                if (window.asyncToast) {
+                    window.asyncToast(ids.length === 1 ? 'Image removed.' : 'Selected images removed.', 'success');
+                }
+            }
+
+            function showImageDeleteError(error) {
+                renderImages(savedImages, activeDate);
+                if (window.asyncToast) {
+                    window.asyncToast(error.message, 'error');
+                } else {
+                    imageError.textContent = error.message;
+                    imageError.classList.remove('hidden');
+                }
             }
 
             function closeLightbox() {
@@ -508,6 +581,7 @@
             function openDay(day, scrollToPanel = false) {
                 if (activeDate !== day.date) {
                     clearPendingImages();
+                    selectedSavedImageIds.clear();
                 }
                 activeDate = day.date;
                 title.textContent = day.label;
@@ -593,6 +667,28 @@
             });
 
             imagesBox.addEventListener('click', event => {
+                const deleteSelected = event.target.closest('[data-delete-selected-images]');
+                if (deleteSelected) {
+                    const ids = Array.from(selectedSavedImageIds);
+                    if (!ids.length) return;
+
+                    deleteSelected.disabled = true;
+                    sendImageDelete('/student/calendar/daily-note-images', ids)
+                        .catch(showImageDeleteError);
+
+                    return;
+                }
+
+                const deleteForm = event.target.closest('form[action*="/daily-note-images/"]');
+                if (deleteForm && event.target.closest('[data-delete-saved-image]')) {
+                    event.preventDefault();
+                    const imageId = deleteForm.action.split('/').pop();
+                    event.target.closest('[data-delete-saved-image]').disabled = true;
+                    sendImageDelete(deleteForm.action, [imageId]).catch(showImageDeleteError);
+
+                    return;
+                }
+
                 const button = event.target.closest('[data-remove-pending-image]');
                 if (button) {
                     const index = Number(button.dataset.removePendingImage);
@@ -610,6 +706,23 @@
                 const preview = event.target.closest('[data-image-preview]');
                 if (preview) {
                     openLightbox(preview.dataset.imagePreview, preview.dataset.imageName);
+                }
+            });
+
+            imagesBox.addEventListener('change', event => {
+                const checkbox = event.target;
+                if (checkbox.matches('[data-select-saved-image]')) {
+                    if (checkbox.checked) {
+                        selectedSavedImageIds.add(checkbox.dataset.selectSavedImage);
+                    } else {
+                        selectedSavedImageIds.delete(checkbox.dataset.selectSavedImage);
+                    }
+                    renderImages(savedImages, activeDate);
+                } else if (checkbox.matches('[data-select-all-saved-images]')) {
+                    selectedSavedImageIds = checkbox.checked
+                        ? new Set(savedImages.map(image => String(image.id)))
+                        : new Set();
+                    renderImages(savedImages, activeDate);
                 }
             });
 
