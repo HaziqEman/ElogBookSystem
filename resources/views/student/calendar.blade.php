@@ -290,7 +290,12 @@
                     </div>
                     <div class="flex gap-2 border-t border-[#EDF0F7] bg-[#FAFBFE] p-3">
                         <button type="button" data-calendar-close class="min-h-10 flex-1 rounded-xl border border-[#CBD3E3] bg-white text-xs font-bold text-slate-600 hover:bg-slate-50">Close</button>
-                        <button type="submit" form="calendar-note-form" class="min-h-10 flex-1 rounded-xl bg-[#3158D8] text-xs font-bold text-white hover:bg-blue-700">Save Changes</button>
+                        <button
+                            type="submit"
+                            form="calendar-note-form"
+                            data-calendar-note-save
+                            class="min-h-10 flex-1 rounded-xl bg-[#3158D8] text-xs font-bold text-white hover:bg-blue-700 disabled:cursor-wait disabled:opacity-60"
+                        >Save Changes</button>
                     </div>
                 </div>
             </aside>
@@ -317,6 +322,36 @@
         </div>
     </div>
 
+    <div
+        id="calendar-delete-confirmation"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="calendar-delete-title"
+        aria-describedby="calendar-delete-message"
+        tabindex="-1"
+        class="fixed inset-0 z-[90] hidden items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm"
+    >
+        <div class="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-900/10">
+            <div class="flex items-start gap-3 p-5">
+                <span class="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-rose-50 text-rose-600">
+                    <i class="fa-regular fa-trash-can"></i>
+                </span>
+                <div class="min-w-0 flex-1">
+                    <h2 id="calendar-delete-title" class="text-sm font-extrabold text-slate-900">Delete image?</h2>
+                    <p id="calendar-delete-message" class="mt-1 text-xs leading-5 text-slate-600"></p>
+                </div>
+                <button type="button" data-delete-cancel aria-label="Cancel deletion" class="flex h-7 w-7 flex-none items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div data-delete-preview-list class="grid grid-cols-4 gap-2 px-5 pb-5"></div>
+            <div class="flex justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3">
+                <button type="button" data-delete-cancel class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-60">Cancel</button>
+                <button type="button" data-delete-confirm class="rounded-lg bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:cursor-wait disabled:opacity-60">Delete image</button>
+            </div>
+        </div>
+    </div>
+
     <script>
         (() => {
             const panel = document.getElementById('calendar-daily-panel');
@@ -325,6 +360,7 @@
             const noteDate = panel.querySelector('[data-selected-date]');
             const noteForm = panel.querySelector('#calendar-note-form');
             const imageInput = noteForm.querySelector('input[name="images[]"]');
+            const calendarNoteSaveButton = document.querySelector('[data-calendar-note-save]');
             const taskDate = panel.querySelector('[data-task-date]');
             const tasksBox = panel.querySelector('[data-daily-tasks]');
             const imagesBox = panel.querySelector('[data-daily-images]');
@@ -335,6 +371,12 @@
             const lightbox = document.getElementById('calendar-image-lightbox');
             const lightboxImage = lightbox.querySelector('[data-lightbox-image]');
             const lightboxCaption = lightbox.querySelector('[data-lightbox-caption]');
+            const deleteDialog = document.getElementById('calendar-delete-confirmation');
+            const deleteDialogTitle = deleteDialog.querySelector('#calendar-delete-title');
+            const deleteDialogMessage = deleteDialog.querySelector('#calendar-delete-message');
+            const deleteDialogPreviewList = deleteDialog.querySelector('[data-delete-preview-list]');
+            const deleteDialogCancelButtons = deleteDialog.querySelectorAll('[data-delete-cancel]');
+            const deleteDialogConfirm = deleteDialog.querySelector('[data-delete-confirm]');
             const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
             const esc = value => String(value ?? '').replace(/[&<>"']/g, char =>
                 ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -342,6 +384,7 @@
             let savedImages = [];
             let selectedSavedImageIds = new Set();
             let activeDate = null;
+            let pendingImageDeletion = null;
 
             function updateImageHint() {
                 imageCount.textContent = pendingImages.length
@@ -554,6 +597,78 @@
                 }
             }
 
+            function openImageDeleteDialog(url, ids, trigger) {
+                const images = savedImages.filter(image =>
+                    ids.some(id => String(id) === String(image.id)));
+                if (!images.length) return;
+
+                pendingImageDeletion = { url, ids, trigger, images, deleting: false };
+                deleteDialogTitle.textContent = ids.length === 1
+                    ? 'Delete this image?'
+                    : `Delete ${ids.length} images?`;
+                deleteDialogMessage.textContent = ids.length === 1
+                    ? 'This image will be permanently removed from your daily note.'
+                    : `These ${ids.length} images will be permanently removed from your daily note.`;
+                deleteDialogConfirm.textContent = ids.length === 1
+                    ? 'Delete image'
+                    : `Delete ${ids.length} images`;
+                deleteDialogPreviewList.innerHTML = images.slice(0, 4).map(image => `
+                    <div class="min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+                        <img src="${esc(image.url)}" alt="" class="aspect-square w-full object-cover">
+                        <p class="truncate px-1.5 py-1 text-[9px] font-semibold text-slate-600">${esc(image.name)}</p>
+                    </div>`).join('');
+                if (images.length > 4) {
+                    deleteDialogPreviewList.insertAdjacentHTML('beforeend', `
+                        <button
+                            type="button"
+                            data-delete-preview-more
+                            aria-label="Show the remaining ${images.length - 4} images"
+                            class="flex aspect-square flex-col items-center justify-center rounded-lg bg-slate-100 text-xs font-bold text-slate-600 transition hover:bg-blue-50 hover:text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-400"
+                        >+${images.length - 4} more<span class="mt-1 text-[9px] font-semibold">View</span></button>`);
+                }
+
+                deleteDialog.classList.replace('hidden', 'flex');
+                document.body.classList.add('overflow-hidden');
+                deleteDialogCancelButtons[0].focus();
+            }
+
+            function closeImageDeleteDialog() {
+                if (pendingImageDeletion?.deleting) return;
+
+                const trigger = pendingImageDeletion?.trigger;
+                pendingImageDeletion = null;
+                deleteDialog.classList.replace('flex', 'hidden');
+                deleteDialogPreviewList.innerHTML = '';
+                deleteDialogConfirm.disabled = false;
+                deleteDialogConfirm.textContent = 'Delete image';
+                deleteDialogCancelButtons.forEach(button => {
+                    button.disabled = false;
+                });
+                document.body.classList.remove('overflow-hidden');
+                if (trigger?.isConnected) trigger.focus();
+            }
+
+            async function confirmImageDeletion() {
+                if (!pendingImageDeletion || pendingImageDeletion.deleting) return;
+
+                pendingImageDeletion.deleting = true;
+                deleteDialogConfirm.disabled = true;
+                deleteDialogConfirm.textContent = 'Deleting...';
+                deleteDialogCancelButtons.forEach(button => {
+                    button.disabled = true;
+                });
+
+                try {
+                    await sendImageDelete(pendingImageDeletion.url, pendingImageDeletion.ids);
+                    pendingImageDeletion.deleting = false;
+                    closeImageDeleteDialog();
+                } catch (error) {
+                    pendingImageDeletion.deleting = false;
+                    closeImageDeleteDialog();
+                    showImageDeleteError(error);
+                }
+            }
+
             function closeLightbox() {
                 lightbox.classList.replace('flex', 'hidden');
                 lightboxImage.src = '';
@@ -666,15 +781,21 @@
                 renderImages(savedImages, activeDate);
             });
 
+            imageInput.addEventListener('livewire-upload-start', () => {
+                calendarNoteSaveButton.disabled = true;
+            });
+            ['livewire-upload-finish', 'livewire-upload-error', 'livewire-upload-cancel'].forEach(eventName => {
+                imageInput.addEventListener(eventName, () => {
+                    calendarNoteSaveButton.disabled = false;
+                });
+            });
+
             imagesBox.addEventListener('click', event => {
                 const deleteSelected = event.target.closest('[data-delete-selected-images]');
                 if (deleteSelected) {
                     const ids = Array.from(selectedSavedImageIds);
                     if (!ids.length) return;
-
-                    deleteSelected.disabled = true;
-                    sendImageDelete('/student/calendar/daily-note-images', ids)
-                        .catch(showImageDeleteError);
+                    openImageDeleteDialog('/student/calendar/daily-note-images', ids, deleteSelected);
 
                     return;
                 }
@@ -683,8 +804,11 @@
                 if (deleteForm && event.target.closest('[data-delete-saved-image]')) {
                     event.preventDefault();
                     const imageId = deleteForm.action.split('/').pop();
-                    event.target.closest('[data-delete-saved-image]').disabled = true;
-                    sendImageDelete(deleteForm.action, [imageId]).catch(showImageDeleteError);
+                    openImageDeleteDialog(
+                        deleteForm.action,
+                        [imageId],
+                        event.target.closest('[data-delete-saved-image]')
+                    );
 
                     return;
                 }
@@ -732,10 +856,35 @@
                 }
             });
             document.addEventListener('keydown', event => {
-                if (event.key === 'Escape' && !lightbox.classList.contains('hidden')) {
-                    closeLightbox();
+                if (event.key === 'Escape') {
+                    if (!deleteDialog.classList.contains('hidden')) {
+                        closeImageDeleteDialog();
+                    } else if (!lightbox.classList.contains('hidden')) {
+                        closeLightbox();
+                    }
                 }
             });
+
+            deleteDialog.addEventListener('click', event => {
+                if (event.target === deleteDialog) {
+                    closeImageDeleteDialog();
+                }
+            });
+            deleteDialogPreviewList.addEventListener('click', event => {
+                const showMore = event.target.closest('[data-delete-preview-more]');
+                if (!showMore || !pendingImageDeletion) return;
+
+                const remainingImages = pendingImageDeletion.images.slice(4);
+                deleteDialogPreviewList.insertAdjacentHTML('beforeend', remainingImages.map(image => `
+                    <div class="min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+                        <img src="${esc(image.url)}" alt="" class="aspect-square w-full object-cover">
+                        <p class="truncate px-1.5 py-1 text-[9px] font-semibold text-slate-600">${esc(image.name)}</p>
+                    </div>`).join(''));
+                deleteDialogPreviewList.classList.add('max-h-60', 'overflow-y-auto', 'pr-1');
+                showMore.remove();
+            });
+            deleteDialogCancelButtons.forEach(button => button.addEventListener('click', closeImageDeleteDialog));
+            deleteDialogConfirm.addEventListener('click', confirmImageDeletion);
 
             noteForm.addEventListener('submit', event => {
                 if (!syncPendingFiles()) {

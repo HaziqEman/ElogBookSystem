@@ -54,6 +54,9 @@ class StudentCalendarControllerTest extends TestCase
             ->assertSee('data-day=', false)
             ->assertSee('Your Notes')
             ->assertSee('wire:submit="save(', false)
+            ->assertSee('wire:target="save, images"', false)
+            ->assertSee('data-calendar-note-save', false)
+            ->assertSee('id="calendar-delete-confirmation"', false)
             ->assertSee('Day Summary')
             ->assertSee('Filter View')
             ->assertSee('data-calendar-search', false)
@@ -142,6 +145,36 @@ class StudentCalendarControllerTest extends TestCase
         $this->assertSame('Review the whiteboard with my supervisor.', $note->body);
         $this->assertCount(1, $note->images);
         $this->assertSame('uploads/whiteboard.png', $note->images->first()->file_path);
+    }
+
+    public function test_student_can_save_livewire_temporary_calendar_images_to_local_storage(): void
+    {
+        $date = '2026-11-25';
+        $student = $this->createStudent();
+        $storedPath = null;
+        config(['cloudinary.url' => null]);
+
+        try {
+            $this->actingAs($student, 'student');
+
+            Livewire::test(CalendarNoteForm::class, ['selectedDate' => $date])
+                ->set('images', [UploadedFile::fake()->image('livewire-note.png')])
+                ->call('save', $date, 'Review these notes.')
+                ->assertHasNoErrors()
+                ->assertDispatched('calendar-note-saved');
+
+            $note = CalendarDailyNote::with('images')
+                ->where('student_id', $student->student_id)
+                ->whereDate('note_date', $date)
+                ->firstOrFail();
+            $this->assertCount(1, $note->images);
+            $storedPath = $note->images->first()->file_path;
+            $this->assertFileExists(public_path($storedPath));
+        } finally {
+            if ($storedPath && is_file(public_path($storedPath))) {
+                unlink(public_path($storedPath));
+            }
+        }
     }
 
     public function test_student_can_delete_one_calendar_note_image_without_a_redirect(): void

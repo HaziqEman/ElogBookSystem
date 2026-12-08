@@ -7,7 +7,7 @@
             type="submit"
             form="calendar-note-form"
             wire:loading.attr="disabled"
-            wire:target="save"
+            wire:target="save, images"
             class="rounded-lg bg-[#3158D8] px-3 py-1.5 text-[10px] font-bold text-white hover:bg-blue-700 disabled:cursor-wait disabled:opacity-60"
         >
             <span wire:loading.remove wire:target="save">Save Note</span>

@@ -60,9 +60,14 @@ class AttachmentStorage
         }
 
         $safeName = time().'_'.Str::random(6).'_'.preg_replace('/[^A-Za-z0-9._-]/', '_', $originalName);
-        $storedFile = $file->move($uploadDirectory, $safeName);
+        $storedPath = $uploadDirectory.DIRECTORY_SEPARATOR.$safeName;
+        $temporaryPath = $file->getRealPath();
 
-        if (! $storedFile->isFile()) {
+        if (! is_string($temporaryPath) || ! is_file($temporaryPath) || ! copy($temporaryPath, $storedPath)) {
+            throw new RuntimeException('The uploaded attachment could not be copied to local storage.');
+        }
+
+        if (! is_file($storedPath)) {
             throw new RuntimeException('The uploaded attachment was not found after saving.');
         }
 
