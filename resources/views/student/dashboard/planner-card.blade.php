@@ -4,7 +4,7 @@
     $chatHref = (bool) optional($student)->supervisor_id ? '/student/messages/supervisor' : '/student/messages';
 @endphp
 
-<section class="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.8fr)_minmax(320px,0.95fr)] xl:gap-5">
+<section class="relative grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.8fr)_minmax(320px,0.95fr)] xl:gap-5">
     <div class="order-1 flex min-w-0 flex-col gap-4">
         @if ($extrasReady)
             @include('student.attendance.card')
@@ -123,12 +123,21 @@
                             @php
                                 $agendaItems = $calendar['agenda'][$cell['key']] ?? [];
                                 $taskItems = array_values(array_filter($agendaItems, fn ($item) => $item['type'] === 'due'));
-                                $otherItems = array_values(array_filter($agendaItems, fn ($item) => $item['type'] !== 'due'));
+                                $otherItems = array_values(array_filter($agendaItems, fn ($item) => ! in_array($item['type'], ['due', 'note'], true)));
                                 $visibleTaskItems = array_slice($taskItems, 0, 2);
                                 $visibleOtherItems = array_slice($otherItems, 0, max(2 - count($visibleTaskItems), 0));
                                 $visibleItems = array_merge($visibleTaskItems, $visibleOtherItems);
                                 $remainingTasks = count($taskItems) - count($visibleTaskItems);
                                 $remainingOtherItems = count($otherItems) - count($visibleOtherItems);
+                                $dailyNote = $calendar['day_details'][$cell['key']]['note'] ?? null;
+                                $hasDailyNote = (bool) ($dailyNote && (filled($dailyNote['body'] ?? '') || ! empty($dailyNote['images'])));
+                                $dailyNotePreview = filled($dailyNote['body'] ?? '')
+                                    ? \Illuminate\Support\Str::limit(trim($dailyNote['body']), 24)
+                                    : (! empty($dailyNote['images']) ? 'Image attached' : 'Note saved');
+                                $notePaperClass = $cell['is_today']
+                                    ? 'bg-[#1745C2] text-white paper-note-blue border-blue-950/20'
+                                    : 'bg-[#EAF1FF] text-[#1E293B] paper-note-light border-blue-200/80';
+                                $notePinClass = $cell['is_today'] ? 'pushpin-3d-dark' : 'pushpin-3d';
                             @endphp
                             <button
                                 type="button"
@@ -143,6 +152,16 @@
                                 <span class="cal-date {{ $cell['is_today'] ? 'bg-blue-600 text-white' : 'text-slate-700' }} inline-flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-extrabold sm:h-7 sm:w-7 sm:text-xs">
                                     {{ $cell['label'] }}
                                 </span>
+                                @if ($hasDailyNote)
+                                    <span data-calendar-note-sticky class="relative mt-2 block px-1 pt-2.5 pb-1 text-center {{ $notePaperClass }} paper-note -rotate-1 transition-transform hover:rotate-0">
+                                        <span aria-hidden="true" class="absolute -top-2 left-1/2 z-10 flex h-4 w-4 -translate-x-1/2 items-center justify-center rounded-full {{ $notePinClass }}">
+                                            <span class="h-1 w-1 -translate-x-0.5 -translate-y-0.5 rounded-full bg-white/75"></span>
+                                        </span>
+                                        <span class="fa-regular fa-note-sticky text-[12px] {{ $cell['is_today'] ? 'text-white' : 'text-blue-700' }}" aria-hidden="true"></span>
+                                        <span class="block w-full truncate text-[9px] font-extrabold leading-tight">Daily note</span>
+                                        <span class="block w-full truncate text-[8px] leading-tight {{ $cell['is_today'] ? 'text-white/85' : 'text-blue-800' }}">{{ $dailyNotePreview }}</span>
+                                    </span>
+                                @endif
                                 @if ($visibleItems)
                                     <div data-calendar-agenda-list class="mt-1 space-y-1">
                                         @foreach ($visibleItems as $item)
@@ -305,9 +324,11 @@
             aria-modal="true"
             aria-labelledby="dashboard-calendar-popup-title"
             tabindex="-1"
-            class="fixed inset-0 z-[70] hidden items-center justify-center bg-slate-950/45 p-3 backdrop-blur-sm sm:p-5"
+            class="fixed inset-0 z-[70] hidden items-center justify-center bg-slate-950/45 p-3 backdrop-blur-sm lg:absolute lg:inset-auto lg:w-80 lg:items-stretch lg:justify-start lg:bg-transparent lg:p-0 lg:backdrop-blur-none"
+            style="max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px)"
         >
-            <div class="flex max-h-[92vh] w-full max-w-[500px] flex-col overflow-hidden rounded-3xl border border-[#E0E7F2] bg-white shadow-[0_24px_70px_rgba(15,27,77,0.28)]">
+            <span data-popup-tail aria-hidden="true" class="pointer-events-none absolute hidden lg:block"></span>
+            <div class="flex max-h-full w-full max-w-[500px] flex-col overflow-hidden rounded-3xl border border-[#E0E7F2] bg-white shadow-[0_18px_48px_rgba(15,27,77,0.24)] lg:max-w-none">
                 <div class="flex items-start justify-between gap-3 border-b border-[#EDF0F7] px-4 py-3.5 sm:px-5">
                     <div class="flex min-w-0 items-center gap-3">
                         <span class="flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-[#E8EFFF] text-[#2F5BFF]">
@@ -376,10 +397,20 @@
                     </section>
 
                     <section class="grid gap-3 sm:grid-cols-2">
-                        <div class="rounded-2xl border border-[#E7ECF5] bg-[#FAFBFE] p-3">
-                            <h3 class="mb-2 text-xs font-extrabold text-[#1E293B]"><i class="fa-regular fa-note-sticky mr-1.5 text-sm text-violet-600"></i>Daily Notes</h3>
-                            <p data-popup-note class="text-xs leading-5 text-[#475569]"></p>
-                            <div data-popup-note-images class="mt-2 grid grid-cols-3 gap-1.5"></div>
+                        <div class="relative pt-2.5">
+                            <div class="relative flex rotate-1 flex-col gap-2 rounded-none border border-blue-200/80 bg-[#EAF1FF] p-3.5 pt-5 text-[#1E293B] paper-note paper-note-light transition-transform hover:rotate-0">
+                                <span aria-hidden="true" class="absolute -top-2.5 left-1/2 z-10 flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full pushpin-3d">
+                                    <span class="h-1.5 w-1.5 -translate-x-0.5 -translate-y-0.5 rounded-full bg-white/70"></span>
+                                </span>
+                                <div class="flex items-center justify-between gap-2">
+                                    <h3 class="flex items-center gap-1.5 text-xs font-extrabold">
+                                        <i class="fa-regular fa-note-sticky text-sm text-blue-700" aria-hidden="true"></i>Daily Notes
+                                    </h3>
+                                    <span data-popup-note-num class="font-mono text-[10px] tabular-nums text-blue-700"></span>
+                                </div>
+                                <p data-popup-note class="text-xs leading-5 text-[#334155]"></p>
+                                <div data-popup-note-images class="grid grid-cols-5 gap-1.5 pt-0.5"></div>
+                            </div>
                         </div>
                         <div class="rounded-2xl border border-[#E7ECF5] bg-[#FAFBFE] p-3">
                             <div class="mb-2 flex items-center justify-between gap-2">

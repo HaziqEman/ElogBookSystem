@@ -1441,6 +1441,9 @@ document.addEventListener('keydown', function (event) {
         card.querySelectorAll('[data-cal-more="other"]').forEach(function (item) {
             item.classList.toggle('hidden', dashboardTasksOnly);
         });
+        card.querySelectorAll('[data-calendar-note-sticky]').forEach(function (item) {
+            item.classList.toggle('hidden', dashboardTasksOnly);
+        });
 
         var toggle = card.querySelector('[data-calendar-tasks-toggle]');
         if (toggle) {
@@ -1532,7 +1535,8 @@ document.addEventListener('keydown', function (event) {
 
     var dashboardDayPopup = null;
     var popupReturnFocus = null;
-    var popupBodyWasLocked = false;
+    var dashboardDayTrigger = null;
+    var popupOwnsBodyLock = false;
 
     function popupEscape(value) {
         return String(value == null ? '' : value).replace(/[&<>"']/g, function (character) {
@@ -1552,9 +1556,81 @@ document.addEventListener('keydown', function (event) {
 
         dashboardDayPopup.classList.add('hidden');
         dashboardDayPopup.classList.remove('flex');
-        if (!popupBodyWasLocked) document.body.classList.remove('overflow-hidden');
+        dashboardDayPopup.removeAttribute('data-side');
+        dashboardDayTrigger = null;
+        if (popupOwnsBodyLock) document.body.classList.remove('overflow-hidden');
+        popupOwnsBodyLock = false;
         if (popupReturnFocus && document.body.contains(popupReturnFocus)) popupReturnFocus.focus();
         popupReturnFocus = null;
+    }
+
+    function syncDashboardDayPopupModalState() {
+        dashboardDayPopup = byId('dashboard-calendar-popup');
+        if (!dashboardDayPopup) return;
+
+        var isMobile = !window.matchMedia('(min-width: 1024px)').matches;
+        dashboardDayPopup.setAttribute('aria-modal', isMobile ? 'true' : 'false');
+        if (isMobile && !dashboardDayPopup.classList.contains('hidden')) {
+            if (!document.body.classList.contains('overflow-hidden')) {
+                document.body.classList.add('overflow-hidden');
+                popupOwnsBodyLock = true;
+            }
+        } else if (popupOwnsBodyLock) {
+            document.body.classList.remove('overflow-hidden');
+            popupOwnsBodyLock = false;
+        }
+    }
+
+    function positionDashboardDayPopup() {
+        dashboardDayPopup = byId('dashboard-calendar-popup');
+        if (!dashboardDayPopup || dashboardDayPopup.classList.contains('hidden') || !dashboardDayTrigger) return;
+
+        syncDashboardDayPopupModalState();
+        if (!window.matchMedia('(min-width: 1024px)').matches) {
+            dashboardDayPopup.style.left = '';
+            dashboardDayPopup.style.top = '';
+            return;
+        }
+
+        var calendarColumn = byId('calendar-card');
+        var container = dashboardDayPopup.offsetParent;
+        if (!calendarColumn || !container) return;
+
+        var containerRect = container.getBoundingClientRect();
+        var columnRect = calendarColumn.getBoundingClientRect();
+        var triggerRect = dashboardDayTrigger.getBoundingClientRect();
+        var popupRect = dashboardDayPopup.getBoundingClientRect();
+        var cellLeft = triggerRect.left - columnRect.left;
+        var cellTop = triggerRect.top - columnRect.top;
+        var cardWidth = popupRect.width || 320;
+        var cardHeight = popupRect.height || 520;
+        var gap = 12;
+        var rightSpace = columnRect.width - (cellLeft + triggerRect.width);
+        var placeRight = rightSpace >= cardWidth + 20;
+        var left = placeRight
+            ? cellLeft + triggerRect.width + gap
+            : cellLeft - cardWidth - gap;
+        left = Math.max(12, Math.min(left, columnRect.width - cardWidth - 12));
+
+        var top = Math.max(16, cellTop - 16);
+        var maxTop = Math.max(16, calendarColumn.offsetHeight - cardHeight + 16);
+        top = Math.min(top, maxTop);
+
+        dashboardDayPopup.style.left = Math.round(columnRect.left - containerRect.left + left) + 'px';
+        dashboardDayPopup.style.top = Math.round(columnRect.top - containerRect.top + top) + 'px';
+        dashboardDayPopup.setAttribute('data-side', placeRight ? 'right' : 'left');
+
+        var tail = dashboardDayPopup.querySelector('[data-popup-tail]');
+        var tailTop = Math.max(24, Math.min(
+            cellTop + triggerRect.height / 2 - top - 8,
+            cardHeight - 36
+        ));
+        tail.style.top = Math.round(tailTop) + 'px';
+        tail.style.left = placeRight ? '-8px' : 'auto';
+        tail.style.right = placeRight ? 'auto' : '-8px';
+        tail.className = placeRight
+            ? 'pointer-events-none absolute hidden h-4 w-4 rotate-45 border-b border-l border-[#E0E7F2] bg-white lg:block'
+            : 'pointer-events-none absolute hidden h-4 w-4 rotate-45 border-r border-t border-[#E0E7F2] bg-white lg:block';
     }
 
     function openDashboardDay(details, trigger) {
@@ -1630,10 +1706,12 @@ document.addEventListener('keydown', function (event) {
 
         var noteText = dashboardDayPopup.querySelector('[data-popup-note]');
         var noteImages = dashboardDayPopup.querySelector('[data-popup-note-images]');
+        var noteNumber = dashboardDayPopup.querySelector('[data-popup-note-num]');
         noteText.textContent = note && note.body ? note.body : 'No daily note saved for this day.';
+        noteNumber.textContent = details.date ? details.date.slice(-2) : '';
         noteImages.innerHTML = note && note.images && note.images.length
             ? note.images.map(function (image) {
-                return '<img src="' + popupEscape(image.url) + '" alt="' + popupEscape(image.name) + '" loading="lazy" class="h-14 w-full rounded-lg object-cover">';
+                return '<img src="' + popupEscape(image.url) + '" alt="' + popupEscape(image.name) + '" title="' + popupEscape(image.name) + '" loading="lazy" class="h-11 w-full rounded-sm border border-blue-200/70 object-cover">';
             }).join('')
             : '';
 
@@ -1676,12 +1754,15 @@ document.addEventListener('keydown', function (event) {
             '&selected=' + encodeURIComponent(details.date || '');
 
         popupReturnFocus = trigger;
-        popupBodyWasLocked = document.body.classList.contains('overflow-hidden');
+        dashboardDayTrigger = trigger;
         dashboardDayPopup.classList.remove('hidden');
         dashboardDayPopup.classList.add('flex');
-        document.body.classList.add('overflow-hidden');
+        syncDashboardDayPopupModalState();
+        positionDashboardDayPopup();
         dashboardDayPopup.querySelector('[data-popup-close]').focus();
     }
+
+    window.addEventListener('resize', positionDashboardDayPopup);
 
     document.addEventListener('click', function (event) {
         var target = event.target;
@@ -1711,7 +1792,7 @@ document.addEventListener('keydown', function (event) {
 
         var activeDayPopup = byId('dashboard-calendar-popup');
         if (activeDayPopup && !activeDayPopup.classList.contains('hidden')) {
-            if (target === activeDayPopup || target.closest('[data-popup-close]')) {
+            if (target.closest('[data-popup-close]') || !activeDayPopup.contains(target)) {
                 closeDashboardDay();
                 return;
             }

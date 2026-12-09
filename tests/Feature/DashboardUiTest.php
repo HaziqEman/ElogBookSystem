@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Attachment;
 use App\Models\Attendance;
+use App\Models\CalendarDailyNote;
 use App\Models\Feedback;
 use App\Models\Lecturer;
 use App\Models\Logbook;
@@ -125,6 +126,11 @@ class DashboardUiTest extends TestCase
                 'is_done' => $isDone,
             ]);
         }
+        CalendarDailyNote::create([
+            'student_id' => $student->student_id,
+            'note_date' => '2026-12-10',
+            'body' => 'Review the deployment plan.',
+        ]);
 
         Logbook::create([
             'student_id' => $student->student_id,
@@ -170,6 +176,8 @@ class DashboardUiTest extends TestCase
             ->assertSee('Overdue task')
             ->assertSee('Due today')
             ->assertSee('Upcoming task')
+            ->assertSee('data-calendar-note-sticky', false)
+            ->assertSee('Review the deployment plan.')
             ->assertDontSee('Completed task');
 
         $matched = preg_match(
@@ -261,11 +269,18 @@ class DashboardUiTest extends TestCase
         $response->assertDontSee('accurate to about', false);
         $response->assertDontSee('Gemini');
         $response->assertSee('dashboard-calendar-popup', false);
+        $response->assertSee('aria-modal="true"', false);
+        $response->assertSee('data-popup-tail', false);
+        $response->assertSee('relative grid grid-cols-1 items-start', false);
+        $response->assertSee('lg:absolute lg:inset-auto', false);
         $response->assertSee('Logbook Preview');
         $response->assertSee('data-popup-check-in', false);
         $response->assertSee('data-popup-check-out', false);
         $response->assertSee('data-popup-work-mode', false);
         $response->assertSee('data-popup-location-card class="rounded-2xl', false);
+        $response->assertSee('paper-note-light', false);
+        $response->assertSee('pushpin-3d', false);
+        $response->assertSee('data-popup-note-num', false);
         $response->assertSee('Weekly Internship Progress');
         $response->assertSee('View Full Calendar');
         $response->assertDontSee("Today's Events");
