@@ -11,6 +11,7 @@ use App\Models\Logbook;
 use App\Models\Todo;
 use App\Services\AttachmentStorage;
 use App\Services\StudentCalendarNoteService;
+use App\Services\WeekPlanner;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -61,6 +62,25 @@ class StudentCalendarController extends Controller
             ->get()
             ->keyBy(fn ($note) => $note->note_date->toDateString());
 
+        $weeklyDeadlinesByDate = [];
+        $planner = new WeekPlanner($student, $today);
+
+        if ($planner->hasStart()) {
+            foreach ($planner->weeks($logsByDate, $attendanceByDate) as $internshipWeek) {
+                $deadline = $internshipWeek['last_working'];
+
+                if (! $deadline || $deadline->toDateString() < $today->toDateString()) {
+                    continue;
+                }
+
+                $weeklyDeadlinesByDate[$deadline->toDateString()] = [
+                    'week' => $internshipWeek['number'],
+                    'title' => 'Week '.$internshipWeek['number'].' sent to supervisor',
+                    'meta' => 'Automatic, after your last working day',
+                ];
+            }
+        }
+
         $weeks = [];
         $cursor = $gridStart->copy();
 
@@ -73,6 +93,7 @@ class StudentCalendarController extends Controller
                 $dayTodos = $todosByDate->get($key, collect());
                 $dailyNote = $notesByDate->get($key);
                 $dayAttendance = $attendanceByDate->get($key);
+                $weeklyDeadline = $weeklyDeadlinesByDate[$key] ?? null;
 
                 $week[] = [
                     'date' => $cursor->copy(),
@@ -108,10 +129,19 @@ class StudentCalendarController extends Controller
                             'title' => $todo->title,
                             'done' => (bool) $todo->is_done,
                             'assigned' => $todo->isAssigned(),
+                            'due_date' => $todo->due_date?->toDateString(),
+                            'status' => $todo->is_done
+                                ? 'completed'
+                                : ($todo->due_date?->toDateString() === $today->toDateString()
+                                    ? 'today'
+                                    : ($todo->due_date && $todo->due_date->toDateString() < $today->toDateString()
+                                        ? 'overdue'
+                                        : 'upcoming')),
                         ])->values()->all(),
                         'attendance' => $dayAttendance ? [
                             'status' => $dayAttendance->status === Attendance::STATUS_LEAVE ? 'Leave' : 'Present',
                             'in' => $dayAttendance->checkInLocal(),
+                            'out' => $dayAttendance->checkOutLocal(),
                             'note' => $dayAttendance->note,
                             'is_leave' => $dayAttendance->status === Attendance::STATUS_LEAVE,
                         ] : null,
@@ -121,7 +151,9 @@ class StudentCalendarController extends Controller
                             'url' => $image->url,
                             'name' => $image->file_name,
                         ])->values()->all() ?? [],
+                        'weekly_deadline' => $weeklyDeadline,
                     ],
+                    'weekly_deadline' => $weeklyDeadline,
                 ];
 
                 $cursor->addDay();

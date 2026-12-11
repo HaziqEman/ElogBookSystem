@@ -88,6 +88,7 @@
                                 <option value="leave">Leave</option>
                                 <option value="attendance">Attendance</option>
                                 <option value="note">Notes</option>
+                                <option value="week">Weekly submissions</option>
                             </select>
                         </label>
                         <label class="min-w-[130px] flex-1 text-[11px] font-bold text-[#5B6478]">
@@ -132,6 +133,13 @@
                                         ? 'bg-slate-50/60'
                                         : ($day['is_today'] ? 'bg-blue-50/70' : ($day['is_weekend'] ? 'bg-slate-50/50' : 'bg-white'));
                                     $isLeave = $attendance && $attendance->status === \App\Models\Attendance::STATUS_LEAVE;
+                                    $checkInTime = $attendance?->checkInLocal();
+                                    $checkOutTime = $attendance?->checkOutLocal();
+                                    $hasClockTime = $checkInTime !== null || $checkOutTime !== null;
+                                    $logPreview = $payload['logs'][0]['summary'] ?? 'Logbook entry saved';
+                                    $notePreview = filled($payload['note'])
+                                        ? Str::limit($payload['note'], 28)
+                                        : (count($payload['images']) ? 'Image attached' : 'Note saved');
                                 @endphp
                                 <button
                                     type="button"
@@ -143,7 +151,7 @@
                                     @else
                                         disabled
                                     @endif
-                                    class="{{ $cellClass }} {{ $day['in_month'] ? 'hover:bg-blue-50/70' : 'cursor-default' }} relative min-h-[5rem] border-b border-r border-[#E9EDF5] p-1.5 text-left align-top transition sm:min-h-[6.75rem] sm:p-2"
+                                    class="{{ $cellClass }} {{ $day['in_month'] ? 'hover:bg-blue-50/70' : 'cursor-default' }} relative flex min-h-[5rem] flex-col border-b border-r border-[#E9EDF5] p-1.5 text-left align-top transition sm:min-h-[6.75rem] sm:p-2"
                                 >
                                     @if ($day['is_today'])
                                         <span class="absolute inset-x-0 top-0 h-0.5 bg-blue-600" aria-hidden="true"></span>
@@ -153,15 +161,31 @@
                                     </span>
 
                                     @if ($day['in_month'])
-                                        <div class="mt-1 space-y-1" data-calendar-events>
+                                        <div class="mt-1 w-full space-y-1" data-calendar-events>
+                                            @if ($day['weekly_deadline'])
+                                                <span
+                                                    data-calendar-event
+                                                    data-event-type="week"
+                                                    data-event-state="open"
+                                                    data-event-search="{{ $day['weekly_deadline']['title'] }} {{ $day['weekly_deadline']['meta'] }}"
+                                                    title="{{ $day['weekly_deadline']['meta'] }}"
+                                                    class="flex items-center gap-1 overflow-hidden rounded-md bg-indigo-50 px-1 py-1 text-[9px] font-bold text-indigo-700 ring-1 ring-inset ring-indigo-100 sm:px-1.5 sm:text-[10px]"
+                                                ><i class="fa-solid fa-paper-plane flex-none"></i><span class="truncate">{{ $day['weekly_deadline']['title'] }}</span></span>
+                                            @endif
                                             @if ($day['logs'] > 0)
                                                 <span
                                                     data-calendar-event
                                                     data-event-type="logbook"
                                                     data-event-state="{{ collect($payload['logs'])->every(fn ($log) => $log['locked']) ? 'completed' : 'open' }}"
                                                     data-event-search="{{ implode(' ', array_column($payload['logs'], 'summary')) }}"
-                                                    class="flex items-center gap-1 overflow-hidden rounded-md bg-blue-50 px-1 py-1 text-[9px] font-bold text-blue-700 ring-1 ring-inset ring-blue-100 sm:px-1.5 sm:text-[10px]"
-                                                ><i class="fa-solid fa-book flex-none"></i><span class="truncate">{{ $day['logs'] }} <span class="hidden sm:inline">{{ Str::plural('entry', $day['logs']) }}</span></span></span>
+                                                    class="flex min-w-0 flex-col gap-0.5 overflow-hidden rounded-md bg-blue-50 px-1 py-1 text-[9px] font-bold text-blue-700 ring-1 ring-inset ring-blue-100 sm:px-1.5 sm:text-[10px]"
+                                                >
+                                                    <span class="flex min-w-0 items-center gap-1">
+                                                        <i class="fa-solid fa-book flex-none"></i>
+                                                        <span class="truncate">Logbook{{ $day['logs'] > 1 ? ' · '.$day['logs'].' entries' : '' }}</span>
+                                                    </span>
+                                                    <span class="truncate text-[8px] font-medium sm:text-[9px]">{{ $logPreview }}</span>
+                                                </span>
                                             @endif
                                             @if (filled($payload['note']) || count($payload['images']))
                                                 <span
@@ -169,8 +193,16 @@
                                                     data-event-type="note"
                                                     data-event-state="completed"
                                                     data-event-search="{{ ($payload['note'] ?? '').' '.implode(' ', array_column($payload['images'], 'name')) }}"
-                                                    class="flex items-center gap-1 overflow-hidden rounded-md bg-violet-50 px-1 py-1 text-[9px] font-bold text-violet-700 ring-1 ring-inset ring-violet-100 sm:px-1.5 sm:text-[10px]"
-                                                ><i class="fa-regular fa-note-sticky flex-none"></i><span class="truncate">Note</span></span>
+                                                    data-calendar-note-sticky
+                                                    class="relative mt-2 block rotate-2 border border-blue-200/80 bg-[#EAF1FF] px-1 pt-2.5 pb-1 text-center text-[#1E293B] paper-note paper-note-light transition-transform hover:rotate-0"
+                                                >
+                                                    <span aria-hidden="true" class="absolute -top-2 left-1/2 z-10 flex h-4 w-4 -translate-x-1/2 items-center justify-center rounded-full pushpin-3d">
+                                                        <span class="h-1 w-1 -translate-x-0.5 -translate-y-0.5 rounded-full bg-white/75"></span>
+                                                    </span>
+                                                    <i class="fa-regular fa-note-sticky text-[10px] text-blue-700" aria-hidden="true"></i>
+                                                    <span class="block w-full truncate text-[8px] font-extrabold leading-tight">Daily note</span>
+                                                    <span data-calendar-note-preview class="line-clamp-2 block w-full text-[8px] leading-tight text-blue-800">{{ $notePreview }}</span>
+                                                </span>
                                             @endif
                                             @if ($attendance)
                                                 <span
@@ -179,17 +211,54 @@
                                                     data-event-state="completed"
                                                     data-event-search="{{ ($attendance->note ?? '').' '.($isLeave ? 'leave' : 'present') }}"
                                                     class="flex items-center gap-1 overflow-hidden rounded-md {{ $isLeave ? 'bg-amber-50 text-amber-700 ring-amber-100' : 'bg-emerald-50 text-emerald-700 ring-emerald-100' }} px-1 py-1 text-[9px] font-bold ring-1 ring-inset sm:px-1.5 sm:text-[10px]"
-                                                ><i class="fa-solid {{ $isLeave ? 'fa-umbrella-beach' : 'fa-circle-check' }} flex-none"></i><span class="truncate">{{ $isLeave ? 'Leave' : ($attendance->checkInLocal() ?: 'Present') }}</span></span>
+                                                ><i class="fa-solid {{ $isLeave ? 'fa-umbrella-beach' : 'fa-circle-check' }} flex-none"></i><span class="truncate">{{ $isLeave ? 'Leave' : 'Present' }}</span></span>
                                             @endif
                                             @foreach ($payload['tasks'] as $task)
+                                                @php
+                                                    $taskStatus = $task['status'] ?? ($task['done'] ? 'completed' : 'upcoming');
+                                                    $taskStatusLabel = match ($taskStatus) {
+                                                        'overdue' => 'Late',
+                                                        'today' => 'Due today',
+                                                        'completed' => 'Completed',
+                                                        default => 'Upcoming',
+                                                    };
+                                                    $taskTone = match ($taskStatus) {
+                                                        'overdue' => 'bg-rose-50 text-rose-700 ring-rose-100',
+                                                        'today' => 'bg-amber-50 text-amber-800 ring-amber-100',
+                                                        'completed' => 'bg-slate-100 text-slate-500 ring-slate-200',
+                                                        default => 'bg-indigo-50 text-indigo-700 ring-indigo-100',
+                                                    };
+                                                @endphp
                                                 <span
                                                     data-calendar-event
                                                     data-event-type="task"
                                                     data-event-state="{{ $task['done'] ? 'completed' : 'open' }}"
                                                     data-event-search="{{ $task['title'] }}"
-                                                    class="flex items-center gap-1 overflow-hidden rounded-md {{ $task['done'] ? 'bg-slate-100 text-slate-500' : 'bg-indigo-50 text-indigo-700' }} px-1 py-1 text-[9px] font-bold ring-1 ring-inset ring-indigo-100 sm:px-1.5 sm:text-[10px]"
-                                                ><i class="fa-solid fa-list-check flex-none"></i><span class="truncate">{{ $task['title'] }}</span></span>
+                                                    class="flex min-w-0 flex-col gap-0.5 overflow-hidden rounded-md {{ $taskTone }} px-1 py-1 text-[9px] font-bold ring-1 ring-inset sm:px-1.5 sm:text-[10px]"
+                                                >
+                                                    <span class="pl-3 text-[7px] uppercase leading-none tracking-wide sm:pl-4 sm:text-[8px]">{{ $taskStatusLabel }}</span>
+                                                    <span class="flex min-w-0 items-center gap-1">
+                                                        @if ($task['done'])
+                                                            <i class="fa-solid fa-circle-check flex-none text-[10px]" aria-hidden="true"></i>
+                                                        @else
+                                                            <span data-calendar-task-marker class="h-3 w-3 flex-none rounded-full border border-current bg-white" aria-hidden="true"></span>
+                                                        @endif
+                                                        <span class="min-w-0 flex-1 truncate">{{ $task['title'] }}</span>
+                                                    </span>
+                                                </span>
                                             @endforeach
+                                        </div>
+                                    @endif
+                                    @if ($day['in_month'])
+                                        <div
+                                            data-calendar-attendance-footer
+                                            title="{{ $hasClockTime ? 'Clock in '.($checkInTime ?? '--:--').' · Clock out '.($checkOutTime ?? '--:--') : 'No clock-in' }}"
+                                            class="mt-auto hidden min-w-0 items-center gap-1 border-t border-[#E9EDF5] pt-1 text-[8px] font-semibold tabular-nums {{ $hasClockTime ? 'text-emerald-700' : 'text-slate-400' }} sm:flex sm:text-[10px]"
+                                        >
+                                            <i class="fa-regular fa-clock flex-none" aria-hidden="true"></i>
+                                            <span class="min-w-0 truncate">
+                                                {{ $hasClockTime ? ($checkInTime ?? '--:--').'–'.($checkOutTime ?? '--:--') : 'No clock-in' }}
+                                            </span>
                                         </div>
                                     @endif
                                 </button>
@@ -202,6 +271,7 @@
                         <span class="inline-flex items-center gap-1.5"><i class="fa-solid fa-circle-check text-emerald-600"></i> Attendance</span>
                         <span class="inline-flex items-center gap-1.5"><i class="fa-solid fa-umbrella-beach text-amber-600"></i> Leave</span>
                         <span class="inline-flex items-center gap-1.5"><i class="fa-solid fa-list-check text-indigo-600"></i> Task</span>
+                        <span class="inline-flex items-center gap-1.5 text-indigo-700"><i class="fa-solid fa-paper-plane"></i> Supervisor deadline</span>
                     </div>
                 </section>
             </main>
@@ -434,17 +504,32 @@
                 event.dataset.eventType = 'note';
                 event.dataset.eventState = 'completed';
                 event.dataset.eventSearch = `${body} ${images.map(image => image.name).join(' ')}`.trim();
-                event.className = 'flex items-center gap-1 overflow-hidden rounded-md bg-violet-50 px-1 py-1 text-[9px] font-bold text-violet-700 ring-1 ring-inset ring-violet-100 sm:px-1.5 sm:text-[10px]';
+                event.dataset.calendarNoteSticky = '';
+                event.className = 'relative mt-2 block rotate-2 border border-blue-200/80 bg-[#EAF1FF] px-1 pt-2.5 pb-1 text-center text-[#1E293B] paper-note paper-note-light transition-transform hover:rotate-0';
 
-                if (!existing) {
-                    const icon = document.createElement('i');
-                    icon.className = 'fa-regular fa-note-sticky flex-none';
-                    const label = document.createElement('span');
-                    label.className = 'truncate';
-                    label.textContent = 'Note';
-                    event.append(icon, label);
-                    events.prepend(event);
-                }
+                const pin = document.createElement('span');
+                pin.setAttribute('aria-hidden', 'true');
+                pin.className = 'absolute -top-2 left-1/2 z-10 flex h-4 w-4 -translate-x-1/2 items-center justify-center rounded-full pushpin-3d';
+                const pinHighlight = document.createElement('span');
+                pinHighlight.className = 'h-1 w-1 -translate-x-0.5 -translate-y-0.5 rounded-full bg-white/75';
+                pin.append(pinHighlight);
+
+                const icon = document.createElement('i');
+                icon.className = 'fa-regular fa-note-sticky text-[10px] text-blue-700';
+                icon.setAttribute('aria-hidden', 'true');
+                const label = document.createElement('span');
+                label.className = 'block w-full truncate text-[8px] font-extrabold leading-tight';
+                label.textContent = 'Daily note';
+
+                const preview = document.createElement('span');
+                preview.dataset.calendarNotePreview = '';
+                preview.className = 'line-clamp-2 block w-full text-[8px] leading-tight text-blue-800';
+                preview.textContent = body.trim()
+                    ? body.trim()
+                    : (images.length ? 'Image attached' : 'Note saved');
+                event.replaceChildren(pin, icon, label, preview);
+
+                if (!existing) events.prepend(event);
             }
 
             function registerNoteSavedListener() {
@@ -710,6 +795,7 @@
                 attendanceBox.innerHTML = day.attendance
                     ? `<div class="rounded-lg ${day.attendance.is_leave ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'} px-3 py-2 text-[11px] font-semibold">
                         ${esc(day.attendance.status)}${day.attendance.in ? ` · Clocked in ${esc(day.attendance.in)}` : ''}
+                        ${day.attendance.out ? ` · Clocked out ${esc(day.attendance.out)}` : ''}
                         ${day.attendance.note ? `<span class="mt-1 block font-normal text-slate-600">${esc(day.attendance.note)}</span>` : ''}
                     </div>`
                     : '<p class="rounded-lg bg-slate-50 px-3 py-2 text-[10px] text-slate-400">No attendance record for this day.</p>';

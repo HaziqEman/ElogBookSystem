@@ -12,8 +12,10 @@ use App\Models\Student;
 use App\Models\Todo;
 use App\Services\AttachmentStorage;
 use Carbon\Carbon;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -21,6 +23,42 @@ use Tests\TestCase;
 class StudentCalendarControllerTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_calendar_shows_upcoming_weekly_supervisor_deadlines(): void
+    {
+        Schema::table('students', function (Blueprint $table): void {
+            $table->date('internship_start')->nullable();
+            $table->unsignedInteger('internship_weeks')->nullable();
+        });
+
+        $this->travelTo(Carbon::parse('2026-12-10 12:00:00', Attendance::TIMEZONE));
+        $student = $this->createStudent('WEEKLYCAL');
+        $student->forceFill([
+            'internship_start' => '2026-10-12',
+            'internship_weeks' => 14,
+        ])->save();
+
+        $response = $this->actingAs($student, 'student')
+            ->get('/student/calendar?month=2026-12');
+
+        $response->assertOk()
+            ->assertSee('value="week">Weekly submissions', false)
+            ->assertSee('data-event-type="week"', false)
+            ->assertSee('Supervisor deadline');
+
+        foreach ([
+            '2026-12-11' => 'Week 9 sent to supervisor',
+            '2026-12-18' => 'Week 10 sent to supervisor',
+        ] as $date => $title) {
+            $matched = preg_match(
+                '~<button\\b(?=[^>]*data-date="'.preg_quote($date, '~').'")[^>]*>(.*?)</button>~s',
+                $response->getContent(),
+                $dayCell
+            );
+            $this->assertSame(1, $matched);
+            $this->assertStringContainsString($title, $dayCell[1]);
+        }
+    }
 
     public function test_calendar_renders_daily_drawer_and_date_payloads(): void
     {
@@ -46,6 +84,11 @@ class StudentCalendarControllerTest extends TestCase
             'status' => Attendance::STATUS_PRESENT,
             'check_in' => $day->copy()->setTime(9, 0),
         ]);
+        CalendarDailyNote::create([
+            'student_id' => $student->student_id,
+            'note_date' => $day->toDateString(),
+            'body' => 'Review the team notes.',
+        ]);
 
         $response = $this->actingAs($student, 'student')->get('/student/calendar?month=2026-11');
 
@@ -57,6 +100,15 @@ class StudentCalendarControllerTest extends TestCase
             ->assertSee('wire:target="save, images"', false)
             ->assertSee('data-calendar-note-save', false)
             ->assertSee('id="calendar-delete-confirmation"', false)
+            ->assertSee('data-calendar-attendance-footer', false)
+            ->assertSee('17:00')
+            ->assertSee('--:--')
+            ->assertSee('data-calendar-task-marker', false)
+            ->assertSee('Due today')
+            ->assertSee('data-calendar-note-sticky', false)
+            ->assertSee('pushpin-3d', false)
+            ->assertSee('Review the team notes.')
+            ->assertSee('Clocked out')
             ->assertSee('Day Summary')
             ->assertSee('Filter View')
             ->assertSee('data-calendar-search', false)
@@ -78,6 +130,16 @@ class StudentCalendarControllerTest extends TestCase
                                 'done' => false,
                                 'assigned' => false,
                             ]]
+                            && $calendarDay['payload']['tasks'] === [[
+                                'id' => $todo->todo_id,
+                                'title' => $todo->title,
+                                'done' => false,
+                                'assigned' => false,
+                                'due_date' => $day->toDateString(),
+                                'status' => 'today',
+                            ]]
+                            && $calendarDay['payload']['attendance']['in'] === '17:00'
+                            && $calendarDay['payload']['attendance']['out'] === null
                             && $calendarDay['tasks_open'] === 1;
                     }
                 }

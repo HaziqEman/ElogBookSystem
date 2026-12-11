@@ -53,11 +53,26 @@ class DashboardUiTest extends TestCase
             ->assertSee('Attendance')
             ->assertSee('Open tasks')
             ->assertSee('Messages')
+            ->assertSee('id="web-cal-today"', false)
+            ->assertSee('data-web-view="month"', false)
+            ->assertSee('data-web-view="week"', false)
+            ->assertSee('data-calendar-all-events', false)
+            ->assertSee('aria-label="Filter calendar events"', false)
+            ->assertSee('data-calendar-deadlines', false)
+            ->assertSee('#calendar-card:not(.is-week-view) [data-calendar-week-footer]', false)
+            ->assertSee('#calendar-card:not(.is-week-view) [data-calendar-week-empty-attendance]', false)
+            ->assertSee('#calendar-card:not(.is-week-view) [data-cal-more]', false)
+            ->assertSee('right: 0.375rem;', false)
             ->assertSee('grid grid-cols-2 gap-3 xl:grid-cols-4', false)
             ->assertSee('px-3 py-2.5 text-left', false)
             ->assertSee('h-9 w-9 flex-none items-center justify-center rounded-xl', false)
             ->assertSee('href="/student/calendar"', false)
             ->assertSee('wire:navigate.hover', false);
+
+        $this->assertMatchesRegularExpression(
+            '~<span class="inline-flex items-center gap-1\.5">\s*<span class="relative inline-flex h-2\.5 w-2\.5 rotate-6[^>]*>.*?</span>\s*Note\s*</span>~s',
+            $dashboardResponse->getContent()
+        );
 
         foreach (['/student/logbooks', '/student/attendance', '/student/calendar', '/student/messages'] as $href) {
             $this->assertMatchesRegularExpression(
@@ -177,6 +192,11 @@ class DashboardUiTest extends TestCase
             ->assertSee('Due today')
             ->assertSee('Upcoming task')
             ->assertSee('data-calendar-note-sticky', false)
+            ->assertSee('data-calendar-dot-type="note"', false)
+            ->assertSee('aria-label="Has daily note"', false)
+            ->assertSee('w-2/3 bg-blue-700/30', false)
+            ->assertSee('h-2 w-2 rounded-full', false)
+            ->assertSee('data-calendar-task-marker', false)
             ->assertSee('Review the deployment plan.')
             ->assertDontSee('Completed task');
 
@@ -201,6 +221,72 @@ class DashboardUiTest extends TestCase
         $this->assertNotFalse($taskPosition);
         $this->assertNotFalse($logbookPosition);
         $this->assertTrue($taskPosition < $logbookPosition);
+    }
+
+    public function test_dashboard_calendar_shows_each_upcoming_weekly_supervisor_deadline(): void
+    {
+        Schema::table('students', function (Blueprint $table): void {
+            $table->date('internship_start')->nullable();
+            $table->unsignedInteger('internship_weeks')->nullable();
+        });
+
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-10 12:00:00', Attendance::TIMEZONE));
+
+        $lecturer = Lecturer::create([
+            'name' => 'Dr. Lee',
+            'email' => 'weekly-calendar@example.com',
+            'password' => Hash::make('password123'),
+            'faculty' => 'Computer Science',
+        ]);
+        $student = Student::create([
+            'lecturer_id' => $lecturer->lecturer_id,
+            'matric_no' => '20249997',
+            'name' => 'Weekly Calendar Student',
+            'email' => 'weekly-calendar-student@example.com',
+            'password' => Hash::make('password123'),
+            'phone_no' => '0123456789',
+            'course' => 'ITT626',
+            'internship_start' => '2026-10-12',
+            'internship_weeks' => 14,
+        ]);
+
+        foreach (['First task on deadline day', 'Second task on deadline day'] as $title) {
+            Todo::create([
+                'student_id' => $student->student_id,
+                'title' => $title,
+                'due_date' => '2026-12-11',
+            ]);
+        }
+
+        $response = $this->actingAs($student, 'student')->get('/student/dashboard');
+        $response->assertOk()
+            ->assertSee('Supervisor deadline')
+            ->assertSee('data-agenda-type="week"', false)
+            ->assertSee('data-week-one-start="2026-10-12"', false)
+            ->assertSee('data-last-week-start="2027-01-11"', false)
+            ->assertSee('data-total-weeks="14"', false)
+            ->assertSee('data-calendar-month="2026-12"', false)
+            ->assertSee('data-first-month="2026-10"', false)
+            ->assertSee('data-last-month="2027-01"', false)
+            ->assertSee('data-cal-day="2026-10-01"', false)
+            ->assertSee('data-cal-day="2027-01-31"', false)
+            ->assertSee('data-cal-day="2026-10-12"', false)
+            ->assertSee('data-cal-day="2027-01-17"', false)
+            ->assertSee('Week 9 sent to supervisor')
+            ->assertSee('Week 10 sent to supervisor');
+
+        foreach ([
+            '2026-12-11' => 'Week 9 sent to supervisor',
+            '2026-12-18' => 'Week 10 sent to supervisor',
+        ] as $date => $title) {
+            $matched = preg_match(
+                '~<button\\b(?=[^>]*data-cal-day="'.preg_quote($date, '~').'")[^>]*>(.*?)</button>~s',
+                $response->getContent(),
+                $dayCell
+            );
+            $this->assertSame(1, $matched);
+            $this->assertStringContainsString($title, $dayCell[1]);
+        }
     }
 
     public function test_student_dashboard_renders_new_portal_shell(): void
@@ -252,11 +338,16 @@ class DashboardUiTest extends TestCase
         $response->assertSee('Attendance');
         $response->assertSee('Open tasks');
         $response->assertSee('Messages');
-        $response->assertSee('data-mobile-fold="deadlines"', false);
         $response->assertSee('data-mobile-fold="planner"', false);
+        $response->assertSee('data-calendar-mobile-summary', false);
+        $response->assertSee('group-open:rotate-180', false);
+        $response->assertDontSee('My calendar');
         $response->assertSee('id="reminder-popup"', false);
         $response->assertSee("Today's attendance", false);
         $response->assertSee('Upcoming deadlines');
+        $response->assertSee('id="web-deadlines-toggle"', false);
+        $response->assertSee('id="web-deadlines-list"', false);
+        $response->assertSee('aria-controls="web-deadlines-list"', false);
         $response->assertSee('Quick actions');
         $response->assertSee('Recent activities');
         $response->assertSee('Dashboard test workplace');
@@ -271,7 +362,9 @@ class DashboardUiTest extends TestCase
         $response->assertSee('dashboard-calendar-popup', false);
         $response->assertSee('aria-modal="true"', false);
         $response->assertSee('data-popup-tail', false);
-        $response->assertSee('relative grid grid-cols-1 items-start', false);
+        $response->assertSee('lg:grid-cols-12', false);
+        $response->assertSee('lg:divide-x', false);
+        $response->assertSee('md:grid-cols-3', false);
         $response->assertSee('lg:absolute lg:inset-auto', false);
         $response->assertSee('Logbook Preview');
         $response->assertSee('data-popup-check-in', false);
@@ -281,6 +374,7 @@ class DashboardUiTest extends TestCase
         $response->assertSee('paper-note-light', false);
         $response->assertSee('pushpin-3d', false);
         $response->assertSee('data-popup-note-num', false);
+        $response->assertSee('data-popup-note class="min-w-0 max-w-full line-clamp-4', false);
         $response->assertSee('Weekly Internship Progress');
         $response->assertSee('View Full Calendar');
         $response->assertDontSee("Today's Events");

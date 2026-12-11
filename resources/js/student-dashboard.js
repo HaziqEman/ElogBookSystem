@@ -362,6 +362,7 @@ document.addEventListener('keydown', function (event) {
         }
 
         panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        window.dispatchEvent(new CustomEvent('logbook-open'));
 
         if (focusName) {
             var target = panel.querySelector('[name="' + focusName + '"]') || byId(focusName + '-field');
@@ -369,10 +370,17 @@ document.addEventListener('keydown', function (event) {
         }
     }
 
-     window.openNewEntry = openEntry;
+    function openEntryFromLocation() {
+        if (location.hash === '#new-entry') {
+            openEntry(null, new URLSearchParams(location.search).get('write'));
+        }
+    }
+
+    document.addEventListener('livewire:navigated', openEntryFromLocation);
+    window.openNewEntry = openEntry;
 
 
-    if (location.hash === '#new-entry') openEntry(null, new URLSearchParams(location.search).get('write'));
+    openEntryFromLocation();
     // Edit entry pop-up.
     var modal = byId('edit-modal');
     var modalBody = byId('edit-modal-body');
@@ -1379,6 +1387,62 @@ document.addEventListener('keydown', function (event) {
     var dashboardTasksOnly = false;
     var dashboardTaskFilterKey = '';
     var dashboardTaskListType = null;
+    var dashboardCalendarView = 'month';
+    var dashboardCalendarMonth = null;
+
+    function parseCalendarDate(dateKey) {
+        var parts = String(dateKey || '').split('-').map(Number);
+        if (parts.length !== 3 || parts.some(function (part) { return !Number.isFinite(part); })) return null;
+
+        return new Date(parts[0], parts[1] - 1, parts[2]);
+    }
+
+    function formatCalendarDate(date) {
+        return date.getFullYear() + '-' +
+            String(date.getMonth() + 1).padStart(2, '0') + '-' +
+            String(date.getDate()).padStart(2, '0');
+    }
+
+    function addCalendarDays(dateKey, days) {
+        var date = parseCalendarDate(dateKey);
+        if (!date) return null;
+        date.setDate(date.getDate() + days);
+
+        return formatCalendarDate(date);
+    }
+
+    function getCalendarWeekDays(dateKey) {
+        var date = parseCalendarDate(dateKey);
+        if (!date) return [];
+
+        date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
+        var days = [];
+        for (var index = 0; index < 7; index++) {
+            days.push(formatCalendarDate(date));
+            date.setDate(date.getDate() + 1);
+        }
+
+        return days;
+    }
+
+    function addCalendarMonths(monthKey, amount) {
+        var parts = String(monthKey || '').split('-').map(Number);
+        if (parts.length !== 2 || parts.some(function (part) { return !Number.isFinite(part); })) return null;
+
+        return formatCalendarDate(new Date(parts[0], parts[1] - 1 + amount, 1)).slice(0, 7);
+    }
+
+    function getCalendarMonthGrid(monthKey) {
+        var firstDay = parseCalendarDate(monthKey + '-01');
+        if (!firstDay) return [];
+
+        var lastDay = new Date(firstDay.getFullYear(), firstDay.getMonth() + 1, 0);
+
+        return [
+            getCalendarWeekDays(formatCalendarDate(firstDay))[0],
+            getCalendarWeekDays(formatCalendarDate(lastDay))[6]
+        ];
+    }
 
     function applyCalendar(key) {
         var card = byId('calendar-card');
@@ -1414,6 +1478,125 @@ document.addEventListener('keydown', function (event) {
         if (active && count) count.textContent = active.getAttribute('data-cal-count');
     }
 
+    function applyDashboardCalendarView() {
+        var card = byId('calendar-card');
+        if (!card) return;
+
+        if (!dashboardCalendarMonth) {
+            dashboardCalendarMonth = card.getAttribute('data-calendar-month') || (card.getAttribute('data-today') || '').slice(0, 7);
+        }
+        var firstMonth = card.getAttribute('data-first-month') || '';
+        var lastMonth = card.getAttribute('data-last-month') || '';
+
+        var isWeekView = dashboardCalendarView === 'week';
+        var selectedDate = calSelected || card.getAttribute('data-today');
+        var weekDays = isWeekView ? getCalendarWeekDays(selectedDate) : [];
+        var weekDates = new Set(weekDays);
+        var monthGrid = getCalendarMonthGrid(dashboardCalendarMonth);
+        var firstWeekStart = card.getAttribute('data-week-one-start') || '';
+        var lastWeekStart = card.getAttribute('data-last-week-start') || '';
+        var availableDates = new Set(Array.from(card.querySelectorAll('[data-cal-day]')).map(function (button) {
+            return button.getAttribute('data-cal-day');
+        }));
+        var isMobile = window.matchMedia('(max-width: 767px)').matches;
+        card.classList.toggle('is-week-view', isWeekView);
+
+        card.querySelectorAll('[data-cal-day]').forEach(function (button) {
+            var dateKey = button.getAttribute('data-cal-day');
+            var isCurrentDisplayedMonth = dateKey.slice(0, 7) === dashboardCalendarMonth;
+            var isMonthGridDate = monthGrid.length === 2 && dateKey >= monthGrid[0] && dateKey <= monthGrid[1];
+            var isVisible = isWeekView ? weekDates.has(dateKey) : isMonthGridDate;
+            button.hidden = !isVisible;
+            button.setAttribute('data-cal-in-month', isCurrentDisplayedMonth ? 'true' : 'false');
+
+            var content = button.querySelector('[data-calendar-day-content]');
+            if (content) {
+                content.hidden = isWeekView
+                    ? !weekDates.has(dateKey)
+                    : !isCurrentDisplayedMonth;
+            }
+
+            var weekday = button.querySelector('[data-calendar-weekday]');
+            if (weekday) weekday.hidden = !(isWeekView && isMobile);
+        });
+
+        card.querySelectorAll('[data-calendar-nav]').forEach(function (button) {
+            var direction = button.getAttribute('data-calendar-nav') === 'prev' ? -7 : 7;
+            var disabled;
+            if (isWeekView) {
+                var targetDate = addCalendarDays(selectedDate, direction);
+                var targetWeekStart = targetDate ? getCalendarWeekDays(targetDate)[0] : null;
+                var currentWeekStart = getCalendarWeekDays(selectedDate)[0];
+                disabled = !targetDate || !availableDates.has(targetDate);
+                if (firstWeekStart && currentWeekStart < firstWeekStart) {
+                    disabled = disabled || direction < 0;
+                } else if (lastWeekStart && currentWeekStart > lastWeekStart) {
+                    disabled = disabled || direction > 0;
+                } else {
+                    disabled = disabled
+                        || (!!firstWeekStart && targetWeekStart < firstWeekStart)
+                        || (!!lastWeekStart && targetWeekStart > lastWeekStart);
+                }
+            } else {
+                var monthDirection = button.getAttribute('data-calendar-nav') === 'prev' ? -1 : 1;
+                var targetMonth = addCalendarMonths(dashboardCalendarMonth, monthDirection);
+                disabled = !targetMonth;
+                if (firstMonth && dashboardCalendarMonth < firstMonth) {
+                    disabled = disabled || monthDirection < 0;
+                } else if (lastMonth && dashboardCalendarMonth > lastMonth) {
+                    disabled = disabled || monthDirection > 0;
+                } else {
+                    disabled = disabled
+                        || (!!firstMonth && targetMonth < firstMonth)
+                        || (!!lastMonth && targetMonth > lastMonth);
+                }
+            }
+            button.disabled = disabled;
+            button.setAttribute('aria-disabled', disabled ? 'true' : 'false');
+            button.classList.toggle('cursor-not-allowed', disabled);
+            button.classList.toggle('opacity-40', disabled);
+        });
+
+        var title = card.querySelector('[data-calendar-title]');
+        if (title) {
+            if (isWeekView && weekDays.length) {
+                var start = parseCalendarDate(weekDays[0]);
+                var end = parseCalendarDate(weekDays[6]);
+                var options = { month: 'short', day: 'numeric' };
+                var weekLabel = '';
+                var firstWeekDate = parseCalendarDate(firstWeekStart);
+                var totalWeeks = Number(card.getAttribute('data-total-weeks') || 0);
+                if (firstWeekDate) {
+                    var elapsedWeeks = Math.round((
+                        Date.UTC(start.getFullYear(), start.getMonth(), start.getDate())
+                        - Date.UTC(firstWeekDate.getFullYear(), firstWeekDate.getMonth(), firstWeekDate.getDate())
+                    ) / 604800000);
+                    var weekNumber = elapsedWeeks + 1;
+                    if (weekNumber >= 1 && weekNumber <= totalWeeks) weekLabel = 'W' + weekNumber + ' · ';
+                }
+                title.textContent = weekLabel + start.toLocaleDateString(undefined, options) + ' – ' +
+                    end.toLocaleDateString(undefined, options) + ', ' + end.getFullYear();
+            } else {
+                var monthDate = parseCalendarDate(dashboardCalendarMonth + '-01');
+                title.textContent = monthDate
+                    ? monthDate.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+                    : title.getAttribute('data-calendar-month-title') || '';
+            }
+        }
+
+        card.querySelectorAll('[data-web-view]').forEach(function (button) {
+            var active = button.getAttribute('data-web-view') === dashboardCalendarView;
+            button.setAttribute('aria-pressed', active ? 'true' : 'false');
+            button.classList.toggle('bg-white', active);
+            button.classList.toggle('text-[#3158D8]', active);
+            button.classList.toggle('shadow-sm', active);
+            button.classList.toggle('text-[#64748B]', !active);
+            button.classList.toggle('hover:text-[#1E293B]', !active);
+        });
+
+        positionDashboardDayPopup();
+    }
+
     function applyDashboardTaskFilter(restore) {
         var card = byId('calendar-card');
         if (!card) return;
@@ -1444,11 +1627,66 @@ document.addEventListener('keydown', function (event) {
         card.querySelectorAll('[data-calendar-note-sticky]').forEach(function (item) {
             item.classList.toggle('hidden', dashboardTasksOnly);
         });
+        card.querySelectorAll('[data-calendar-dot-type]').forEach(function (dot) {
+            dot.classList.toggle('hidden', dashboardTasksOnly && dot.getAttribute('data-calendar-dot-type') !== 'task');
+        });
+        card.querySelectorAll('[data-calendar-mobile-dots]').forEach(function (wrapper) {
+            var hasVisibleDots = Array.from(wrapper.querySelectorAll('[data-calendar-dot-type]'))
+                .some(function (dot) { return !dot.classList.contains('hidden'); });
+            wrapper.classList.toggle('hidden', !hasVisibleDots);
+        });
 
         var toggle = card.querySelector('[data-calendar-tasks-toggle]');
         if (toggle) {
-            toggle.textContent = dashboardTasksOnly ? 'Show all' : 'Tasks only';
             toggle.setAttribute('aria-pressed', dashboardTasksOnly ? 'true' : 'false');
+        }
+        applyDashboardCalendarToolbar();
+    }
+
+    function applyDashboardCalendarToolbar() {
+        var card = byId('calendar-card');
+        if (!card) return;
+
+        var allEvents = card.querySelector('[data-calendar-all-events]');
+        var isAllEvents = !dashboardTaskListType && !dashboardTasksOnly;
+        if (allEvents) {
+            allEvents.setAttribute('aria-pressed', isAllEvents ? 'true' : 'false');
+            allEvents.classList.toggle('bg-[#0029B9]', isAllEvents);
+            allEvents.classList.toggle('text-white', isAllEvents);
+            allEvents.classList.toggle('shadow-sm', isAllEvents);
+            allEvents.classList.toggle('bg-white', !isAllEvents);
+            allEvents.classList.toggle('text-[#444655]', !isAllEvents);
+            allEvents.classList.toggle('border', !isAllEvents);
+            allEvents.classList.toggle('border-[#C5C5D7]/60', !isAllEvents);
+        }
+
+        card.querySelectorAll('[data-task-list-toggle]').forEach(function (button) {
+            var type = button.getAttribute('data-task-list-toggle');
+            var active = type === dashboardTaskListType;
+            var inactive = !active;
+            button.setAttribute('aria-pressed', active ? 'true' : 'false');
+            button.classList.toggle('bg-[#BF0715]', active && type === 'overdue');
+            button.classList.toggle('bg-[#FFDAD6]/60', inactive && type === 'overdue');
+            button.classList.toggle('text-[#93000B]', inactive && type === 'overdue');
+            button.classList.toggle('border-[#BF0715]/20', inactive && type === 'overdue');
+            button.classList.toggle('hover:bg-[#FFDAD6]', inactive && type === 'overdue');
+            button.classList.toggle('bg-[#0029B9]', active && type === 'open');
+            button.classList.toggle('bg-[#EFF4FF]', inactive && type === 'open');
+            button.classList.toggle('text-[#0029B9]', inactive && type === 'open');
+            button.classList.toggle('border-[#C5C5D7]/60', inactive && type === 'open');
+            button.classList.toggle('hover:bg-[#E5EEFF]', inactive && type === 'open');
+            button.classList.toggle('text-white', active);
+            button.classList.toggle('border-transparent', active);
+        });
+
+        var tasksOnly = card.querySelector('[data-calendar-tasks-toggle]');
+        if (tasksOnly) {
+            tasksOnly.classList.toggle('bg-[#0029B9]', dashboardTasksOnly);
+            tasksOnly.classList.toggle('text-white', dashboardTasksOnly);
+            tasksOnly.classList.toggle('border-[#0029B9]', dashboardTasksOnly);
+            tasksOnly.classList.toggle('bg-white', !dashboardTasksOnly);
+            tasksOnly.classList.toggle('text-[#444655]', !dashboardTasksOnly);
+            tasksOnly.classList.toggle('border-[#C5C5D7]/60', !dashboardTasksOnly);
         }
     }
 
@@ -1496,6 +1734,20 @@ document.addEventListener('keydown', function (event) {
             var expanded = button.getAttribute('data-task-list-toggle') === dashboardTaskListType;
             button.setAttribute('aria-expanded', expanded ? 'true' : 'false');
         });
+        applyDashboardCalendarToolbar();
+    }
+
+    function clearDashboardTaskList() {
+        var card = byId('calendar-card');
+        if (!card) return;
+
+        dashboardTaskListType = null;
+        var panel = card.querySelector('[data-dashboard-task-panel]');
+        if (panel) panel.classList.add('hidden');
+        card.querySelectorAll('[data-task-list-toggle]').forEach(function (button) {
+            button.setAttribute('aria-expanded', 'false');
+        });
+        applyDashboardCalendarToolbar();
     }
 
     function applyTodoTab(tab) {
@@ -1651,6 +1903,16 @@ document.addEventListener('keydown', function (event) {
         dashboardDayPopup.querySelector('[data-popup-attendance-count]').textContent = summary.attendance || 0;
         dashboardDayPopup.querySelector('[data-popup-leave]').textContent = summary.leave || 0;
         dashboardDayPopup.querySelector('[data-popup-tasks-count]').textContent = summary.tasks || 0;
+        var weeklyDeadlines = details.weekly_deadlines || [];
+        var weeklyDeadlineSection = dashboardDayPopup.querySelector('[data-popup-week-deadlines]');
+        var weeklyDeadlineItems = dashboardDayPopup.querySelector('[data-popup-week-deadline-items]');
+        weeklyDeadlineSection.classList.toggle('hidden', weeklyDeadlines.length === 0);
+        weeklyDeadlineItems.innerHTML = weeklyDeadlines.map(function (deadline) {
+            return '<div class="rounded-xl bg-white px-3 py-2">' +
+                '<p class="text-xs font-extrabold text-indigo-900">' + popupEscape(deadline.title) + '</p>' +
+                '<p class="mt-0.5 text-[10px] text-indigo-700">' + popupEscape(deadline.meta) + '</p>' +
+                '</div>';
+        }).join('');
 
         var map = dashboardDayPopup.querySelector('[data-popup-map]');
         var mapLink = dashboardDayPopup.querySelector('[data-popup-map-link]');
@@ -1762,31 +2024,125 @@ document.addEventListener('keydown', function (event) {
         dashboardDayPopup.querySelector('[data-popup-close]').focus();
     }
 
-    window.addEventListener('resize', positionDashboardDayPopup);
+    window.addEventListener('resize', applyDashboardCalendarView);
+
+    function openDashboardCalendarDate(dateKey, trigger) {
+        applyCalendar(dateKey);
+        applyDashboardCalendarView();
+        applyTodoTab('day');
+
+        var dayPanel = document.querySelector('[data-cal-panel="' + dateKey + '"]');
+        if (dayPanel) {
+            openDashboardDay(JSON.parse(dayPanel.getAttribute('data-day-details') || '{}'), trigger);
+        }
+    }
 
     document.addEventListener('click', function (event) {
         var target = event.target;
         if (!target || !target.closest) return;
 
+        var allEventsToggle = target.closest('[data-calendar-all-events]');
+        if (allEventsToggle) {
+            clearDashboardTaskList();
+            setDashboardTasksOnly(false);
+            allEventsToggle.focus();
+            return;
+        }
+
         var taskListToggle = target.closest('[data-task-list-toggle]');
         if (taskListToggle) {
+            if (dashboardTasksOnly) setDashboardTasksOnly(false);
             applyDashboardTaskList(taskListToggle.getAttribute('data-task-list-toggle'));
             return;
         }
 
         var taskFilterToggle = target.closest('[data-calendar-tasks-toggle]');
         if (taskFilterToggle) {
+            clearDashboardTaskList();
             setDashboardTasksOnly(!dashboardTasksOnly);
+            return;
+        }
+
+        var viewToggle = target.closest('[data-web-view]');
+        if (viewToggle) {
+            closeDashboardDay();
+            dashboardCalendarView = viewToggle.getAttribute('data-web-view') === 'week' ? 'week' : 'month';
+            applyDashboardCalendarView();
+            viewToggle.focus();
+            return;
+        }
+
+        var todayToggle = target.closest('[data-calendar-today]');
+        if (todayToggle) {
+            event.preventDefault();
+            var calendarCard = byId('calendar-card');
+            if (calendarCard) {
+                var todayKey = calendarCard.getAttribute('data-today');
+                dashboardCalendarMonth = todayKey.slice(0, 7);
+                var todayButton = Array.from(calendarCard.querySelectorAll('[data-cal-day]'))
+                    .find(function (button) { return button.getAttribute('data-cal-day') === todayKey; });
+                if (todayButton) openDashboardCalendarDate(todayKey, todayButton);
+            }
+            return;
+        }
+
+        var calendarNav = target.closest('[data-calendar-nav]');
+        if (calendarNav) {
+            if (dashboardCalendarView !== 'week') {
+                var monthDirection = calendarNav.getAttribute('data-calendar-nav') === 'prev' ? -1 : 1;
+                var targetMonth = addCalendarMonths(dashboardCalendarMonth, monthDirection);
+                var calendarCard = byId('calendar-card');
+                if (!targetMonth || !calendarCard) return;
+
+                var firstMonth = calendarCard.getAttribute('data-first-month') || '';
+                var lastMonth = calendarCard.getAttribute('data-last-month') || '';
+                if (!firstMonth || !lastMonth) {
+                    window.location.assign('/student/calendar?month=' + encodeURIComponent(targetMonth));
+                    return;
+                }
+
+                if (dashboardCalendarMonth < firstMonth && monthDirection > 0) targetMonth = firstMonth;
+                if (dashboardCalendarMonth > lastMonth && monthDirection < 0) targetMonth = lastMonth;
+                if (targetMonth < firstMonth || targetMonth > lastMonth) return;
+
+                closeDashboardDay();
+                dashboardCalendarMonth = targetMonth;
+                applyCalendar(targetMonth + '-01');
+                applyDashboardCalendarView();
+                calendarNav.focus();
+                return;
+            }
+
+            var direction = calendarNav.getAttribute('data-calendar-nav') === 'prev' ? -7 : 7;
+            var currentDate = calSelected || (byId('calendar-card') && byId('calendar-card').getAttribute('data-today'));
+            var targetDate = addCalendarDays(currentDate, direction);
+            var calendarCard = byId('calendar-card');
+            var firstWeekStart = calendarCard && calendarCard.getAttribute('data-week-one-start');
+            var lastWeekStart = calendarCard && calendarCard.getAttribute('data-last-week-start');
+            if (targetDate && firstWeekStart && getCalendarWeekDays(currentDate)[0] < firstWeekStart && direction > 0) {
+                targetDate = firstWeekStart;
+            } else if (targetDate && lastWeekStart && getCalendarWeekDays(currentDate)[0] > lastWeekStart && direction < 0) {
+                targetDate = lastWeekStart;
+            }
+            var targetDay = calendarCard && targetDate
+                ? Array.from(calendarCard.querySelectorAll('[data-cal-day]'))
+                    .find(function (button) { return button.getAttribute('data-cal-day') === targetDate; })
+                : null;
+
+            if (targetDay) {
+                closeDashboardDay();
+                applyCalendar(targetDate);
+                applyDashboardCalendarView();
+                applyTodoTab('day');
+                calendarNav.focus();
+            }
             return;
         }
 
         var day = target.closest('[data-cal-day]');
         if (day) {
             var selectedDate = day.getAttribute('data-cal-day');
-            applyCalendar(selectedDate);
-            applyTodoTab('day');
-            var dayPanel = document.querySelector('[data-cal-panel="' + selectedDate + '"]');
-            if (dayPanel) openDashboardDay(JSON.parse(dayPanel.getAttribute('data-day-details') || '{}'), day);
+            openDashboardCalendarDate(selectedDate, day);
             return;
         }
 
@@ -1811,6 +2167,7 @@ document.addEventListener('keydown', function (event) {
         applyTodoTab();
         dashboardTaskListType = null;
         applyDashboardTaskFilter(true);
+        applyDashboardCalendarView();
     });
 
     document.addEventListener('livewire:navigated', function () {
@@ -1818,7 +2175,29 @@ document.addEventListener('keydown', function (event) {
         dashboardTaskListType = null;
         applyDashboardTaskFilter(true);
         applyCalendar(null);
+        applyDashboardCalendarView();
     });
+
+    function initDashboardDeadlineToggle() {
+        var toggle = byId('web-deadlines-toggle');
+        var list = byId('web-deadlines-list');
+        var text = byId('web-deadlines-toggle-text');
+        var icon = byId('web-deadlines-toggle-icon');
+        if (!toggle || !list || !text || !icon) return;
+
+        toggle.onclick = function () {
+            var isHidden = list.classList.contains('hidden');
+            list.classList.toggle('hidden', !isHidden);
+            list.classList.toggle('grid', isHidden);
+            toggle.setAttribute('aria-expanded', String(isHidden));
+            text.textContent = isHidden ? 'Hide' : 'Show';
+            icon.classList.toggle('fa-chevron-down', !isHidden);
+            icon.classList.toggle('fa-chevron-up', isHidden);
+        };
+    }
+
+    initDashboardDeadlineToggle();
+    document.addEventListener('livewire:navigated', initDashboardDeadlineToggle);
 
     var dashboardFoldMedia = window.matchMedia('(max-width: 767px)');
 
@@ -1847,6 +2226,7 @@ document.addEventListener('keydown', function (event) {
     }, true);
 
     applyCalendar(null);
+    applyDashboardCalendarView();
     applyDashboardTaskFilter(true);
     applyTodoTab();
 

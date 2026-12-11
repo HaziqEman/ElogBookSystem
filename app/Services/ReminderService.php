@@ -64,9 +64,15 @@ class ReminderService
         return $this->items;
     }
 
-    protected function add(string $key, string $kind, string $level, string $title, ?string $text, ?string $url, ?string $action, string $snooze = 'day'): void
+    protected function add(string $key, string $kind, string $level, string $title, ?string $text, ?string $url, ?string $action, string $snooze = 'day', array $checklist = []): void
     {
-        $this->items[] = compact('key', 'kind', 'level', 'title', 'text', 'url', 'action', 'snooze');
+        $item = compact('key', 'kind', 'level', 'title', 'text', 'url', 'action', 'snooze');
+
+        if ($checklist !== []) {
+            $item['checklist'] = $checklist;
+        }
+
+        $this->items[] = $item;
     }
 
     protected function attendanceAndToday(bool $workingToday, $attendance, string $todayKey): void
@@ -108,7 +114,7 @@ class ReminderService
                 $hour >= 17 ? 'high' : 'medium',
                 "Today's logbook entry is not written yet",
                 $this->now->format('l, d M').'. Write it before you finish for the day.',
-                '/student/dashboard?write='.$todayKey.'#new-entry',
+                '/student/logbooks?write='.$todayKey.'#new-entry',
                 'Write entry'
             );
         }
@@ -158,15 +164,15 @@ class ReminderService
         }
 
         $count = count($missing);
-        $latest = end($missing);
+        $oldest = $missing[0];
 
         $this->add(
-            'missing:'.$count.':'.$latest,
+            'missing:'.$count.':'.$oldest,
             'missing',
             $count >= 3 ? 'high' : 'medium',
             $count === 1 ? '1 past day has no logbook entry' : $count.' past days have no logbook entry',
-            'Most recent: '.Carbon::parse($latest)->format('l, d M').'. Your supervisor sees these as missing.',
-            '/student/dashboard?write='.$latest.'#new-entry',
+            'Oldest missing: '.Carbon::parse($oldest)->format('l, d M').'. Your supervisor sees these as missing.',
+            '/student/logbooks?write='.$oldest.'#new-entry',
             'Add late entry'
         );
     }
@@ -191,7 +197,7 @@ class ReminderService
             'high',
             $count === 1 ? 'Your supervisor asked for a revision' : "Your supervisor asked for {$count} revisions",
             'Week '.$first->week_no.', '.Carbon::parse($first->activity_date)->format('l, d M').'. Update the entry and send it back.',
-            '/student/dashboard?week='.$first->week_no.'#logbook-week',
+            '/student/logbooks?week='.$first->week_no.'#logbook-week',
             'Open entry'
         );
     }
@@ -203,7 +209,7 @@ class ReminderService
         }
 
         $assignedReady = Schema::hasColumn('todos', 'supervisor_id');
-        $columns = ['todo_id', 'title', 'due_date'];
+        $columns = ['todo_id', 'title', 'due_date', 'is_done'];
 
         if ($assignedReady) {
             $columns = array_merge($columns, ['supervisor_id', 'created_at', 'updated_at']);
@@ -227,6 +233,11 @@ class ReminderService
 
             if ($overdue->isNotEmpty()) {
                 $count = $overdue->count();
+                $overdueChecklist = Todo::where('student_id', $this->student->student_id)
+                    ->whereNotNull('due_date')
+                    ->whereDate('due_date', '<', $todayKey)
+                    ->orderBy('due_date')
+                    ->get(['todo_id', 'title', 'due_date', 'is_done']);
 
                 $this->add(
                     'overdue:'.$this->fingerprint($overdue),
@@ -234,13 +245,19 @@ class ReminderService
                     'high',
                     $count === 1 ? '1 task is overdue' : "{$count} tasks are overdue",
                     $this->describe($overdue),
-                    '/student/dashboard#todo-list',
-                    'View tasks'
+                    '/student/calendar',
+                    'View tasks',
+                    'day',
+                    $this->checklist($overdueChecklist)
                 );
             }
 
             if ($dueToday->isNotEmpty()) {
                 $count = $dueToday->count();
+                $todayChecklist = Todo::where('student_id', $this->student->student_id)
+                    ->whereDate('due_date', $todayKey)
+                    ->orderBy('due_date')
+                    ->get(['todo_id', 'title', 'due_date', 'is_done']);
 
                 $this->add(
                     'today:'.$this->fingerprint($dueToday),
@@ -248,13 +265,20 @@ class ReminderService
                     'medium',
                     $count === 1 ? '1 task is due today' : "{$count} tasks are due today",
                     $this->describe($dueToday),
-                    '/student/dashboard#todo-list',
-                    'View tasks'
+                    '/student/calendar',
+                    'View tasks',
+                    'day',
+                    $this->checklist($todayChecklist)
                 );
             }
 
             if ($soon->isNotEmpty()) {
                 $count = $soon->count();
+                $soonChecklist = Todo::where('student_id', $this->student->student_id)
+                    ->whereDate('due_date', '>', $todayKey)
+                    ->whereDate('due_date', '<=', $soonKey)
+                    ->orderBy('due_date')
+                    ->get(['todo_id', 'title', 'due_date', 'is_done']);
 
                 $this->add(
                     'soon:'.$this->fingerprint($soon),
@@ -262,8 +286,10 @@ class ReminderService
                     'info',
                     $count === 1 ? '1 task is due in the next 2 days' : "{$count} tasks are due in the next 2 days",
                     $this->describe($soon),
-                    '/student/dashboard#todo-list',
-                    'View tasks'
+                    '/student/calendar',
+                    'View tasks',
+                    'day',
+                    $this->checklist($soonChecklist)
                 );
             }
         }
@@ -290,9 +316,10 @@ class ReminderService
                     'medium',
                     'New task from '.$name,
                     Str::limit($task->title, 80).' - '.$due.'.',
-                    '/student/dashboard#todo-list',
+                    '/student/calendar',
                     'View task',
-                    'forever'
+                    'forever',
+                    $this->checklist(collect([$task]))
                 );
             }
         }
@@ -310,5 +337,15 @@ class ReminderService
         $more = $tasks->count() - count($parts);
 
         return implode(', ', $parts).($more > 0 ? " and {$more} more" : '').'.';
+    }
+
+    protected function checklist($tasks): array
+    {
+        return $tasks->map(fn (Todo $task) => [
+            'id' => $task->todo_id,
+            'title' => $task->title,
+            'due_date' => $task->due_date ? $task->due_date->toDateString() : null,
+            'done' => (bool) $task->is_done,
+        ])->values()->all();
     }
 }

@@ -170,14 +170,42 @@ class StudentDashboardController extends Controller
             ->unique()
             ->values();
 
-        // Small calendar for the current month (Monday first).
+        // Keep the month grid, and preload the full internship range for week navigation.
         $monthStart = $today->copy()->startOfMonth();
-        $gridStart = $monthStart->copy()->startOfWeek(Carbon::MONDAY);
-        $gridEnd = $monthStart->copy()->endOfMonth()->endOfWeek(Carbon::SUNDAY);
+        $monthGridStart = $monthStart->copy()->startOfWeek(Carbon::MONDAY);
+        $monthGridEnd = $monthStart->copy()->endOfMonth()->endOfWeek(Carbon::SUNDAY);
+        $calendarRanges = [[
+            $monthGridStart->toDateString(),
+            $monthGridEnd->toDateString(),
+        ]];
+        $weekOneStart = null;
+        $lastWeekStart = null;
+        $lastWeekEnd = null;
 
-        $gridLogs = Logbook::with('attachments')
-            ->where('student_id', $student->student_id)
-            ->whereBetween('activity_date', [$gridStart->toDateString(), $gridEnd->toDateString()])
+        if ($planner->hasStart()) {
+            $weekOneStart = $planner->firstMonday();
+            $lastWeekStart = $planner->weekStart($planner->totalWeeks());
+            $lastWeekEnd = $lastWeekStart->copy()->addDays(6);
+            $internshipMonthGridStart = $planner->start()->copy()->startOfMonth()->startOfWeek(Carbon::MONDAY);
+            $internshipMonthGridEnd = $lastWeekEnd->copy()->endOfMonth()->endOfWeek(Carbon::SUNDAY);
+            $calendarRanges[] = [
+                $internshipMonthGridStart->toDateString(),
+                $internshipMonthGridEnd->toDateString(),
+            ];
+        }
+
+        $applyCalendarRanges = function (Builder $query, string $column) use ($calendarRanges): void {
+            $query->where(function (Builder $rangeQuery) use ($calendarRanges, $column): void {
+                foreach ($calendarRanges as [$from, $to]) {
+                    $rangeQuery->orWhereBetween($column, [$from, $to]);
+                }
+            });
+        };
+
+        $gridLogsQuery = Logbook::with('attachments')
+            ->where('student_id', $student->student_id);
+        $applyCalendarRanges($gridLogsQuery, 'activity_date');
+        $gridLogs = $gridLogsQuery
             ->orderBy('logbook_id')
             ->get(['logbook_id', 'activity_date', 'week_no', 'title', 'description', 'status', 'supervisor_status'])
             ->groupBy(fn ($log) => Carbon::parse($log->activity_date)->toDateString());
@@ -185,26 +213,43 @@ class StudentDashboardController extends Controller
         $gridTodos = collect();
         $gridAttendance = collect();
         $gridNotes = collect();
+        $weeklyDeadlinesByDate = [];
+
+        foreach ($weeks as $week) {
+            $deadline = $week['last_working'];
+
+            if ($deadline && $deadline->toDateString() >= $todayKey) {
+                $weeklyDeadlinesByDate[$deadline->toDateString()][] = [
+                    'type' => 'week',
+                    'title' => 'Week '.$week['number'].' sent to supervisor',
+                    'meta' => 'Automatic, after your last working day',
+                    'action' => null,
+                ];
+            }
+        }
 
         if ($extrasReady) {
-            $gridTodos = Todo::with('supervisor')
-                ->where('student_id', $student->student_id)
+            $gridTodosQuery = Todo::with('supervisor')
+                ->where('student_id', $student->student_id);
+            $applyCalendarRanges($gridTodosQuery, 'due_date');
+            $gridTodos = $gridTodosQuery
                 ->where('is_done', false)
-                ->whereBetween('due_date', [$gridStart->toDateString(), $gridEnd->toDateString()])
                 ->orderBy('todo_id')
                 ->get()
                 ->groupBy(fn ($todo) => $todo->due_date->toDateString());
 
-            $gridAttendance = Attendance::where('student_id', $student->student_id)
-                ->whereBetween('attendance_date', [$gridStart->toDateString(), $gridEnd->toDateString()])
+            $gridAttendanceQuery = Attendance::where('student_id', $student->student_id);
+            $applyCalendarRanges($gridAttendanceQuery, 'attendance_date');
+            $gridAttendance = $gridAttendanceQuery
                 ->get()
                 ->keyBy(fn ($record) => $record->attendance_date->toDateString());
         }
 
         if (Schema::hasTable('calendar_daily_notes')) {
-            $gridNotes = CalendarDailyNote::with('images')
-                ->where('student_id', $student->student_id)
-                ->whereBetween('note_date', [$gridStart->toDateString(), $gridEnd->toDateString()])
+            $gridNotesQuery = CalendarDailyNote::with('images')
+                ->where('student_id', $student->student_id);
+            $applyCalendarRanges($gridNotesQuery, 'note_date');
+            $gridNotes = $gridNotesQuery
                 ->get()
                 ->keyBy(fn ($note) => $note->note_date->toDateString());
         }
@@ -213,13 +258,22 @@ class StudentDashboardController extends Controller
         $agenda = [];
         $dayDetails = [];
 
-        for ($cursor = $gridStart->copy(); $cursor->lte($gridEnd); $cursor->addDay()) {
-            $key = $cursor->toDateString();
-            $inMonth = $cursor->month === $monthStart->month;
+        $calendarDateKeys = [];
+        foreach ($calendarRanges as [$from, $to]) {
+            for ($cursor = Carbon::parse($from, Attendance::TIMEZONE); $cursor->lte(Carbon::parse($to, Attendance::TIMEZONE)); $cursor->addDay()) {
+                $calendarDateKeys[$cursor->toDateString()] = true;
+            }
+        }
+        ksort($calendarDateKeys);
+
+        foreach (array_keys($calendarDateKeys) as $key) {
+            $cursor = Carbon::parse($key, Attendance::TIMEZONE);
+            $inMonth = $cursor->month === $monthStart->month && $cursor->year === $monthStart->year;
             $dayAttendance = $gridAttendance->get($key);
             $dayNote = $gridNotes->get($key);
             $dayLogs = $gridLogs->get($key, collect());
             $dayTodos = $gridTodos->get($key, collect());
+            $dayWeeklyDeadlines = $weeklyDeadlinesByDate[$key] ?? [];
             $logbookItems = $dayLogs->map(function (Logbook $log) {
                 $preview = $log->attachments->first(fn (Attachment $attachment) => $attachment->thumbnailUrl());
 
@@ -238,15 +292,12 @@ class StudentDashboardController extends Controller
                 'label' => $cursor->day,
                 'long' => $cursor->format('l, d F'),
                 'in_month' => $inMonth,
+                'in_month_grid' => $cursor->gte($monthGridStart) && $cursor->lte($monthGridEnd),
                 'is_today' => $key === $todayKey,
                 'has_log' => $gridLogs->has($key),
                 'has_due' => $gridTodos->has($key),
                 'has_note' => (bool) ($dayNote && (filled($dayNote->body) || $dayNote->images->isNotEmpty())),
             ];
-
-            if (! $inMonth) {
-                continue;
-            }
 
             $items = [];
 
@@ -294,11 +345,19 @@ class StudentDashboardController extends Controller
                 ];
             }
 
+            foreach ($dayWeeklyDeadlines as $weeklyDeadline) {
+                $items[] = $weeklyDeadline;
+            }
+
             if ($dayAttendance) {
                 $items[] = [
                     'type' => $dayAttendance->isDayOff() ? 'leave' : 'attendance',
                     'title' => $dayAttendance->isDayOff() ? $dayAttendance->dayOffTitle() : 'Present',
-                    'meta' => $dayAttendance->workModeLabel() ?: '',
+                    'meta' => collect([
+                        $dayAttendance->checkInLocal() ? 'Clocked in '.$dayAttendance->checkInLocal() : null,
+                        $dayAttendance->workedLabel(),
+                        $dayAttendance->workModeLabel(),
+                    ])->filter()->implode(' · '),
                     'action' => null,
                 ];
             }
@@ -323,51 +382,56 @@ class StudentDashboardController extends Controller
                 ->values()
                 ->all();
 
-            if ($inMonth) {
-                $dayDetails[$key] = [
-                    'date' => $key,
-                    'label' => $cursor->format('j F Y'),
-                    'weekday' => $cursor->format('l'),
-                    'week' => $logbookItems[0]['week'] ?? null,
-                    'summary' => [
-                        'logs' => count($logbookItems),
-                        'attendance' => $dayAttendance && ! $dayAttendance->isDayOff() ? 1 : 0,
-                        'leave' => $dayAttendance && $dayAttendance->isDayOff() ? 1 : 0,
-                        'tasks' => $dayTodos->count(),
-                    ],
-                    'attendance' => $dayAttendance ? [
-                        'status' => $dayAttendance->isDayOff() ? $dayAttendance->dayOffTitle() : 'Present',
-                        'check_in' => $dayAttendance->checkInLocal(),
-                        'check_out' => $dayAttendance->checkOutLocal(),
-                        'worked' => $dayAttendance->workedLabel(),
-                        'work_mode' => $dayAttendance->workModeLabel(),
-                        'location_name' => $dayAttendance->location_name,
-                        'location_status' => $dayAttendance->location_status,
-                        'latitude' => $dayAttendance->latitude,
-                        'longitude' => $dayAttendance->longitude,
-                        'map_embed' => $dayAttendance->mapEmbedUrl(),
-                        'map_link' => $dayAttendance->mapLink(),
-                    ] : null,
-                    'note' => $dayNote ? [
-                        'body' => $dayNote->body ?: '',
-                        'images' => $dayNote->images->map(fn ($image) => [
-                            'url' => $image->url,
-                            'name' => $image->file_name,
-                        ])->values()->all(),
-                    ] : null,
-                    'tasks' => $dayTodos->map(fn ($todo) => [
-                        'title' => $todo->title,
-                        'done' => (bool) $todo->is_done,
+            $dayDetails[$key] = [
+                'date' => $key,
+                'label' => $cursor->format('j F Y'),
+                'weekday' => $cursor->format('l'),
+                'week' => $logbookItems[0]['week'] ?? null,
+                'summary' => [
+                    'logs' => count($logbookItems),
+                    'attendance' => $dayAttendance && ! $dayAttendance->isDayOff() ? 1 : 0,
+                    'leave' => $dayAttendance && $dayAttendance->isDayOff() ? 1 : 0,
+                    'tasks' => $dayTodos->count(),
+                ],
+                'weekly_deadlines' => $dayWeeklyDeadlines,
+                'attendance' => $dayAttendance ? [
+                    'status' => $dayAttendance->isDayOff() ? $dayAttendance->dayOffTitle() : 'Present',
+                    'check_in' => $dayAttendance->checkInLocal(),
+                    'check_out' => $dayAttendance->checkOutLocal(),
+                    'worked' => $dayAttendance->workedLabel(),
+                    'work_mode' => $dayAttendance->workModeLabel(),
+                    'location_name' => $dayAttendance->location_name,
+                    'location_status' => $dayAttendance->location_status,
+                    'latitude' => $dayAttendance->latitude,
+                    'longitude' => $dayAttendance->longitude,
+                    'map_embed' => $dayAttendance->mapEmbedUrl(),
+                    'map_link' => $dayAttendance->mapLink(),
+                ] : null,
+                'note' => $dayNote ? [
+                    'body' => $dayNote->body ?: '',
+                    'images' => $dayNote->images->map(fn ($image) => [
+                        'url' => $image->url,
+                        'name' => $image->file_name,
                     ])->values()->all(),
-                    'logs' => $logbookItems,
-                ];
-            }
+                ] : null,
+                'tasks' => $dayTodos->map(fn ($todo) => [
+                    'title' => $todo->title,
+                    'done' => (bool) $todo->is_done,
+                ])->values()->all(),
+                'logs' => $logbookItems,
+            ];
         }
 
         $calendar = [
             'title' => $monthStart->format('F Y'),
             'prev' => $monthStart->copy()->subMonthNoOverflow()->format('Y-m'),
             'next' => $monthStart->copy()->addMonthNoOverflow()->format('Y-m'),
+            'month' => $monthStart->format('Y-m'),
+            'first_month' => $planner->hasStart() ? $planner->start()->format('Y-m') : '',
+            'last_month' => $lastWeekEnd?->format('Y-m') ?? '',
+            'week_one_start' => $weekOneStart?->toDateString() ?? '',
+            'last_week_start' => $lastWeekStart?->toDateString() ?? '',
+            'total_weeks' => $planner->hasStart() ? $planner->totalWeeks() : 0,
             'cells' => $cells,
             'agenda' => $agenda,
             'day_details' => $dayDetails,

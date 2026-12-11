@@ -36,6 +36,27 @@
     }
 }
 
+.paper-note {
+    box-shadow:
+        0 10px 16px -6px rgba(15, 23, 42, 0.24),
+        0 4px 6px -2px rgba(15, 23, 42, 0.12),
+        inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.paper-note-light {
+    background-image:
+        linear-gradient(155deg, rgba(255, 255, 255, 0.65) 0%, rgba(255, 255, 255, 0) 55%, rgba(22, 69, 203, 0.06) 100%),
+        repeating-linear-gradient(to bottom, transparent 0, transparent 15px, rgba(22, 69, 203, 0.06) 15px, rgba(22, 69, 203, 0.06) 16px);
+}
+
+.pushpin-3d {
+    background: radial-gradient(circle at 32% 28%, #93b4ff 0%, #2b64e8 42%, #0f3296 100%);
+    box-shadow:
+        2px 4px 6px rgba(15, 23, 42, 0.42),
+        inset -1px -2px 3px rgba(7, 19, 64, 0.55),
+        inset 1px 1px 2px rgba(255, 255, 255, 0.65);
+}
+
 .student-banner-photo--sticker-transparent {
     object-fit: contain;
     filter:

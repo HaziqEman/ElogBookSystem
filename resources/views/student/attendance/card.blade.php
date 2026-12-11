@@ -8,8 +8,9 @@
     $cardSpacing = ! $attendancePage
         ? 'px-4 py-3'
         : ($hasActiveAttendance ? 'overflow-hidden p-0' : 'px-4 py-3 sm:px-5 sm:py-4');
-    $cardClass =
-        'rounded-[22px] border border-[#E3E8F2] bg-white shadow-[0_6px_18px_rgba(15,27,77,0.05)]';
+    $cardClass = $attendancePage
+        ? 'rounded-[22px] border border-[#E3E8F2] bg-white shadow-[0_6px_18px_rgba(15,27,77,0.05)]'
+        : 'h-full bg-white';
 
     $dayType = $dayOff ? $attendance->dayOffLabel() : null;
 

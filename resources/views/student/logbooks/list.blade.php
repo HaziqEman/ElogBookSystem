@@ -127,6 +127,10 @@
 {{-- NEW ENTRY (opens from "Write entry" and the quick actions) --}}
 <details
     id="new-entry"
+    x-data="{ isOpen: @js((bool) (($errors->any() && old('description') !== null) || old('description') || old('activity_date'))) }"
+    x-bind:open="isOpen"
+    x-on:toggle="isOpen = $el.open"
+    x-on:logbook-open.window="isOpen = true"
     class="{{ $card }}"
     {{ ($errors->any() && old('description') !== null) || old('description') || old('activity_date') ? 'open' : '' }}
 >

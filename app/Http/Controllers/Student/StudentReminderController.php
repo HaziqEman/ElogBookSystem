@@ -19,8 +19,11 @@ class StudentReminderController extends Controller
         try {
             $items = (new ReminderService($student, $now))->items();
         } catch (\Throwable $e) {
-            Log::error('Reminders failed: '.$e->getMessage());
-            $items = [];
+            Log::error('Reminders failed: '.$e->getMessage(), ['exception' => $e]);
+
+            return response()
+                ->json(['message' => 'Unable to load reminders.'], 500)
+                ->header('Cache-Control', 'no-store');
         }
 
         return response()

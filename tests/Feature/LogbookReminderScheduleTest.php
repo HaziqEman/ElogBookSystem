@@ -8,6 +8,7 @@ use App\Models\Lecturer;
 use App\Models\Logbook;
 use App\Models\Student;
 use App\Models\Supervisor;
+use App\Models\Todo;
 use App\Models\UserNotification;
 use App\Models\WeekSubmission;
 use Carbon\Carbon;
@@ -32,6 +33,97 @@ class LogbookReminderScheduleTest extends TestCase
             $table->string('working_days')->nullable();
             $table->json('working_schedule')->nullable();
         });
+    }
+
+    public function test_overdue_reminders_include_real_tasks_for_checklist_completion(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-23 13:00:00', Attendance::TIMEZONE));
+        $student = $this->createStudent($this->createLecturer());
+        $task = Todo::create([
+            'student_id' => $student->student_id,
+            'title' => 'Submit the weekly report',
+            'due_date' => '2026-11-22',
+            'is_done' => false,
+        ]);
+        $completedTask = Todo::create([
+            'student_id' => $student->student_id,
+            'title' => 'Prepare the project outline',
+            'due_date' => '2026-11-21',
+            'is_done' => true,
+        ]);
+
+        $response = $this->actingAs($student, 'student')->getJson('/student/dashboard/reminders');
+
+        $response->assertOk();
+        $overdue = collect($response->json('items'))->firstWhere('kind', 'overdue');
+
+        $this->assertNotNull($overdue);
+        $this->assertSame('/student/calendar', $overdue['url']);
+        $this->assertSame([
+            ['id' => $completedTask->todo_id, 'title' => 'Prepare the project outline', 'due_date' => '2026-11-21', 'done' => true],
+            ['id' => $task->todo_id, 'title' => 'Submit the weekly report', 'due_date' => '2026-11-22', 'done' => false],
+        ], $overdue['checklist']);
+
+        $this->postJson('/student/todos/'.$task->todo_id.'/toggle')
+            ->assertOk();
+
+        $this->assertDatabaseHas('todos', [
+            'todo_id' => $task->todo_id,
+            'is_done' => true,
+        ]);
+
+        $this->postJson('/student/todos/'.$completedTask->todo_id.'/toggle')
+            ->assertOk();
+
+        $this->assertDatabaseHas('todos', [
+            'todo_id' => $completedTask->todo_id,
+            'is_done' => false,
+        ]);
+    }
+
+    public function test_revision_reminders_open_the_logbook_week_page(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-23 13:00:00', Attendance::TIMEZONE));
+        $student = $this->createStudent($this->createLecturer());
+        Logbook::create([
+            'student_id' => $student->student_id,
+            'week_no' => 1,
+            'title' => 'Week 1',
+            'description' => 'Updated work for review.',
+            'activity_date' => '2026-11-20',
+            'status' => 'Pending',
+            'supervisor_status' => Logbook::SUPERVISOR_STATUS_REVISION_REQUESTED,
+        ]);
+
+        $response = $this->actingAs($student, 'student')->getJson('/student/dashboard/reminders');
+
+        $response->assertOk();
+        $revision = collect($response->json('items'))->firstWhere('kind', 'revision');
+
+        $this->assertNotNull($revision);
+        $this->assertSame('/student/logbooks?week=1#logbook-week', $revision['url']);
+    }
+
+    public function test_logbook_reminders_open_the_full_logbook_on_the_oldest_missing_or_today_date(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-23 13:00:00', Attendance::TIMEZONE));
+        $student = $this->createStudent($this->createLecturer(), [
+            'internship_start' => '2026-11-16',
+            'internship_weeks' => 2,
+            'working_days' => '1,2,3,4,5',
+        ]);
+
+        $response = $this->actingAs($student, 'student')->getJson('/student/dashboard/reminders');
+
+        $response->assertOk();
+        $items = collect($response->json('items'));
+        $missing = $items->firstWhere('kind', 'missing');
+        $today = $items->firstWhere('kind', 'logbook');
+
+        $this->assertSame('/student/logbooks?write=2026-11-16#new-entry', $missing['url']);
+        $this->assertStringContainsString('Oldest missing:', $missing['text']);
+        $this->assertSame('/student/logbooks?write=2026-11-23#new-entry', $today['url']);
+        $this->actingAs($student, 'student')->get('/student/logbooks?write=2026-11-16')->assertOk();
     }
 
     public function test_daily_reminders_only_go_to_students_who_are_working_and_not_on_mc(): void
