@@ -31,11 +31,32 @@ class LogbookController extends Controller
         $data = $request->validated();
 
         $notes = trim((string) ($data['description'] ?? ''));
-        $file = ($request->boolean('use_file') && $request->hasFile('attachment')) ? $request->file('attachment') : null;
+        $files = [];
+        if ($request->boolean('use_file')) {
+            foreach ((array) $request->file('attachments', []) as $index => $file) {
+                if (! $file) {
+                    continue;
+                }
 
-        if ($notes === '' && ! $file) {
+                $taskValue = $request->input("attachment_tasks.$index");
+                $files[] = [
+                    'file' => $file,
+                    'task' => filled($taskValue) ? (int) $taskValue : null,
+                ];
+            }
+
+            if (! $files && $request->hasFile('attachment')) {
+                $files[] = [
+                    'file' => $request->file('attachment'),
+                    'task' => null,
+                ];
+            }
+        }
+        $files = array_slice($files, 0, 5);
+
+        if ($notes === '' && ! $files) {
             throw ValidationException::withMessages([
-                'description' => 'Type a few words about what you did, or tick "Let AI Help read this file", so there is something real to write from.',
+                'description' => 'Type a few words about what you did, or tick "Let AI Help read my attached photos/files", so there is something real to write from.',
             ]);
         }
 
@@ -74,12 +95,19 @@ class LogbookController extends Controller
         $result = $gemini->draft([
             'role' => $role,
             'company' => optional($student->supervisor)->company_name,
+            'department' => $student->department,
+            'programme' => $student->course,
+            'industry' => optional($student->supervisor)->position,
+            'supervisor' => optional($student->supervisor)->name,
+            'university' => optional($student->university)->name,
+            'organization_address' => $student->organization_address,
+            'about' => trim((string) ($data['background'] ?? '')),
             'notes' => $notes,
-            'format' => $data['format'] ?? 'paragraph',
+            'format' => $data['format'] ?? null,
             'week' => $week,
             'date' => $date,
             'previous' => $previous,
-        ], $file);
+        ], $files);
 
         // The file could not be read and there are no notes to fall back on.
         if ($result['fallback'] && $notes === '') {

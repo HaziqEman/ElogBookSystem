@@ -41,6 +41,10 @@ class StudentLogbookPaginationTest extends TestCase
 
         $response = $this->actingAs($student, 'student')->get('/student/logbooks');
 
+        $jsSource = file_get_contents(base_path('resources/js/student-dashboard.js'));
+        $this->assertStringContainsString('editBackdropPressed = event.target === modal', $jsSource);
+        $this->assertStringContainsString("if (editBackdropPressed && event.target === modal)", $jsSource);
+
         $response->assertOk()
             ->assertSee('Other logbook entries')
             ->assertSee('data-entry-checker', false)

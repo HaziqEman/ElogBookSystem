@@ -222,6 +222,20 @@
                 class="w-full rounded-xl border border-[#CBD3E3] p-2.5 text-sm focus:border-[#2F5BFF] focus:outline-none"
             >
         </div>
+        <div data-ai-help-form>
+            <label
+                for="ai-background"
+                class="mb-1 block text-xs font-semibold text-[#334155]"
+            >Other background <span class="font-normal text-[#5B6478]">(optional team, programme, or project context)</span></label>
+            <input
+                type="text"
+                id="ai-background"
+                data-ai-background
+                maxlength="1000"
+                placeholder="e.g. IT department, Software Engineering programme"
+                class="w-full rounded-xl border border-[#CBD3E3] p-2.5 text-sm focus:border-[#2F5BFF] focus:outline-none"
+            >
+        </div>
 
         <div
             data-entry-checker
@@ -233,7 +247,7 @@
                 draftFormat: 'numbered',
                 splitEntries(text) {
                     const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-                    const marker = /^(?:\d+[.)]|[-*•])\s+/;
+                    const marker = /^((?:\d+[.)]|[-*•]))\s*(.*)$/;
 
                     if (lines.length < 2 || !marker.test(lines[0])) {
                         return [{ text: text.trim() }];
@@ -243,7 +257,7 @@
                     for (const line of lines) {
                         const match = line.match(marker);
                         if (match) {
-                            entries.push({ text: line.slice(match[0].length).trim() });
+                            entries.push({ text: match[2].trim() });
                         } else if (entries.length) {
                             entries[entries.length - 1].text += ` ${line}`;
                         } else {
@@ -626,7 +640,7 @@
                     data-ai-file
                     data-logbook-attachment-input
                     multiple
-                    accept="image/*,.pdf,.doc,.docx"
+                    accept="image/jpeg,image/png,image/webp,application/pdf"
                     class="w-full rounded-xl border border-[#CBD3E3] p-2.5 text-sm file:mr-3 file:rounded file:border-0 file:bg-[#E8EFFF] file:px-3 file:py-2 file:text-sm file:font-bold file:text-[#1F45D6]"
                 >
                 <div data-logbook-attachment-preview-section class="mt-2 hidden">
@@ -649,9 +663,9 @@
                     data-ai-read-file
                     class="mt-0.5 h-4 w-4"
                 >
-                <span><strong>Let AI Help read the first selected file</strong> (photo or PDF) when it writes the
-                    draft. The file is sent to Google's Gemini service, so do not use documents with
-                    confidential company information.</span>
+                <span                ><strong>Let AI Help read my attached photos/files</strong> (up to 5 photos or PDFs) when it writes the
+                    draft. Every attachment is sent to Google's Gemini service, so do not use documents with
+                    confidential company information. Review every generated sentence; Gemini is only a drafting aid.</span>
             </label>
         </div>
         <button

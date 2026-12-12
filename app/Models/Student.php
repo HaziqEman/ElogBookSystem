@@ -41,6 +41,7 @@ class Student extends Authenticatable
         'university_id',
         'organization_address',
         'department',
+        'internship_role',
         'internship_start',
         'internship_weeks',
         'working_days',

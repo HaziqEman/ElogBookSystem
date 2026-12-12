@@ -92,6 +92,35 @@
             data-task-attachment-description
             class="{{ $errors->has('description') ? 'border-red-400 focus:border-red-500' : 'border-slate-200 focus:border-blue-500' }} w-full rounded-lg border p-2.5 text-sm focus:outline-none"
         >{{ old('description', $logbook->description) }}</textarea>
+        <fieldset
+            data-ai-format-field
+            class="mt-2 hidden rounded-lg border border-slate-200 bg-slate-50 p-3"
+        >
+            <legend class="px-1 text-xs font-bold text-slate-600">How should AI Help organize these tasks?</legend>
+            <div class="mt-1 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-600">
+                <label class="inline-flex items-center gap-2">
+                    <input
+                        type="radio"
+                        name="edit_ai_format"
+                        value="numbered"
+                        data-ai-format
+                        checked
+                        class="text-blue-600 focus:ring-blue-500"
+                    >
+                    Keep numbered tasks (recommended)
+                </label>
+                <label class="inline-flex items-center gap-2">
+                    <input
+                        type="radio"
+                        name="edit_ai_format"
+                        value="paragraph"
+                        data-ai-format
+                        class="text-blue-600 focus:ring-blue-500"
+                    >
+                    Combine into one paragraph
+                </label>
+            </div>
+        </fieldset>
         <div
             data-task-attachment-list
             class="hidden rounded-lg border border-slate-200 bg-slate-50 p-3"
@@ -130,6 +159,17 @@
         >
     </div>
     <div data-ai-help-form>
+        <label class="mb-1 block text-xs font-semibold text-slate-600">Other background
+            <span class="font-normal text-slate-500">(optional team, programme, or project context)</span></label>
+        <input
+            type="text"
+            data-ai-background
+            maxlength="1000"
+            placeholder="e.g. IT department, Software Engineering programme"
+            class="w-full rounded-lg border border-slate-200 p-2.5 text-sm focus:border-blue-500 focus:outline-none"
+        >
+    </div>
+    <div data-ai-help-form>
         <label class="mb-1 block text-xs font-semibold text-slate-600">Optional file for AI Help
             (image or PDF)</label>
         <label
@@ -141,8 +181,9 @@
                 data-ai-read-file
                 class="mt-0.5 h-4 w-4"
             >
-            <span><strong>Let AI Help read the first selected file</strong>. It will be sent to
-                Google's Gemini service. Do not select confidential company information.</span>
+            <span><strong>Let AI Help read my attached photos/files</strong> (up to 5 photos or PDFs).
+                Every attachment is sent to Google's Gemini service. Do not select confidential company information.
+                Review every generated sentence; Gemini is only a drafting aid.</span>
         </label>
     </div>
     <div>
@@ -217,7 +258,7 @@
                 data-ai-file
                 data-logbook-attachment-input
                 multiple
-                accept="image/*,.pdf,.doc,.docx"
+                accept="image/jpeg,image/png,image/webp,application/pdf"
                 class="w-full rounded-lg border border-slate-200 p-2.5 text-sm file:mr-3 file:rounded file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-blue-700"
             >
             <div data-logbook-attachment-preview-section class="mt-2 hidden">

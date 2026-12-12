@@ -27,6 +27,52 @@ if ('serviceWorker' in navigator) {
 	});
 }
 
+let deferredPwaInstallPrompt = null;
+
+const pwaInstallButton = document.getElementById('pwa-install-btn');
+const iPhoneOrIPad = /iPad|iPhone|iPod/.test(navigator.userAgent)
+	|| (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+if (pwaInstallButton) {
+	if (iPhoneOrIPad && !window.matchMedia('(display-mode: standalone)').matches) {
+		pwaInstallButton.hidden = false;
+	}
+}
+
+window.addEventListener('beforeinstallprompt', (event) => {
+	event.preventDefault();
+	deferredPwaInstallPrompt = event;
+
+	const installButton = document.getElementById('pwa-install-btn');
+	if (installButton) installButton.hidden = false;
+});
+
+window.addEventListener('appinstalled', () => {
+	deferredPwaInstallPrompt = null;
+	const installButton = document.getElementById('pwa-install-btn');
+	if (installButton) installButton.hidden = true;
+});
+
+document.addEventListener('click', async (event) => {
+	const installButton = event.target.closest ? event.target.closest('#pwa-install-btn') : null;
+	if (!installButton) return;
+
+	if (!deferredPwaInstallPrompt) {
+		if (window.matchMedia('(display-mode: standalone)').matches) return;
+		if (iPhoneOrIPad) {
+			window.alert('Tap the Share button in Safari, then choose Add to Home Screen.');
+			return;
+		}
+		window.alert('Open your browser menu and choose Add to Home Screen or Install app.');
+		return;
+	}
+
+	deferredPwaInstallPrompt.prompt();
+	await deferredPwaInstallPrompt.userChoice.catch(() => null);
+	deferredPwaInstallPrompt = null;
+	installButton.hidden = true;
+});
+
 window.Pusher = Pusher;
 
 window.Echo = new Echo({

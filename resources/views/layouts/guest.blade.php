@@ -29,8 +29,8 @@
     >
     <link
         rel="icon"
-        href="{{ asset('pwa/icon-192.svg') }}"
-        type="image/svg+xml"
+        href="{{ asset('pwa/icon-192.png') }}"
+        type="image/png"
     >
     <title>UiTM E-Logbook Portal</title>
     @if (file_exists(public_path('build/manifest.json')) || file_exists(public_path('hot')))
