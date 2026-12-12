@@ -7,6 +7,7 @@ use App\Models\Student;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Http\UploadedFile;
 use Tests\TestCase;
 
 class LogbookAiHelpTest extends TestCase
@@ -73,6 +74,124 @@ class LogbookAiHelpTest extends TestCase
         ]);
     }
 
+    public function test_ai_help_auto_detects_numbered_tasks_when_format_is_not_sent(): void
+    {
+        Http::fake(function ($request) {
+            $prompt = $request->data()['contents'][0]['parts'][0]['text'];
+            $instructions = $request->data()['systemInstruction']['parts'][0]['text'];
+
+            $this->assertStringContainsString('Requested output format: numbered', $prompt);
+            $this->assertStringContainsString('Return exactly one numbered line per task', $instructions);
+
+            return Http::response([
+                'candidates' => [
+                    [
+                        'content' => [
+                            'parts' => [
+                                ['text' => "1. I sorted the hydrant data in ArcGIS.\n2. I configured the FPV flight controller."],
+                            ],
+                        ],
+                    ],
+                ],
+            ], 200);
+        });
+
+        $response = $this->post('/student/logbook/ai-help', [
+            'description' => "1. Sort water-hydrant point data in ArcGIS.\n2. Configure the FPV flight controller.",
+        ]);
+
+        $response->assertOk();
+    }
+
+    public function test_ai_help_auto_detects_numbered_tasks_without_spaces_after_markers(): void
+    {
+        Http::fake(function ($request) {
+            $prompt = $request->data()['contents'][0]['parts'][0]['text'];
+            $this->assertStringContainsString('Requested output format: numbered', $prompt);
+
+            return Http::response([
+                'candidates' => [
+                    [
+                        'content' => [
+                            'parts' => [['text' => "1. And then.\n2. So today we make.\n3. JSPSP."]],
+                        ],
+                    ],
+                ],
+            ], 200);
+        });
+
+        $response = $this->post('/student/logbook/ai-help', [
+            'description' => "1.and then\n2.so today we make\n3.jspsp",
+        ]);
+
+        $response->assertOk();
+    }
+
+    public function test_ai_help_sends_multiple_files_in_one_request_with_task_labels(): void
+    {
+        Http::fake(function ($request) {
+            $parts = $request->data()['contents'][0]['parts'];
+            $textParts = array_values(array_filter($parts, static fn (array $part): bool => isset($part['text'])));
+
+            $this->assertStringContainsString('Attachment 1 (task-one.png) belongs to Task 1:', implode("\n", array_column($textParts, 'text')));
+            $this->assertStringContainsString('Attachment 2 (manual.pdf) is a general attachment', implode("\n", array_column($textParts, 'text')));
+            $this->assertSame(2, count(array_filter($parts, static fn (array $part): bool => isset($part['inline_data']))));
+
+            return Http::response([
+                'candidates' => [
+                    [
+                        'content' => [
+                            'parts' => [['text' => "1. Prepared the task screenshot.\n2. Reviewed the manual."]],
+                        ],
+                    ],
+                ],
+            ], 200);
+        });
+
+        $response = $this->post('/student/logbook/ai-help', [
+            'description' => "1. Prepare the task screenshot.\n2. Review the manual.",
+            'format' => 'numbered',
+            'use_file' => '1',
+            'attachments' => [
+                UploadedFile::fake()->image('task-one.png'),
+                UploadedFile::fake()->create('manual.pdf', 100, 'application/pdf'),
+            ],
+            'attachment_tasks' => ['1', ''],
+        ]);
+
+        $response->assertOk();
+    }
+
+    public function test_ai_help_profile_context_and_role_saving(): void
+    {
+        $student = auth('student')->user();
+        $student->forceFill([
+            'department' => 'IT Department',
+            'course' => 'Software Engineering',
+        ])->save();
+
+        Http::fake(function ($request) {
+            $prompt = $request->data()['contents'][0]['parts'][0]['text'];
+            $this->assertStringContainsString('Student role: Junior Developer', $prompt);
+            $this->assertStringContainsString('Department / team: IT Department', $prompt);
+            $this->assertStringContainsString('Student programme: Software Engineering', $prompt);
+            $this->assertStringContainsString('Other background from the student: Final-year project', $prompt);
+
+            return Http::response([
+                'candidates' => [['content' => ['parts' => [['text' => 'Configured the test environment professionally.']]]]],
+            ], 200);
+        });
+
+        $response = $this->post('/student/logbook/ai-help', [
+            'description' => 'Configured the test environment.',
+            'role' => 'Junior Developer',
+            'background' => 'Final-year project',
+        ]);
+
+        $response->assertOk();
+        $this->assertSame('Junior Developer', $student->fresh()->internship_role);
+    }
+
     public function test_ai_help_uses_current_draft_settings(): void
     {
         Http::fake(function ($request) {
@@ -88,8 +207,13 @@ class LogbookAiHelpTest extends TestCase
             $this->assertStringContainsString('Requested output format: numbered', $prompt);
             $this->assertStringContainsString('Return exactly one numbered line per task', $instructions);
             $this->assertStringContainsString('Never invent a tool, method, result', $instructions);
-            $this->assertSame(450, $body['generationConfig']['maxOutputTokens']);
-            $this->assertSame(0.5, $body['generationConfig']['temperature']);
+            $this->assertStringContainsString('Do NOT begin sentences or items with "Today"', $instructions);
+            $this->assertStringContainsString('Examine EVERY attachment separately', $instructions);
+            $this->assertStringContainsString('Describe the student\'s WORK, not the appearance of the image.', $instructions);
+            $this->assertStringContainsString('Do not claim the student created, designed, built or fixed something', $instructions);
+            $this->assertStringContainsString('return one short question asking the student to describe what they did', $instructions);
+            $this->assertSame(1200, $body['generationConfig']['maxOutputTokens']);
+            $this->assertSame(0.8, $body['generationConfig']['temperature']);
             $this->assertSame(0, $body['generationConfig']['thinkingConfig']['thinkingBudget']);
 
             return Http::response([
@@ -112,6 +236,76 @@ class LogbookAiHelpTest extends TestCase
 
         $response->assertOk();
         $this->assertStringContainsString("\n2.", $response->json('text'));
+    }
+
+    public function test_ai_help_uses_fallback_model_after_primary_model_failure(): void
+    {
+        config(['aihelp.fallback_model' => 'gemini-fallback']);
+
+        Http::fake(function ($request) {
+            if (str_contains((string) $request->url(), 'gemini-2.5-flash')) {
+                return Http::response(['error' => 'Unavailable'], 503);
+            }
+
+            return Http::response([
+                'candidates' => [['content' => ['parts' => [['text' => 'Reviewed the system configuration and documented the verified result.']]]]],
+            ], 200);
+        });
+
+        $response = $this->post('/student/logbook/ai-help', [
+            'description' => 'Reviewed the system configuration.',
+        ]);
+
+        $response->assertOk();
+        $this->assertSame('gemini-fallback', $response->json('source'));
+    }
+
+    public function test_conflicting_facts_request_a_clarifying_question(): void
+    {
+        Http::fake([
+            '*' => Http::response([
+                'candidates' => [['content' => ['parts' => [['text' => 'Was the system completed or is it still in progress?']]]]],
+            ], 200),
+        ]);
+
+        $response = $this->post('/student/logbook/ai-help', [
+            'description' => 'The system is completed, but it is still in progress.',
+        ]);
+
+        $response->assertOk();
+        $this->assertStringContainsString('?', $response->json('text'));
+    }
+
+    public function test_ai_help_skips_unsupported_and_over_budget_files(): void
+    {
+        config(['aihelp.fallback_model' => null]);
+
+        Http::fake([
+            '*' => Http::response([
+                'candidates' => [['content' => ['parts' => [['text' => 'Reviewed the attached evidence and documented the result.']]]]],
+            ], 200),
+        ]);
+
+        $service = app(\App\Services\GeminiDraftService::class);
+        $unsupported = UploadedFile::fake()->create('notes.txt', 10, 'text/plain');
+        $largeOne = UploadedFile::fake()->create('large.png', 4000, 'image/png');
+        $largeTwo = UploadedFile::fake()->create('large-two.png', 4000, 'image/png');
+        $largeThree = UploadedFile::fake()->create('large-three.png', 4000, 'image/png');
+        $largeFour = UploadedFile::fake()->create('large-four.png', 4000, 'image/png');
+
+        $result = $service->draft([
+            'notes' => 'Reviewed the attached evidence.',
+            'format' => 'paragraph',
+        ], [
+            ['file' => $unsupported, 'task' => null],
+            ['file' => $largeOne, 'task' => 1],
+            ['file' => $largeTwo, 'task' => 2],
+            ['file' => $largeThree, 'task' => 3],
+            ['file' => $largeFour, 'task' => null],
+        ]);
+
+        $this->assertContains('notes.txt', array_column($result['skipped_files'], 'name'));
+        $this->assertNotEmpty($result['skipped_files']);
     }
 
     public function test_ai_help_falls_back_when_gemini_returns_quota_error(): void

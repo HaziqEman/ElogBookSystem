@@ -393,6 +393,25 @@ document.addEventListener('keydown', function (event) {
         if (modalBody) modalBody.innerHTML = '';
     }
 
+    var editBackdropPressed = false;
+
+    if (modal) {
+        modal.addEventListener('pointerdown', function (event) {
+            editBackdropPressed = event.target === modal;
+        });
+
+        modal.addEventListener('pointerup', function (event) {
+            if (editBackdropPressed && event.target === modal) {
+                closeEditModal();
+            }
+            editBackdropPressed = false;
+        });
+
+        modal.addEventListener('pointerleave', function () {
+            editBackdropPressed = false;
+        });
+    }
+
     async function openEditModal(href) {
         if (!modal || !modalBody) {
             if (window.asyncToast) window.asyncToast('The edit popup is unavailable. Reload the page and try again.', 'error');
@@ -466,7 +485,7 @@ document.addEventListener('keydown', function (event) {
             return;
         }
 
-        if (target.id === 'edit-modal' || target.closest('#edit-modal-close') || target.closest('#edit-cancel')) {
+        if (target.closest('#edit-modal-close') || target.closest('#edit-cancel')) {
             event.preventDefault();
             closeEditModal();
         }
@@ -664,7 +683,9 @@ document.addEventListener('keydown', function (event) {
     }
 
     var AI_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
-    var AI_MAX_BYTES = 1900000;
+    var AI_MAX_BYTES = 10 * 1024 * 1024;
+    var AI_TOTAL_MAX_BYTES = 14 * 1024 * 1024;
+    var AI_MAX_FILES = 5;
 
     // Photos are shrunk in the browser so they fit the server's upload limit.
     function shrinkForAi(file) {
@@ -731,15 +752,16 @@ document.addEventListener('keydown', function (event) {
 
         var chooseLabel = document.createElement('label');
         chooseLabel.className = 'relative inline-flex cursor-pointer items-center rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 focus-within:outline-none focus-within:ring-2 focus-within:ring-blue-500';
-        chooseLabel.appendChild(document.createTextNode('Add images'));
+        chooseLabel.appendChild(document.createTextNode('Add files'));
 
         var input = document.createElement('input');
         input.type = 'file';
         input.name = 'task_attachments[' + taskIndex + '][]';
         input.multiple = true;
-        input.accept = 'image/*';
+        input.accept = 'image/jpeg,image/png,image/webp,application/pdf';
         input.setAttribute('data-logbook-attachment-input', '');
-        input.setAttribute('aria-label', 'Add images for task ' + taskIndex);
+        input.setAttribute('data-ai-file', '');
+        input.setAttribute('aria-label', 'Add photos or PDF for task ' + taskIndex);
         input.className = 'absolute inset-0 h-full w-full cursor-pointer opacity-0';
         chooseLabel.appendChild(input);
         row.appendChild(chooseLabel);
@@ -775,6 +797,10 @@ document.addEventListener('keydown', function (event) {
         var groups = panel && panel.querySelector('[data-task-attachment-groups]');
         var warning = panel && panel.querySelector('[data-task-attachment-warning]');
         if (!description || !panel || !groups) return;
+
+        var formatField = form.querySelector('[data-ai-format-field]');
+        var taskMarkers = (description.value.match(/^\s*(?:\d+[.)]|[-*•])\s*/gm) || []).length;
+        if (formatField) formatField.classList.toggle('hidden', taskMarkers < 2);
 
         var tasks = parseNumberedLogbookTasks(description.value);
         var existing = {};
@@ -1072,6 +1098,27 @@ document.addEventListener('keydown', function (event) {
         refreshTaskAttachmentForms(document);
     }
 
+    function selectedAiAttachments(aiForm) {
+        if (!aiForm) return [];
+
+        var selected = [];
+        aiForm.querySelectorAll('[data-task-attachment-group] [data-ai-file]').forEach(function (input) {
+            var group = input.closest('[data-task-attachment-group]');
+            var task = group && group.dataset.taskIndex ? parseInt(group.dataset.taskIndex, 10) : null;
+            Array.prototype.forEach.call(input.files || [], function (file) {
+                selected.push({ file: file, task: task });
+            });
+        });
+
+        aiForm.querySelectorAll('[data-logbook-attachment-group]:not([data-task-attachment-group]) [data-ai-file]').forEach(function (input) {
+            Array.prototype.forEach.call(input.files || [], function (file) {
+                selected.push({ file: file, task: null });
+            });
+        });
+
+        return selected;
+    }
+
     document.addEventListener('change', function (event) {
         var fileInput = event.target.closest ? event.target.closest('[data-ai-file]') : null;
         if (!fileInput) return;
@@ -1081,8 +1128,9 @@ document.addEventListener('keydown', function (event) {
         var readCheck = aiForm && aiForm.querySelector('[data-ai-read-file]');
         if (!readBox) return;
 
-        var file = fileInput.files && fileInput.files[0];
-        var usable = !!file && AI_TYPES.indexOf(file.type) !== -1;
+        var usable = selectedAiAttachments(aiForm).some(function (item) {
+            return AI_TYPES.indexOf(item.file.type) !== -1;
+        });
         readBox.classList.toggle('hidden', !usable);
         if (!usable && readCheck) readCheck.checked = false;
     });
@@ -1101,13 +1149,15 @@ document.addEventListener('keydown', function (event) {
             ? itemCard.querySelector('[data-ai-item-status]')
             : (aiForm && aiForm.querySelector('[data-ai-help-status]'));
         var label = btn.querySelector('[data-ai-help-label]');
-        var fileInput = aiForm && aiForm.querySelector('[data-ai-file]');
         var readCheck = aiForm && aiForm.querySelector('[data-ai-read-file]');
         var roleInput = aiForm && aiForm.querySelector('[data-ai-role]');
-        var chosenFile = !itemCard && readCheck && readCheck.checked && fileInput && fileInput.files
-            ? fileInput.files[0]
-            : null;
-        var chosen = chosenFile && AI_TYPES.indexOf(chosenFile.type) !== -1 ? chosenFile : null;
+        var backgroundInput = aiForm && aiForm.querySelector('[data-ai-background]');
+        var chosenAttachments = !itemCard && readCheck && readCheck.checked
+            ? selectedAiAttachments(aiForm)
+            : [];
+        var chosen = chosenAttachments.filter(function (item) {
+            return AI_TYPES.indexOf(item.file.type) !== -1;
+        });
         var sourceText = itemCard ? itemCard.dataset.entryText : (field ? field.value : '');
 
         if (!field || !status || !label) return;
@@ -1117,8 +1167,8 @@ document.addEventListener('keydown', function (event) {
             status.style.color = color;
         };
 
-        if (!sourceText.trim() && !chosen) {
-            setStatus('Type a few words about what you did, or select an image/PDF and let AI Help read it.', '#C2410C');
+        if (!sourceText.trim() && !chosen.length) {
+            setStatus('Type a few words about what you did, or select photos/PDF files and let AI Help read them.', '#C2410C');
             if (!itemCard) field.focus();
             return;
         }
@@ -1126,7 +1176,7 @@ document.addEventListener('keydown', function (event) {
         btn.dataset.busy = '1';
         btn.disabled = true;
         label.textContent = 'Working...';
-        setStatus(chosen ? 'Reading your file and writing a draft...' : 'Writing a draft...', '#5B6478');
+        setStatus(chosen.length ? ('Reading '+chosen.length+' attached file(s) and writing a draft...') : 'Writing a draft...', '#5B6478');
 
         try {
             var weekInput = aiForm.querySelector('[name="week_no"]');
@@ -1136,8 +1186,9 @@ document.addEventListener('keydown', function (event) {
             body.append('activity_date', dateInput ? dateInput.value : '');
             body.append('description', sourceText);
             body.append('role', roleInput ? roleInput.value : '');
+            body.append('background', backgroundInput ? backgroundInput.value : '');
             var formatInput = aiForm.querySelector('[data-ai-format]:checked');
-            var numberedTaskCount = (sourceText.match(/^\s*(?:\d+[.)]|[-*•])\s+/gm) || []).length;
+            var numberedTaskCount = (sourceText.match(/^\s*(?:\d+[.)]|[-*•])\s*/gm) || []).length;
             var outputFormat = itemCard
                 ? 'task'
                 : (numberedTaskCount > 1
@@ -1145,15 +1196,49 @@ document.addEventListener('keydown', function (event) {
                     : 'paragraph');
             body.append('format', outputFormat);
 
-            if (chosen) {
-                var prepared = await shrinkForAi(chosen);
+            if (chosen.length) {
+                var totalBytes = 0;
+                var sentCount = 0;
+                var skippedNames = [];
 
-                if (prepared.size > AI_MAX_BYTES) {
-                    throw new Error('This file is too large for AI Help (limit about 2 MB). Try a smaller file or a screenshot.');
+                for (var chosenIndex = 0; chosenIndex < chosen.length; chosenIndex += 1) {
+                    var chosenItem = chosen[chosenIndex];
+                    var original = chosenItem.file;
+
+                    if (sentCount >= AI_MAX_FILES) {
+                        skippedNames.push(original.name + ' (only 5 files can be analysed)');
+                        continue;
+                    }
+
+                    if (original.size > AI_MAX_BYTES) {
+                        skippedNames.push(original.name + ' (larger than 10 MB)');
+                        continue;
+                    }
+
+                    var prepared = await shrinkForAi(original);
+                    if (prepared.size > AI_MAX_BYTES) {
+                        skippedNames.push(original.name + ' (larger than 10 MB after preparation)');
+                        continue;
+                    }
+
+                    if (totalBytes + prepared.size > AI_TOTAL_MAX_BYTES) {
+                        skippedNames.push(original.name + ' (exceeds the 14 MB combined attachment budget)');
+                        continue;
+                    }
+
+                    body.append('attachments[]', prepared, original.name || prepared.name || 'attachment');
+                    body.append('attachment_tasks[]', chosenItem.task ? String(chosenItem.task) : '');
+                    totalBytes += prepared.size;
+                    sentCount += 1;
                 }
 
-                body.append('use_file', '1');
-                body.append('attachment', prepared, prepared.name || 'file');
+                if (sentCount) {
+                    body.append('use_file', '1');
+                }
+
+                if (skippedNames.length) {
+                    setStatus('Skipped: ' + skippedNames.join('; ') + '.', '#C2410C');
+                }
             }
 
             var tokenInput = aiForm.querySelector('input[name="_token"]');
@@ -1182,6 +1267,12 @@ document.addEventListener('keydown', function (event) {
             if (!data || !data.text) {
                 throw new Error('No text field in response');
             }
+            var skippedSuffix = '';
+            if (Array.isArray(data.skipped_files) && data.skipped_files.length) {
+                skippedSuffix = ' Skipped: ' + data.skipped_files.map(function (item) {
+                    return item.name + ' (' + item.reason + ')';
+                }).join('; ') + '.';
+            }
 
             if (itemCard) {
                 var polishedText = itemCard.querySelector('[data-ai-polished-text]');
@@ -1192,7 +1283,7 @@ document.addEventListener('keydown', function (event) {
 
                 polishedText.textContent = data.text;
                 polishedBox.classList.remove('hidden');
-                setStatus('Optional rewrite ready. Review it before using.', data.fallback ? '#C2410C' : '#10b981');
+                setStatus('Optional rewrite ready. Review it before using.' + skippedSuffix, data.fallback ? '#C2410C' : '#10b981');
             } else {
                 var preview = aiForm.querySelector('[data-ai-preview]');
                 if (field.value !== sourceText) {
@@ -1207,7 +1298,7 @@ document.addEventListener('keydown', function (event) {
                     preview.dataset.draftText = data.text;
                     previewText.textContent = data.text;
                     preview.classList.remove('hidden');
-                    setStatus('Draft ready. Review it and choose whether to use it.', data.fallback ? '#C2410C' : '#10b981');
+                    setStatus('Draft ready. Review it and choose whether to use it.' + skippedSuffix, data.fallback ? '#C2410C' : '#10b981');
                 } else {
                     field.value = data.text;
                     field.dispatchEvent(new Event('input', { bubbles: true }));

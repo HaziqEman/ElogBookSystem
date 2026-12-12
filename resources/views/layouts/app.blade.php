@@ -47,8 +47,8 @@
     >
     <link
         rel="icon"
-        href="{{ asset('pwa/icon-192.svg') }}"
-        type="image/svg+xml"
+        href="{{ asset('pwa/icon-192.png') }}"
+        type="image/png"
     >
     <meta
         name="csrf-token"

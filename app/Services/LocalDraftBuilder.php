@@ -45,7 +45,7 @@ class LocalDraftBuilder
                 continue;
             }
 
-            if (preg_match('/^(?:\d+[.)]|[-*•])\s+(.*)$/u', $line, $match)) {
+            if (preg_match('/^(?:\d+[.)]|[-*•])\s*(.*)$/u', $line, $match)) {
                 $items[] = trim($match[1]);
             } elseif ($items) {
                 $items[count($items) - 1] .= ' '.$line;

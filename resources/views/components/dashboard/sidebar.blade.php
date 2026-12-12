@@ -204,6 +204,18 @@
 
         {{-- Pinned footer: log out + version --}}
         <div class="relative flex-none border-t border-white/15 px-3 pb-3 pt-3 messages-sidebar-footer">
+            <button
+                type="button"
+                id="pwa-install-btn"
+                hidden
+                class="group mb-2 flex w-full items-center gap-3 rounded-xl border border-white/15 bg-white/10 px-3 py-2.5 text-left text-sm font-semibold text-white transition hover:bg-white/15"
+                aria-label="Install app"
+            >
+                <span class="flex h-8 w-8 flex-none items-center justify-center rounded-lg bg-indigo-300/20 text-[13px] text-white">
+                    <i class="fa-solid fa-download"></i>
+                </span>
+                <span>Install app</span>
+            </button>
             {{-- Logout must be POST (the route only accepts POST) --}}
             <form
                 method="POST"
