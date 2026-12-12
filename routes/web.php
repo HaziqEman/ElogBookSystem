@@ -87,6 +87,7 @@ Route::middleware('auth:student')->group(function () {
     Route::get('/student/attendance', [StudentAttendanceController::class, 'index']);
     Route::post('/student/attendance/clock-in', [StudentAttendanceController::class, 'clockIn']);
     Route::post('/student/attendance/clock-out', [StudentAttendanceController::class, 'clockOut']);
+    Route::post('/student/attendance/reset-today', [StudentAttendanceController::class, 'resetToday']);
     Route::post('/student/attendance/day-off', [StudentAttendanceController::class, 'dayOff']);
     Route::post('/student/attendance/day-off/{id}/cancel', [StudentAttendanceController::class, 'cancelDayOff'])->whereNumber('id');
 

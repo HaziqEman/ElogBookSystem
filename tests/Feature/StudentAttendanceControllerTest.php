@@ -188,6 +188,58 @@ class StudentAttendanceControllerTest extends TestCase
             ->assertJsonFragment(['message' => 'Clocked out at 09:30. Worked 0h 30m.']);
     }
 
+    public function test_local_demo_reset_clears_only_today_attendance_and_allows_clocking_in_again(): void
+    {
+        $today = Carbon::parse('2026-11-17 09:00:00', Attendance::TIMEZONE);
+        $this->travelTo($today);
+        $student = $this->authenticateStudent();
+        $todayAttendance = $this->createAttendance($student, $today->toDateString(), [
+            'check_in' => $today->copy()->subHours(2),
+            'check_out' => $today->copy()->subMinutes(30),
+            'work_mode' => 'Workplace',
+            'location_status' => 'shared',
+            'latitude' => 3.139,
+            'longitude' => 101.6869,
+        ]);
+        $yesterdayAttendance = $this->createAttendance($student, $today->copy()->subDay()->toDateString(), [
+            'check_in' => $today->copy()->subDay()->setTime(9, 0),
+        ]);
+
+        $this->get('/student/dashboard')
+            ->assertOk()
+            ->assertSee('data-demo-attendance-reset', false);
+
+        $this->postJson('/student/attendance/reset-today')
+            ->assertOk()
+            ->assertExactJson(['message' => 'Today\'s attendance was reset. You can clock in again.']);
+
+        $this->assertDatabaseMissing('attendances', ['attendance_id' => $todayAttendance->attendance_id]);
+        $this->assertDatabaseHas('attendances', ['attendance_id' => $yesterdayAttendance->attendance_id]);
+
+        $this->postJson('/student/attendance/clock-in', ['work_mode' => 'Home'])
+            ->assertOk();
+    }
+
+    public function test_demo_attendance_reset_is_hidden_and_blocked_outside_local_and_testing(): void
+    {
+        $student = $this->authenticateStudent();
+        $today = Carbon::now(Attendance::TIMEZONE);
+        $attendance = $this->createAttendance($student, $today->toDateString(), [
+            'check_in' => $today->copy()->subHour(),
+        ]);
+        $this->app->detectEnvironment(fn () => 'production');
+
+        $this->get('/student/dashboard')
+            ->assertOk()
+            ->assertDontSee('data-demo-attendance-reset', false);
+
+        $csrfToken = 'demo-reset-test-token';
+        $this->withSession(['_token' => $csrfToken])
+            ->postJson('/student/attendance/reset-today', [], ['X-CSRF-TOKEN' => $csrfToken])
+            ->assertNotFound();
+        $this->assertDatabaseHas('attendances', ['attendance_id' => $attendance->attendance_id]);
+    }
+
     public function test_leave_note_and_mc_certificate_are_required_with_current_messages(): void
     {
         $today = Carbon::now(Attendance::TIMEZONE)->toDateString();

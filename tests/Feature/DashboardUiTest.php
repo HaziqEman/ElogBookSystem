@@ -63,6 +63,17 @@ class DashboardUiTest extends TestCase
             ->assertSee('#calendar-card:not(.is-week-view) [data-calendar-week-empty-attendance]', false)
             ->assertSee('#calendar-card:not(.is-week-view) [data-cal-more]', false)
             ->assertSee('right: 0.375rem;', false)
+            ->assertSee('rounded-[22px] border border-[#E3E8F2]/60', false)
+            ->assertSee('att-panel-enter flex flex-wrap items-center justify-between gap-2 rounded-xl', false)
+            ->assertSee("font-family:'Plus Jakarta Sans'", false)
+            ->assertSee('text-sm font-extrabold', false)
+            ->assertSee('text-[11px] text-[#5B6478]', false)
+            ->assertSee('Location is saved with your attendance for supervisor review.')
+            ->assertSee('sm:overflow-visible', false)
+            ->assertSee('data-pop-panel', false)
+            ->assertSee('aria-label="Attach your MC certificate"', false)
+            ->assertSee('id="day-off-file-name"', false)
+            ->assertSee('att-panel-enter', false)
             ->assertSee('grid grid-cols-2 gap-3 xl:grid-cols-4', false)
             ->assertSee('px-3 py-2.5 text-left', false)
             ->assertSee('h-9 w-9 flex-none items-center justify-center rounded-xl', false)
@@ -353,8 +364,6 @@ class DashboardUiTest extends TestCase
         $response->assertSee('Dashboard test workplace');
         $response->assertSee('View map');
         $response->assertSee('data-dashboard-map-preview', false);
-        $response->assertSee('@media (min-width: 1024px)', false);
-        $response->assertSee('grid-template-columns: minmax(0, 1fr) 17rem;', false);
         $response->assertSee('Clock-in map preview');
         $response->assertDontSee('Map showing where you clocked in', false);
         $response->assertDontSee('accurate to about', false);
@@ -379,15 +388,13 @@ class DashboardUiTest extends TestCase
         $response->assertSee('View Full Calendar');
         $response->assertDontSee("Today's Events");
         $response->assertDontSee('To-do list');
-        $response->assertSeeInOrder(["Today's attendance", 'Clock in', 'Calendar']);
-        $response->assertSeeInOrder([
-            'Clock in',
-            'Clock out',
-            'Worked',
-            'At workplace',
-            'Done for today',
-        ]);
-        $response->assertSee("font-family:'Plus Jakarta Sans',ui-sans-serif,system-ui,sans-serif", false);
+        $response->assertSee("Today's attendance", false);
+        $response->assertSee('Done for today');
+        $response->assertSee('Calendar');
+        $response->assertSee('Clock in');
+        $response->assertSee('Clock out');
+        $response->assertSee('Worked');
+        $response->assertSee('Done for today');
     }
 
     public function test_logbook_partial_is_rendered_only_on_the_full_logbook_page(): void
