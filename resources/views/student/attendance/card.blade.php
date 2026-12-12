@@ -62,18 +62,37 @@
             container-name: dashboard-attendance;
         }
 
-        @media (min-width: 1024px) {
-            #attendance-card[data-dashboard-attendance] [data-dashboard-attendance-row] {
-                grid-template-columns: minmax(0, 1fr) 17rem;
-                column-gap: 0.75rem;
-            }
+        @keyframes attPanelEnter {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
         }
-
-        @container dashboard-attendance (min-width: 640px) {
-            #attendance-card[data-dashboard-attendance] [data-dashboard-attendance-row] {
-                grid-template-columns: minmax(0, 1fr) 17rem;
-                column-gap: 0.75rem;
-            }
+        @keyframes attPillPop {
+            0% { opacity: 0.6; transform: scale(0.92); }
+            60% { transform: scale(1.04); }
+            100% { opacity: 1; transform: scale(1); }
+        }
+        @keyframes mapRing {
+            0% { transform: scale(0.9); opacity: 0.75; }
+            70% { transform: scale(1.65); opacity: 0; }
+            100% { transform: scale(1.65); opacity: 0; }
+        }
+        @keyframes modalPop {
+            from { opacity: 0; transform: scale(0.96) translateY(8px); }
+            to { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        .att-panel-enter { animation: attPanelEnter 240ms cubic-bezier(0.2, 0, 0, 1) both; }
+        .att-pill-pop { animation: attPillPop 220ms cubic-bezier(0.2, 0, 0, 1) both; }
+        .modal-pop { animation: modalPop 220ms cubic-bezier(0.2, 0, 0, 1) both; }
+        .map-ring-active { animation: mapRing 2.2s cubic-bezier(0.2, 0, 0, 1) infinite; }
+        .mini-map-grid {
+            background-color: #EFF4FF;
+            background-image:
+                linear-gradient(to right, rgba(0, 41, 185, 0.07) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(0, 41, 185, 0.07) 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .att-panel-enter, .att-pill-pop, .modal-pop, .map-ring-active { animation: none; }
         }
     </style>
 @endif
@@ -83,13 +102,14 @@
     data-live
     @if (! $attendancePage) data-dashboard-attendance @endif
     class="{{ $cardClass }} relative flex flex-col {{ $cardSpacing }}"
+    @if (! $attendancePage) style="font-family:'Plus Jakarta Sans',ui-sans-serif,system-ui,sans-serif" @endif
 >
     @if (! $hasActiveAttendance)
         {{-- ===== Header ===== --}}
         <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="flex items-center gap-2.5">
                 <span
-                    class="flex h-8 w-8 items-center justify-center rounded-xl bg-[#E8EFFF] text-[#1F45D6]"
+                    class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E5EEFF] text-[#0029B9]"
                 >
                     <svg
                         width="19"
@@ -119,19 +139,19 @@
 
             @if ($dayOff)
                 <span
-                    class="{{ $dayChip }} whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold"
+                    class="{{ $dayChip }} {{ ! $attendancePage ? 'att-pill-pop' : '' }} whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold"
                 >{{ $attendance->dayOffTitle() }}</span>
             @elseif($hasOut)
                 <span
-                    class="whitespace-nowrap rounded-full bg-[#E0E7FF] px-2.5 py-1 text-xs font-bold text-[#3730A3]"
+                    class="{{ ! $attendancePage ? 'att-pill-pop' : '' }} whitespace-nowrap rounded-full bg-[#E0E7FF] px-2.5 py-1 text-xs font-bold text-[#3730A3]"
                 >Day complete</span>
             @elseif($hasIn)
                 <span
-                    class="whitespace-nowrap rounded-full bg-[#D1FAE5] px-2.5 py-1 text-xs font-bold text-[#065F46]"
+                    class="{{ ! $attendancePage ? 'att-pill-pop' : '' }} whitespace-nowrap rounded-full bg-[#D1FAE5] px-2.5 py-1 text-xs font-bold text-[#065F46]"
                 >Present</span>
             @else
                 <span
-                    class="whitespace-nowrap rounded-full bg-[#FEF3C7] px-2.5 py-1 text-xs font-bold text-[#7C2D12]"
+                    class="{{ ! $attendancePage ? 'att-pill-pop' : '' }} whitespace-nowrap rounded-full bg-[#FEF3C7] px-2.5 py-1 text-xs font-bold text-[#7C2D12]"
                 >Not clocked in</span>
             @endif
         </div>
@@ -142,20 +162,20 @@
          ===================================================================== --}}
     @if ($dayOff)
         <div
-            class="{{ $dayTone }} mt-3 flex flex-1 flex-col items-center justify-center gap-2.5 rounded-2xl px-4 py-5 text-center">
+            class="{{ $dayTone }} mt-3 {{ $attendancePage ? 'flex flex-1 flex-col items-center justify-center gap-2.5 rounded-2xl px-4 py-5 text-center' : 'att-panel-enter flex min-h-[132px] flex-1 flex-wrap items-center justify-between gap-3 rounded-xl px-3 py-3 text-left' }}">
             <span
-                class="flex h-12 w-12 items-center justify-center rounded-xl bg-white text-xl shadow-[0_2px_8px_rgba(15,27,77,0.10)]"
+                class="{{ $attendancePage ? 'flex h-12 w-12 text-xl' : 'flex h-10 w-10 text-lg' }} items-center justify-center rounded-xl border border-[#BF0715]/20 bg-white text-[#BF0715] shadow-sm"
             >
                 <i class="fa-solid {{ $dayIcon }}"></i>
             </span>
 
-            <div>
-                <p class="text-lg font-extrabold leading-tight">{{ $dayHeading }}</p>
-                <p class="mt-0.5 text-[13px] text-[#475569]">{{ $dayHint }}</p>
+            <div class="min-w-0">
+                <p class="{{ $attendancePage ? 'text-lg font-extrabold' : 'text-[15px] font-semibold' }} leading-tight text-[#0B1C30]">{{ $dayHeading }}</p>
+                <p class="mt-0.5 text-[14px] text-[#444655]">{{ $dayHint }}</p>
             </div>
 
             <div
-                class="flex w-full max-w-sm flex-wrap items-center justify-center gap-x-3 gap-y-1.5 rounded-xl border border-white/70 bg-white/80 px-3 py-2 text-left">
+                class="{{ $attendancePage ? 'flex w-full max-w-sm justify-center' : 'flex w-full justify-start' }} flex-wrap items-center gap-x-2 gap-y-1.5 text-left">
                 <p class="min-w-0 break-words text-[13px] text-[#1E293B]">
                     <span class="font-semibold text-[#5B6478]">Reason:</span>
                     <span class="font-bold">{{ $attendance->note ?: 'No reason given' }}</span>
@@ -179,11 +199,12 @@
                     action="/student/attendance/day-off/{{ $attendance->attendance_id }}/cancel"
                     data-async
                     onsubmit="return confirm('Remove this day off so you can clock in?');"
+                    class="{{ $attendancePage ? '' : 'col-span-2 justify-self-end' }}"
                 >
                     @csrf
                     <button
                         type="submit"
-                        class="min-h-9 rounded-xl border border-[#CBD3E3] bg-white px-5 text-[13px] font-bold text-[#1E293B] transition hover:bg-[#F3F5FC] disabled:opacity-60"
+                        class="min-h-9 rounded-xl border border-[#CBD3E3] bg-white px-5 text-[13px] font-bold text-[#1E293B] shadow-sm transition hover:-translate-y-0.5 hover:bg-[#F3F5FC] hover:shadow disabled:opacity-60"
                     >Change</button>
                 </form>
             @endif
@@ -191,79 +212,82 @@
     @elseif($hasIn && ! $attendancePage)
         <div
             data-dashboard-attendance-row
-            class="mt-2 grid flex-1 grid-cols-1 items-center gap-y-2"
+            class="att-panel-enter mt-2 grid flex-1 grid-cols-1 gap-3 md:grid-cols-12 md:items-stretch"
         >
-            <div class="min-w-0">
-                <div class="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+            <div class="flex min-w-0 flex-col justify-between gap-2 {{ $isHome ? 'md:col-span-12' : 'md:col-span-7' }}">
+                <div class="grid grid-cols-3 gap-2 rounded-xl border border-[#C5C5D7]/45 bg-[#EFF4FF]/70 p-3">
                     <div>
-                        <div class="text-xs text-[#5B6478]">Clock in</div>
-                        <div class="text-xl font-extrabold">{{ $attendance->checkInLocal() }}</div>
+                        <p class="text-[12px] font-medium text-[#444655]">Clock in</p>
+                        <p class="mt-1 font-mono text-[20px] font-semibold tabular-nums text-[#0B1C30]">{{ $attendance->checkInLocal() }}</p>
                     </div>
                     <div>
-                        <div class="text-xs text-[#5B6478]">Clock out</div>
-                        <div class="text-xl font-extrabold">
-                            {{ $hasOut ? $attendance->checkOutLocal() : '--:--' }}</div>
+                        <p class="text-[12px] font-medium text-[#444655]">Clock out</p>
+                        <p class="mt-1 font-mono text-[20px] font-semibold tabular-nums text-[#0B1C30]">{{ $hasOut ? $attendance->checkOutLocal() : '--:--' }}</p>
                     </div>
-                    @if ($hasOut)
-                        <div>
-                            <div class="text-xs text-[#5B6478]">Worked</div>
-                            <div class="text-xl font-extrabold">{{ $attendance->workedLabel() }}</div>
-                        </div>
-                    @endif
-                    @if ($attendance->workModeLabel())
-                        <span class="rounded-full bg-[#E8EFFF] px-3 py-1 text-xs font-bold text-[#1F45D6]">
-                            <i class="fa-solid {{ $isHome ? 'fa-house' : 'fa-building' }}"></i>
-                            {{ $attendance->workModeLabel() }}
-                        </span>
-                    @endif
-                    <div class="min-w-[140px]">
+                    <div>
+                        <p class="text-[12px] font-medium text-[#444655]">{{ $hasOut ? 'Worked' : 'Mode' }}</p>
                         @if ($hasOut)
-                            <button
-                                type="button"
-                                disabled
-                                class="min-h-10 w-full cursor-not-allowed rounded-xl bg-[#64748B] px-4 text-sm font-bold text-white"
-                            >Done for today</button>
+                            <p class="mt-1 font-mono text-[20px] font-semibold tabular-nums text-[#006C4A]">{{ $attendance->workedLabel() }}</p>
                         @else
-                            <form
-                                method="POST"
-                                action="/student/attendance/clock-out"
-                                data-async
-                            >
-                                @csrf
-                                <button
-                                    type="submit"
-                                    class="min-h-10 w-full rounded-xl bg-[#334155] px-4 text-sm font-bold text-white transition hover:bg-[#1E293B] disabled:opacity-60"
-                                >Clock out</button>
-                            </form>
+                            <p class="mt-1 inline-flex items-center gap-1 text-[14px] font-semibold text-[#0029B9]">
+                                <i class="fa-solid {{ $isHome ? 'fa-house' : 'fa-building' }} text-[14px]"></i>
+                                {{ $attendance->workModeLabel() ?: 'Workplace' }}
+                            </p>
                         @endif
                     </div>
                 </div>
-                @if ($attendance->location_status === 'shared' && $attendance->hasLocation())
-                    <div class="mt-1 min-w-0">
-                        <p class="line-clamp-2 break-words text-[11px] leading-4 text-[#5B6478]">
-                            <i class="fa-solid fa-location-dot mr-1 text-[#047857]"></i>
-                            {{ $attendance->location_name ?: 'Clock-in location saved' }}
-                        </p>
-                        <a href="{{ $attendance->mapLink() }}" target="_blank" rel="noopener" class="inline-block text-[11px] font-bold text-[#1F45D6] hover:underline">View map</a>
-                    </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <p class="flex min-w-0 flex-1 items-center gap-1.5 text-[12px] text-[#444655]">
+                        <i class="fa-solid fa-location-dot shrink-0 text-[15px] text-[#006C4A]"></i>
+                        <span class="truncate">{{ $isHome ? 'Work from home · location not collected' : ($attendance->location_name ?: ($attendance->hasLocation() ? 'Clock-in location saved' : 'Location unavailable')) }}</span>
+                    </p>
+                    @if ($hasOut)
+                        <span class="att-pill-pop inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#82F5C1]/65 px-3.5 py-1.5 text-[12px] font-semibold text-[#00714E]">
+                            <i class="fa-solid fa-circle-check text-[16px]"></i> Done for today
+                        </span>
+                    @else
+                        <form method="POST" action="/student/attendance/clock-out" data-async>
+                            @csrf
+                            <button type="submit" class="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[#213145] px-4 text-[14px] font-semibold text-[#EAF1FF] shadow-sm transition hover:-translate-y-0.5 hover:opacity-95 active:scale-[0.97]">
+                                <i class="fa-solid fa-right-from-bracket text-[18px]"></i> Clock out
+                            </button>
+                        </form>
+                    @endif
+                </div>
+                @if (! $attendancePage && app()->environment(['local', 'testing']))
+                    <form method="POST" action="/student/attendance/reset-today" data-async onsubmit="return confirm('Reset today\'s attendance so you can test clock in and clock out again?');">
+                        @csrf
+                        <button type="submit" data-demo-attendance-reset class="min-h-7 rounded-md border border-amber-200 bg-amber-50 px-2.5 text-[11px] font-bold text-amber-800 transition hover:bg-amber-100">Reset today (demo)</button>
+                    </form>
                 @endif
             </div>
-            @if ($attendance->location_status === 'shared' && $attendance->hasLocation())
-                <div data-dashboard-map-preview class="relative h-32 w-full max-w-[17rem] justify-self-end overflow-hidden rounded-xl border border-[#E3E8F2] bg-[#F7F9FD] sm:h-36">
+            @if (! $isHome && $attendance->location_status === 'shared' && $attendance->hasLocation())
+                <div data-dashboard-map-preview class="mini-map-grid relative min-h-[132px] overflow-hidden rounded-xl border border-[#C5C5D7]/60 md:col-span-5">
                     <iframe
                         title="Clock-in map preview"
                         src="{{ $attendance->mapEmbedUrl() }}"
                         loading="lazy"
                         referrerpolicy="no-referrer"
-                        class="pointer-events-none absolute inset-x-0 top-0 h-48 w-full border-0"
+                        class="pointer-events-none absolute inset-x-0 top-0 h-full w-full border-0 opacity-35"
                     ></iframe>
+                    <div class="absolute inset-x-0 top-1/2 h-2 -rotate-6 bg-white/80"></div>
+                    <div class="absolute inset-y-0 left-1/3 w-2 rotate-12 bg-white/80"></div>
+                    @unless ($hasOut)
+                        <span class="map-ring-active absolute left-1/2 top-1/2 h-10 w-10 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#006C4A]/35"></span>
+                    @endunless
+                    <span class="absolute left-1/2 top-1/2 flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-[#006C4A] text-white shadow-md ring-4 ring-[#82F5C1]/60">
+                        <i class="fa-solid fa-location-dot text-[18px]"></i>
+                    </span>
                     <a
                         href="{{ $attendance->mapLink() }}"
                         target="_blank"
                         rel="noopener"
                         aria-label="Open clock-in location in OpenStreetMap"
-                        class="absolute inset-0 z-10 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#2F5BFF]"
-                    ><span class="sr-only">Open clock-in location in OpenStreetMap</span></a>
+                        class="absolute right-2 top-2 z-10 inline-flex items-center gap-1 rounded-full border border-[#C5C5D7]/60 bg-white/95 px-2.5 py-1 text-[12px] font-semibold text-[#0029B9] shadow-sm transition hover:-translate-y-0.5 hover:bg-[#E5EEFF]"
+                    >
+                        <i class="fa-solid fa-arrow-up-right-from-square text-[14px]"></i> View map
+                    </a>
                     <a
                         href="https://www.openstreetmap.org/copyright"
                         target="_blank"
@@ -274,9 +298,7 @@
             @endif
         </div>
 
-        @if (! $attendancePage && $isHome)
-            <p class="mt-2 text-[11px] text-[#5B6478]"><i class="fa-solid fa-house mr-1"></i> Work from home · location not collected</p>
-        @elseif ($isHome)
+        @if ($isHome && $attendancePage)
             <p class="mt-4 rounded-xl bg-[#F7F9FD] px-3 py-2 text-xs text-[#5B6478]">
                 <i class="fa-solid fa-lock mr-1"></i>
                 Location is not recorded when you work from home.
@@ -423,12 +445,13 @@
          STATE: not clocked in yet (default)
          ===================================================================== --}}
     @else
+        <div class="relative {{ $attendancePage ? 'flex flex-1 flex-col' : 'mt-2' }}">
         <form
             id="clock-in-form"
             method="POST"
             action="/student/attendance/clock-in"
             data-async
-            class="{{ $attendancePage ? 'mt-4 space-y-3' : 'mt-2 flex flex-wrap items-center gap-2' }}"
+            class="{{ $attendancePage ? 'mt-4 flex flex-1 flex-col gap-3' : 'att-panel-enter flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#C5C5D7]/50 bg-[#EFF4FF]/70 p-2' }}"
         >
             @csrf
             <input
@@ -453,7 +476,7 @@
             >
 
             <div
-                class="{{ $attendancePage ? 'grid grid-cols-2 gap-2.5' : 'flex flex-1 flex-wrap gap-2' }}"
+                class="{{ $attendancePage ? 'order-1 grid grid-cols-2 gap-2.5' : 'order-1 inline-flex flex-wrap items-center gap-0.5 rounded-full border border-[#C5C5D7]/60 bg-white p-0.5' }}"
                 role="radiogroup"
                 aria-label="Where are you working today?"
             >
@@ -466,7 +489,7 @@
                         checked
                     >
                     <span
-                        class="flex {{ $attendancePage ? 'min-h-12 px-3 text-sm' : 'min-h-9 px-2.5 text-xs' }} items-center justify-center gap-2 rounded-xl border border-[#CBD3E3] bg-white font-bold text-[#334155] transition peer-checked:border-[#2F5BFF] peer-checked:bg-[#E8EFFF] peer-checked:text-[#1F45D6] peer-focus-visible:ring-2 peer-focus-visible:ring-[#2F5BFF]/40"
+                        class="flex {{ $attendancePage ? 'min-h-12 rounded-xl px-3 text-sm' : 'min-h-8 rounded-full px-3 text-[12px]' }} items-center justify-center gap-1.5 border-0 bg-white font-semibold text-[#444655] transition peer-checked:bg-[#E5EEFF] peer-checked:text-[#0029B9] peer-focus-visible:ring-2 peer-focus-visible:ring-[#0029B9]/40"
                     ><i class="fa-solid fa-building"></i> At workplace</span>
                 </label>
                 <label class="cursor-pointer">
@@ -477,60 +500,77 @@
                         class="peer sr-only"
                     >
                     <span
-                        class="flex {{ $attendancePage ? 'min-h-12 px-3 text-sm' : 'min-h-9 px-2.5 text-xs' }} items-center justify-center gap-2 rounded-xl border border-[#CBD3E3] bg-white font-bold text-[#334155] transition peer-checked:border-[#2F5BFF] peer-checked:bg-[#E8EFFF] peer-checked:text-[#1F45D6] peer-focus-visible:ring-2 peer-focus-visible:ring-[#2F5BFF]/40"
+                        class="flex {{ $attendancePage ? 'min-h-12 rounded-xl px-3 text-sm' : 'min-h-8 rounded-full px-3 text-[12px]' }} items-center justify-center gap-1.5 border-0 bg-white font-semibold text-[#444655] transition peer-checked:bg-[#E5EEFF] peer-checked:text-[#0029B9] peer-focus-visible:ring-2 peer-focus-visible:ring-[#0029B9]/40"
                     ><i class="fa-solid fa-house"></i> Work from home</span>
                 </label>
+            </div>
+
+            <div class="{{ $attendancePage ? 'order-4 mt-auto pt-4' : 'order-2' }}">
+                <button
+                    type="button"
+                    id="day-off-trigger"
+                    data-pop-toggle
+                    aria-haspopup="dialog"
+                    aria-expanded="{{ $popOpen ? 'true' : 'false' }}"
+                    aria-controls="day-off-pop"
+                    class="flex {{ $attendancePage ? 'min-h-11 w-full rounded-xl px-4 text-sm' : 'min-h-8 rounded-full border border-[#C5C5D7]/60 bg-white px-3 text-[12px]' }} items-center justify-between gap-1.5 font-semibold text-[#0029B9] transition duration-120 hover:bg-[#E5EEFF] active:scale-[0.97]"
+                >
+                    <span><i class="fa-solid fa-calendar-day mr-1.5"></i> MC / Leave / Public holiday</span>
+                    <i
+                        id="day-off-caret"
+                        class="fa-solid fa-chevron-down {{ $popOpen ? 'rotate-180' : '' }} text-xs transition-transform"
+                    ></i>
+                </button>
             </div>
 
             <button
                 type="submit"
                 id="clock-in-btn"
-                class="{{ $attendancePage ? 'min-h-12 w-full rounded-[14px] px-4 text-[15px]' : 'min-h-9 rounded-xl px-5 text-sm' }} bg-[#047857] font-bold text-white transition hover:bg-[#065F46] disabled:opacity-70"
-            >Clock in</button>
-            <p
-                id="geo-status"
-                class="{{ $attendancePage ? 'text-xs' : 'basis-full text-[10px]' }} text-[#5B6478]"
-                aria-live="polite"
-            >Your browser will ask to share your location. It is saved with today's attendance so
-                your supervisors can review it. You can still clock in if you say no.</p>
+                class="{{ $attendancePage ? 'order-2 min-h-12 w-full rounded-xl px-4 text-[15px]' : 'order-3 min-h-10 shrink-0 rounded-xl px-4 text-[14px] shadow-sm hover:-translate-y-0.5 active:scale-[0.97]' }} inline-flex items-center justify-center gap-1.5 bg-[#006C4A] font-semibold text-white transition disabled:opacity-70"
+            >
+                @unless ($attendancePage)
+                    <i class="fa-solid fa-right-to-bracket mr-1.5" aria-hidden="true"></i>
+                @endunless
+                Clock in
+            </button>
         </form>
+        @if ($attendancePage)
+            <p class="order-3 mt-2 text-xs text-[#5B6478]" aria-live="polite">
+                <span id="geo-status">Your browser will ask to share your location. It is saved with today's attendance so your supervisors can review it. You can still clock in if you say no.</span>
+            </p>
+        @else
+            <p class="mt-2 flex min-h-9 items-center rounded-xl border-t border-[#EEF2F7] px-1 text-[11px] leading-5 text-[#5B6478]" aria-live="polite">
+                <i class="fa-solid fa-location-dot mr-2 text-[#2F5BFF]" aria-hidden="true"></i>
+                <span id="geo-status">Location is saved with your attendance for supervisor review.</span>
+            </p>
+        @endif
 
-        {{-- ===== MC / Leave / Public holiday: floating popover (does not push the page down) ===== --}}
+        {{-- ===== MC / Leave / Public holiday: modal on dashboard, popover on attendance page ===== --}}
         <div
             id="day-off-backdrop"
             data-pop-close
-            class="{{ $popOpen ? '' : 'hidden' }} fixed inset-0 z-30 bg-slate-900/30 sm:bg-transparent"
+            class="{{ $popOpen ? '' : 'hidden' }} fixed inset-0 z-30 {{ $attendancePage ? 'bg-slate-900/30 sm:bg-transparent' : 'bg-slate-950/40 backdrop-blur-[2px]' }}"
         ></div>
-
-        <div class="relative {{ $attendancePage ? 'mt-auto pt-4' : 'mt-2 pt-0' }}">
-            <button
-                type="button"
-                id="day-off-trigger"
-                data-pop-toggle
-                aria-haspopup="dialog"
-                aria-expanded="{{ $popOpen ? 'true' : 'false' }}"
-                aria-controls="day-off-pop"
-                class="flex {{ $attendancePage ? 'min-h-11 w-full px-4 text-sm' : 'min-h-9 w-fit px-3 text-xs' }} items-center justify-between gap-2 rounded-xl border border-[#E3E8F2] bg-[#FCFDFF] font-bold text-[#1F45D6] transition hover:bg-[#F3F5FC]"
-            >
-                <span><i class="fa-solid fa-notes-medical mr-1.5"></i> MC / Leave / Public
-                    holiday</span>
-                <i
-                    id="day-off-caret"
-                    class="fa-solid fa-chevron-down {{ $popOpen ? 'rotate-180' : '' }} text-xs transition-transform"
-                ></i>
-            </button>
 
             <div
                 id="day-off-pop"
                 role="dialog"
                 aria-labelledby="day-off-title"
-                class="{{ $popOpen ? '' : 'hidden' }} absolute left-0 right-0 top-full z-50 mt-2 rounded-2xl border border-[#E3E8F2] bg-white p-4 shadow-[0_18px_50px_rgba(15,27,77,0.22)] max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:top-auto max-sm:mt-0 max-sm:max-h-[88vh] max-sm:overflow-y-auto max-sm:rounded-b-none"
+                aria-modal="true"
+                tabindex="-1"
+                data-pop-panel
+                class="{{ $popOpen ? '' : 'hidden' }} {{ $attendancePage ? 'absolute left-0 right-0 top-full z-50 mt-2 rounded-2xl border border-[#E3E8F2] bg-white p-4 shadow-[0_18px_50px_rgba(15,27,77,0.22)] max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:top-auto max-sm:mt-0 max-sm:max-h-[88vh] max-sm:overflow-y-auto max-sm:rounded-b-none' : 'modal-pop fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-[440px] -translate-x-1/2 -translate-y-1/2 rounded-[24px] border border-[#E3E8F2] bg-white p-5 shadow-[0_24px_70px_rgba(15,27,77,0.28)] max-sm:left-0 max-sm:top-auto max-sm:bottom-0 max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:max-h-[88vh] max-sm:overflow-y-auto max-sm:rounded-b-none' }}"
             >
                 <div class="mb-3 flex items-center justify-between">
                     <h3
                         id="day-off-title"
-                        class="text-base font-extrabold"
-                    >Mark a day off</h3>
+                        class="flex items-center gap-2 text-base font-extrabold"
+                    >
+                        <span class="flex h-8 w-8 items-center justify-center rounded-xl bg-[#E8EFFF] text-[#1F45D6]">
+                            <i class="fa-solid fa-calendar-day" aria-hidden="true"></i>
+                        </span>
+                        Mark a day off
+                    </h3>
                     <button
                         type="button"
                         data-pop-close
@@ -609,17 +649,44 @@
                         id="day-off-file-box"
                         class="block"
                     >
-                        <span class="mb-1 block text-xs font-semibold text-[#334155]">Upload your
-                            MC
-                            (photo or PDF, max {{ round($mcMaxKb / 1024, 1) }} MB)</span>
-                        <input
-                            type="file"
-                            name="mc_file"
-                            id="day-off-file"
-                            data-max-kb="{{ $mcMaxKb }}"
-                            accept="image/jpeg,image/png,image/webp,application/pdf"
-                            class="w-full rounded-xl border border-[#CBD3E3] p-2.5 text-sm file:mr-3 file:rounded file:border-0 file:bg-[#E8EFFF] file:px-3 file:py-2 file:text-sm file:font-bold file:text-[#1F45D6]"
-                        >
+                        @if ($attendancePage)
+                            <span class="mb-1 block text-xs font-semibold text-[#334155]">Upload your
+                                MC
+                                (photo or PDF, max {{ round($mcMaxKb / 1024, 1) }} MB)</span>
+                            <input
+                                type="file"
+                                name="mc_file"
+                                id="day-off-file"
+                                data-max-kb="{{ $mcMaxKb }}"
+                                accept="image/jpeg,image/png,image/webp,application/pdf"
+                                class="w-full rounded-xl border border-[#CBD3E3] p-2.5 text-sm file:mr-3 file:rounded file:border-0 file:bg-[#E8EFFF] file:px-3 file:py-2 file:text-sm file:font-bold file:text-[#1F45D6]"
+                            >
+                        @else
+                            <span class="mb-1 block text-xs font-semibold text-[#334155]">
+                                Attach your MC certificate
+                            </span>
+                            <span class="relative flex min-h-[72px] items-center gap-3 overflow-hidden rounded-xl border border-dashed border-[#9AADEB] bg-[#F6F8FF] px-3 py-2 transition hover:border-[#2F5BFF] hover:bg-[#EEF2FF]">
+                                <span class="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-white text-[#3158D8] shadow-sm">
+                                    <i class="fa-solid fa-paperclip" aria-hidden="true"></i>
+                                </span>
+                                <span class="min-w-0 flex-1">
+                                    <span class="block text-sm font-bold text-[#1E293B]">Choose a photo or PDF</span>
+                                    <span id="day-off-file-name" aria-live="polite" class="block truncate text-[11px] text-[#64748B]">
+                                        Up to {{ round($mcMaxKb / 1024, 1) }} MB
+                                    </span>
+                                </span>
+                                <i class="fa-solid fa-arrow-up-from-bracket flex-none text-[#3158D8]" aria-hidden="true"></i>
+                                <input
+                                    type="file"
+                                    name="mc_file"
+                                    id="day-off-file"
+                                    data-max-kb="{{ $mcMaxKb }}"
+                                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                                    aria-label="Attach your MC certificate"
+                                    class="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
+                                >
+                            </span>
+                        @endif
                         <span
                             id="day-off-file-error"
                             class="mt-1 hidden text-xs font-semibold text-rose-600"
@@ -651,7 +718,7 @@
         if (window.__attendanceCardBound) return;
         window.__attendanceCardBound = true;
 
-        // ---------- Floating MC / Leave popover ----------
+        // ---------- MC / Leave modal and popover ----------
         function setPopover(open) {
             var pop = document.getElementById('day-off-pop');
             if (!pop) return;
@@ -666,6 +733,14 @@
             if (caret) caret.classList.toggle('rotate-180', open);
 
             if (open) {
+                var panel = pop.querySelector('[data-pop-panel]');
+                if (!panel) panel = pop;
+                if (panel) {
+                    panel.classList.remove('modal-pop');
+                    void panel.offsetWidth;
+                    panel.classList.add('modal-pop');
+                }
+
                 var first = pop.querySelector('input[type="date"]');
                 if (first) first.focus({
                     preventScroll: true
@@ -750,7 +825,7 @@
                 setField('accuracy', '');
                 if (button) {
                     button.disabled = true;
-                    button.textContent = 'Clocking in...';
+                    button.innerHTML = '<i class="fa-solid fa-right-to-bracket mr-1.5" aria-hidden="true"></i> Clock in';
                 }
                 send('unavailable');
                 return;
@@ -828,11 +903,16 @@
         function checkFileSize(input) {
             var file = input.files && input.files[0];
             var error = document.getElementById('day-off-file-error');
+            var fileName = document.getElementById('day-off-file-name');
             var maxKb = parseInt(input.dataset.maxKb || '0', 10);
             var tooBig = !!(file && maxKb && file.size > maxKb * 1024);
 
             if (error) error.classList.toggle('hidden', !tooBig);
-            if (tooBig) input.value = '';
+            if (fileName) fileName.textContent = file ? file.name : 'Choose a photo or PDF';
+            if (tooBig) {
+                input.value = '';
+                if (fileName) fileName.textContent = 'Choose a smaller photo or PDF';
+            }
         }
 
         // Phone photos are large, so shrink them in the browser before uploading.

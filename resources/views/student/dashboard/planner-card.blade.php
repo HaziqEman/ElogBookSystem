@@ -5,6 +5,18 @@
 @endphp
 
 <style>
+    .material-symbols-outlined {
+        display: inline-block;
+        width: 1em;
+        height: 1em;
+        line-height: 1;
+        box-sizing: content-box;
+        overflow: hidden;
+        white-space: nowrap;
+        direction: ltr;
+        vertical-align: middle;
+    }
+
     .cal-shell-shadow {
         box-shadow:
             0 20px 40px -16px rgba(15, 23, 42, 0.10),
@@ -195,7 +207,7 @@
 </style>
 
 <section class="relative flex flex-col gap-4">
-    <div class="grid grid-cols-1 overflow-hidden rounded-md border border-[#E3E8F2]/60 divide-y divide-[#E3E8F2]/50 bg-white shadow-sm lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+    <div class="grid grid-cols-1 overflow-hidden rounded-[22px] border border-[#E3E8F2]/60 divide-y divide-[#E3E8F2]/50 bg-white shadow-[0_6px_18px_rgba(15,27,77,0.05)] sm:overflow-visible lg:grid-cols-12 lg:divide-x lg:divide-y-0">
         <div class="lg:col-span-8 xl:col-span-8">
             @if ($extrasReady)
                 @include('student.attendance.card')
@@ -211,21 +223,21 @@
                 Quick actions
             </h2>
             <div class="grid flex-1 grid-cols-2 gap-2.5">
-                <a href="#new-entry" data-write-date="{{ $todayKey }}" class="flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-xl bg-[#E5EBFC] p-2 text-center text-xs font-bold text-[#3B63E0] transition hover:brightness-95">
-                    <i class="fa-solid fa-book-open text-lg"></i>
-                    New logbook entry
+                <a href="#new-entry" data-write-date="{{ $todayKey }}" class="group flex flex-col items-center justify-center gap-1.5 rounded-xl bg-[#E5EEFF] p-3 text-center text-[12px] font-semibold text-[#0029B9] transition duration-120 hover:-translate-y-0.5 hover:bg-[#DCE9FF] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0029B9]">
+                    <span class="material-symbols-outlined text-[20px] transition-transform duration-120 group-hover:scale-110" aria-hidden="true">menu_book</span>
+                    <span>New logbook entry</span>
                 </a>
-                <a href="/student/calendar" wire:navigate.hover class="flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-xl bg-[#DDF3F1] p-2 text-center text-xs font-bold text-[#0E9F9E] transition hover:brightness-95">
-                    <i class="fa-solid fa-calendar-days text-lg"></i>
-                    View calendar
+                <a href="/student/calendar" wire:navigate.hover class="group flex flex-col items-center justify-center gap-1.5 rounded-xl bg-[#82F5C1]/35 p-3 text-center text-[12px] font-semibold text-[#006C4A] transition duration-120 hover:-translate-y-0.5 hover:bg-[#82F5C1]/50 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006C4A]">
+                    <span class="material-symbols-outlined text-[20px] transition-transform duration-120 group-hover:scale-110" aria-hidden="true">calendar_month</span>
+                    <span>View calendar</span>
                 </a>
-                <a href="#new-entry" data-focus="attachment" class="flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-xl bg-[#E9E9FE] p-2 text-center text-xs font-bold text-[#6366F1] transition hover:brightness-95">
-                    <i class="fa-solid fa-cloud-arrow-up text-lg"></i>
-                    Upload files
+                <a href="#new-entry" data-focus="attachment" class="group flex flex-col items-center justify-center gap-1.5 rounded-xl bg-[#DCE9FF] p-3 text-center text-[12px] font-semibold text-[#2824B7] transition duration-120 hover:-translate-y-0.5 hover:bg-[#D3E4FE] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2824B7]">
+                    <span class="material-symbols-outlined text-[20px] transition-transform duration-120 group-hover:scale-110" aria-hidden="true">cloud_upload</span>
+                    <span>Upload files</span>
                 </a>
-                <a href="{{ $chatHref }}" wire:navigate.hover class="flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-xl bg-[#E6E8EB] p-2 text-center text-xs font-bold text-[#64748B] transition hover:brightness-95">
-                    <i class="fa-solid fa-comments text-lg"></i>
-                    Chat with supervisor
+                <a href="{{ $chatHref }}" wire:navigate.hover class="group flex flex-col items-center justify-center gap-1.5 rounded-xl bg-[#E1E1F4]/65 p-3 text-center text-[12px] font-semibold text-[#444655] transition duration-120 hover:-translate-y-0.5 hover:bg-[#E1E1F4] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#444655]">
+                    <span class="material-symbols-outlined text-[20px] transition-transform duration-120 group-hover:scale-110" aria-hidden="true">chat_bubble</span>
+                    <span>Chat with supervisor</span>
                 </a>
             </div>
         </section>

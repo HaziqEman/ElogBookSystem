@@ -104,6 +104,25 @@ class StudentAttendanceController extends Controller
         return $this->reply($request, $result['ok'], $result['message']);
     }
 
+    public function resetToday(Request $request): JsonResponse|RedirectResponse
+    {
+        abort_unless(app()->environment(['local', 'testing']), 404);
+
+        $student = $this->student();
+        $today = Carbon::now(Attendance::TIMEZONE)->toDateString();
+        $attendance = Attendance::where('student_id', $student->student_id)
+            ->whereDate('attendance_date', $today)
+            ->first();
+
+        if (! $attendance || $attendance->isDayOff() || ! ($attendance->check_in || $attendance->check_out)) {
+            return $this->reply($request, false, 'There are no current-day clock punches to reset.');
+        }
+
+        $attendance->delete();
+
+        return $this->reply($request, true, 'Today\'s attendance was reset. You can clock in again.');
+    }
+
     public function dayOff(
         StudentDayOffRequest $request,
         StudentAttendanceService $attendanceService
