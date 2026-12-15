@@ -6,11 +6,14 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
 /**
  * @property int $logbook_id
  * @property int $student_id
  * @property int $week_no
+ * @property string $description
+ * @property Carbon|null $activity_date
  * @property string|null $status
  * @property string|null $supervisor_status
  * @property-read int $c
@@ -41,6 +44,10 @@ class Logbook extends Model
         'activity_date',
         'status',
         'supervisor_status',
+    ];
+
+    protected $casts = [
+        'activity_date' => 'date',
     ];
 
     /** @return BelongsTo<Student, $this> */

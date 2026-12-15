@@ -5,7 +5,16 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
+/**
+ * @property int $todo_id
+ * @property int $student_id
+ * @property int|null $supervisor_id
+ * @property string $title
+ * @property Carbon|null $due_date
+ * @property bool $is_done
+ */
 class Todo extends Model
 {
     protected $primaryKey = 'todo_id';

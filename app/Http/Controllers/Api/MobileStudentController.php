@@ -1,0 +1,355 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\ChatMessageRequest;
+use App\Models\Attendance;
+use App\Models\Conversation;
+use App\Models\Logbook;
+use App\Models\Message;
+use App\Models\Student;
+use App\Models\Todo;
+use App\Services\ChatService;
+use App\Services\ChatUploader;
+use App\Services\StudentAttendanceService;
+use App\Services\WeekPlanner;
+use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+
+class MobileStudentController extends Controller
+{
+    public function dashboard(Request $request): JsonResponse
+    {
+        $student = $this->student($request);
+        $today = Carbon::now(Attendance::TIMEZONE);
+        $monthRecords = Attendance::where('student_id', $student->student_id)
+            ->whereBetween('attendance_date', [
+                $today->copy()->startOfMonth()->toDateString(),
+                $today->copy()->endOfMonth()->toDateString(),
+            ])
+            ->get();
+        $attendance = $monthRecords->first(
+            fn (Attendance $record) => $record->attendance_date->toDateString() === $today->toDateString()
+        );
+        $openTodos = Todo::where('student_id', $student->student_id)->where('is_done', false);
+        $overdueTodos = (clone $openTodos)
+            ->whereNotNull('due_date')
+            ->whereDate('due_date', '<', $today->toDateString());
+        $conversationIds = Conversation::where('student_id', $student->student_id)->pluck('conversation_id');
+        $unreadMessages = Message::whereIn('conversation_id', $conversationIds)
+            ->where('sender_type', '!=', Student::class)
+            ->whereNull('read_at')
+            ->where('deleted_for_student', false)
+            ->count();
+
+        $recentEntries = $student->logbooks()
+            ->with(['attachments', 'feedbacks.lecturer', 'feedbacks.supervisor'])
+            ->orderByDesc('activity_date')
+            ->orderByDesc('logbook_id')
+            ->limit(4)
+            ->get()
+            ->map(fn ($entry) => $this->entryPayload($entry));
+
+        $deadlines = (clone $openTodos)
+            ->orderByRaw('CASE WHEN due_date IS NULL THEN 1 ELSE 0 END')
+            ->orderBy('due_date')
+            ->limit(4)
+            ->get()
+            ->map(fn ($todo) => $this->todoPayload($todo, $today));
+
+        return response()->json([
+            'student' => [
+                'id' => (int) $student->student_id,
+                'name' => $student->name,
+                'course' => $student->course,
+            ],
+            'attendance' => $attendance ? $this->attendancePayload($attendance) : null,
+            'stats' => [
+                'logbooks' => $student->logbooks()->count(),
+                'entries_with_feedback' => $student->logbooks()->whereHas('feedbacks')->count(),
+                'days_present' => $monthRecords->where('status', Attendance::STATUS_PRESENT)
+                    ->filter(fn (Attendance $record) => $record->check_in !== null)
+                    ->count(),
+                'days_off' => $monthRecords->where('status', Attendance::STATUS_LEAVE)->count(),
+                'open_tasks' => (clone $openTodos)->count(),
+                'overdue_tasks' => $overdueTodos->count(),
+                'unread_messages' => $unreadMessages,
+            ],
+            'deadlines' => $deadlines,
+            'recent_entries' => $recentEntries,
+        ]);
+    }
+
+    public function logbooks(Request $request): JsonResponse
+    {
+        $student = $this->student($request);
+        $entries = $student->logbooks()
+            ->with(['attachments', 'feedbacks.lecturer', 'feedbacks.supervisor'])
+            ->orderByDesc('activity_date')
+            ->orderByDesc('logbook_id')
+            ->paginate(50);
+
+        return response()->json([
+            'data' => $entries->getCollection()->map(fn (Logbook $entry) => $this->entryPayload($entry)),
+            'current_page' => $entries->currentPage(),
+            'last_page' => $entries->lastPage(),
+            'total' => $entries->total(),
+        ]);
+    }
+
+    public function logbookPlanner(Request $request): JsonResponse
+    {
+        $student = $this->student($request);
+        $today = Carbon::now(Attendance::TIMEZONE);
+        $planner = new WeekPlanner($student, $today);
+        $weeks = [];
+
+        if ($planner->hasStart()) {
+            $firstMonday = $planner->firstMonday();
+            if ($firstMonday !== null) {
+                $lastSunday = $firstMonday->copy()->addWeeks($planner->totalWeeks())->subDay();
+                $logbooks = $student->logbooks()
+                    ->with(['attachments', 'feedbacks.lecturer', 'feedbacks.supervisor'])
+                    ->whereBetween('activity_date', [
+                        $firstMonday->toDateString(),
+                        $lastSunday->toDateString(),
+                    ])
+                    ->orderBy('activity_date')
+                    ->orderBy('logbook_id')
+                    ->get()
+                    ->groupBy(fn (Logbook $entry) => $entry->activity_date->toDateString());
+
+                $attendance = collect();
+                foreach ($student->attendances()
+                    ->whereBetween('attendance_date', [
+                        $firstMonday->toDateString(),
+                        $lastSunday->toDateString(),
+                    ])
+                    ->get() as $record) {
+                    if ($record instanceof Attendance) {
+                        $attendance->put($record->attendance_date->toDateString(), $record);
+                    }
+                }
+
+                $weeks = collect($planner->weeks($logbooks, $attendance))
+                    ->map(fn (array $week) => [
+                        'number' => $week['number'],
+                        'start' => $week['start']->toDateString(),
+                        'end' => $week['end']->toDateString(),
+                        'required' => $week['required'],
+                        'done' => $week['done'],
+                        'missing' => $week['missing'],
+                        'percent' => $week['percent'],
+                        'status' => $week['status'],
+                        'is_current' => $week['is_current'],
+                        'days' => collect($week['days'])->map(fn (array $day) => [
+                            'date' => $day['key'],
+                            'state' => $day['state'],
+                            'extra' => $day['extra'],
+                            'entry_ids' => $day['entries']->pluck('logbook_id')->map(fn ($id) => (int) $id)->values(),
+                        ])->values(),
+                    ])->values()->all();
+            }
+        }
+
+        return response()->json([
+            'start_date' => $student->internship_start?->toDateString(),
+            'total_weeks' => $planner->totalWeeks(),
+            'working_days' => $planner->workingDays(),
+            'weeks' => $weeks,
+        ]);
+    }
+
+    public function todos(Request $request): JsonResponse
+    {
+        $student = $this->student($request);
+        $today = Carbon::now(Attendance::TIMEZONE)->startOfDay();
+        /** @var Collection<int, Todo> $todos */
+        $todos = Todo::where('student_id', $student->student_id)
+            ->orderBy('is_done')
+            ->orderByRaw('CASE WHEN due_date IS NULL THEN 1 ELSE 0 END')
+            ->orderBy('due_date')
+            ->get()
+            ->map(fn ($todo) => $this->todoPayload($todo, $today));
+
+        return response()->json(['data' => $todos]);
+    }
+
+    public function attendance(
+        Request $request,
+        StudentAttendanceService $attendanceService
+    ): JsonResponse {
+        $student = $this->student($request);
+        $today = Carbon::now(Attendance::TIMEZONE);
+        $allowedWeeks = ['recent'];
+
+        if ($student->internship_start) {
+            $totalWeeks = max(1, (int) ($student->internship_weeks ?: 14));
+            $allowedWeeks = array_merge($allowedWeeks, array_map('strval', range(1, $totalWeeks)));
+        }
+
+        $filters = $request->validate([
+            'date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:'.$today->toDateString()],
+            'week' => ['nullable', Rule::in($allowedWeeks)],
+        ]);
+        $data = $attendanceService->indexData(
+            $student,
+            $today,
+            $filters['date'] ?? null,
+            $filters['week'] ?? null
+        );
+
+        return response()->json([
+            'today' => $data['attendance'] ? $this->attendancePayload($data['attendance']) : null,
+            'summary' => [
+                'month_present' => $data['monthPresent'],
+                'month_leave' => $data['monthLeave'],
+                'month_missing' => $data['monthMissing'],
+                'month_minutes' => $data['monthMinutes'],
+                'present' => $data['presentCount'],
+                'days_off' => $data['offCount'],
+                'missing' => $data['missingCount'],
+            ],
+            'history_label' => $data['historyLabel'],
+            'records' => $data['records']->map(fn (Attendance $record) => $this->attendancePayload($record)),
+        ]);
+    }
+
+    public function messages(
+        Request $request,
+        string $partnerRole,
+        ChatService $chat
+    ): JsonResponse {
+        abort_unless(\in_array($partnerRole, ['lecturer', 'supervisor'], true), 404);
+
+        $student = $this->student($request);
+        $student->loadMissing(['lecturer', 'supervisor']);
+        $partner = $partnerRole === 'lecturer' ? $student->lecturer : $student->supervisor;
+        abort_unless($partner !== null, 404, 'No '.$partnerRole.' is assigned to this student.');
+
+        $conversation = Conversation::firstOrCreate([
+            'student_id' => $student->student_id,
+            $partnerRole.'_id' => $partner->{$partnerRole.'_id'},
+        ]);
+        $participant = $chat->participant($conversation, 'student');
+        abort_unless($participant !== null, 403);
+
+        $history = $chat->initialHistory($conversation, $participant);
+
+        return response()->json([
+            'conversation_id' => (int) $conversation->conversation_id,
+            'partner' => [
+                'name' => $partner->name,
+                'role' => $partnerRole,
+            ],
+            'messages' => $history['messages']->map(fn ($message) => $message->toChatPayload()),
+            'has_more' => $history['has_more'],
+        ]);
+    }
+
+    public function sendMessage(
+        Request $request,
+        int $conversationId,
+        ChatService $chat,
+        ChatUploader $uploader
+    ): JsonResponse {
+        $student = $this->student($request);
+        $conversation = Conversation::where('student_id', $student->student_id)
+            ->where('conversation_id', $conversationId)
+            ->firstOrFail();
+        $participant = $chat->participant($conversation, 'student');
+        abort_unless($participant !== null, 403);
+
+        app(ChatMessageRequest::class)->validated();
+
+        return $chat->send($request, $conversation, $participant, $uploader);
+    }
+
+    public function readMessages(
+        Request $request,
+        int $conversationId,
+        ChatService $chat
+    ): JsonResponse {
+        $student = $this->student($request);
+        $conversation = Conversation::where('student_id', $student->student_id)
+            ->where('conversation_id', $conversationId)
+            ->firstOrFail();
+        $participant = $chat->participant($conversation, 'student');
+        abort_unless($participant !== null, 403);
+
+        return $chat->markRead($conversation, $participant);
+    }
+
+    private function student(Request $request): Student
+    {
+        $student = $request->user();
+        abort_unless($student instanceof Student, 403);
+
+        return $student;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function entryPayload(Logbook $entry): array
+    {
+        return [
+            'id' => (int) $entry->logbook_id,
+            'date' => $entry->activity_date?->toDateString(),
+            'week' => (int) $entry->week_no,
+            'description' => $entry->description,
+            'status' => $entry->status,
+            'supervisor_status' => $entry->supervisor_status,
+            'editable' => $entry->isEditableByStudent(),
+            'attachments' => $entry->attachments->map(fn ($attachment) => [
+                'id' => (int) $attachment->attachment_id,
+                'name' => $attachment->file_name,
+                'url' => $attachment->url,
+                'kind' => $attachment->kind(),
+            ])->values(),
+            'feedback' => $entry->feedbacks->map(fn ($feedback) => [
+                'comment' => $feedback->comment,
+                'date' => $feedback->feedback_date,
+                'reviewer' => $feedback->supervisor?->name ?? $feedback->lecturer?->name,
+            ])->values(),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function todoPayload(Todo $todo, Carbon $today): array
+    {
+        return [
+            'id' => (int) $todo->todo_id,
+            'title' => $todo->title,
+            'due_date' => $todo->due_date?->toDateString(),
+            'done' => (bool) $todo->is_done,
+            'assigned' => $todo->isAssigned(),
+            'overdue' => ! $todo->is_done
+                && $todo->due_date !== null
+                && $todo->due_date->lt($today->copy()->startOfDay()),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function attendancePayload(Attendance $record): array
+    {
+        return [
+            'date' => $record->attendance_date?->toDateString(),
+            'status' => $record->status,
+            'check_in' => $record->checkInLocal(),
+            'check_out' => $record->checkOutLocal(),
+            'day_off_type' => $record->day_off_type,
+            'work_mode' => $record->work_mode,
+            'note' => $record->note,
+            'worked' => $record->workedLabel(),
+        ];
+    }
+}

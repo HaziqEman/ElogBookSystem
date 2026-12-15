@@ -6,6 +6,11 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Str;
 
+/**
+ * @property int $attachment_id
+ * @property string $file_name
+ * @property-read string $url
+ */
 class Attachment extends Model
 {
     protected $primaryKey = 'attachment_id';
