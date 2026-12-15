@@ -1230,11 +1230,12 @@ void main() {
       // Move the floating Daily Brief button without opening it.
       final dailyBriefButton = find.byKey(const Key('daily-brief'));
       final originalButtonPosition = tester.getCenter(dailyBriefButton);
-      await tester.drag(dailyBriefButton, const Offset(-90, -120));
+      await tester.drag(dailyBriefButton, const Offset(300, -120));
       await tester.pumpAndSettle();
       final movedButtonPosition = tester.getCenter(dailyBriefButton);
-      expect(movedButtonPosition.dx, lessThan(originalButtonPosition.dx));
+      expect(movedButtonPosition.dx, greaterThan(originalButtonPosition.dx));
       expect(movedButtonPosition.dy, lessThan(originalButtonPosition.dy));
+      expect(movedButtonPosition.dx, closeTo(430 - 12 - 29, 1));
 
       // Open the persistent Daily Brief popover from the moved button.
       await tester.tap(dailyBriefButton);
@@ -1244,6 +1245,15 @@ void main() {
       expect(find.text('All (4)'), findsOneWidget);
       expect(find.text('Logbook (1)'), findsOneWidget);
       expect(find.text('1 past day has no logbook entry'), findsOneWidget);
+      final cardDragHandle = find.byKey(
+        const Key('daily-brief-card-drag-handle'),
+      );
+      final cardPosition = tester.getTopLeft(cardDragHandle);
+      await tester.drag(cardDragHandle, const Offset(24, 18));
+      await tester.pumpAndSettle();
+      final movedCardPosition = tester.getTopLeft(cardDragHandle);
+      expect(movedCardPosition.dx, greaterThan(cardPosition.dx));
+      expect(movedCardPosition.dy, greaterThan(cardPosition.dy));
 
       final overdueTaskKey = const Key('daily-brief-overdue-task-12');
       expect(find.byKey(overdueTaskKey), findsOneWidget);
@@ -1335,7 +1345,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('YOUR DAILY BRIEF'), findsOneWidget);
       expect(find.text('Daily Logbook'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('daily-brief')));
+      await tester.tap(find.byTooltip('Minimize daily brief'));
       await tester.pumpAndSettle();
       expect(find.text('YOUR DAILY BRIEF'), findsNothing);
       expect(tester.takeException(), isNull);
