@@ -48,6 +48,10 @@ class GuestViteAssetsTest extends TestCase
             ->assertSee('Create account');
 
         $this->assertGuestViteAssets($response);
+        $this->assertSame(
+            1,
+            preg_match_all('/class="role-check(?![^"]*\bhidden\b)[^"]*"/', $response->getContent())
+        );
     }
 
     private function assertGuestViteAssets(TestResponse $response): void

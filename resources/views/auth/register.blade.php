@@ -350,7 +350,7 @@
                                             entries and clock in</span>
                                     </span>
                                     <span
-                                        class="role-check absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full bg-blue-600 text-[9px] text-white"
+                                        class="role-check {{ $role === 'student' ? '' : 'hidden' }} absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full bg-blue-600 text-[9px] text-white"
                                     >
                                         <i
                                             class="fa-solid fa-check"
@@ -388,7 +388,7 @@
                                             student logbooks</span>
                                     </span>
                                     <span
-                                        class="role-check absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full bg-blue-600 text-[9px] text-white"
+                                        class="role-check {{ $role === 'lecturer' ? '' : 'hidden' }} absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full bg-blue-600 text-[9px] text-white"
                                     >
                                         <i
                                             class="fa-solid fa-check"
@@ -637,6 +637,7 @@
 
             const field = (name) => form.elements.namedItem(name);
             const filled = (el) => el && el.value.trim() !== '';
+            const roleInputs = form.querySelectorAll('input[name="role"]');
             const panels = {
                 student: document.getElementById('student-fields'),
                 lecturer: document.getElementById('lecturer-fields'),
@@ -653,6 +654,11 @@
             // Show only the active role's fields; disabled fieldsets are not submitted
             const syncRole = () => {
                 const role = currentRole();
+                roleInputs.forEach((input) => {
+                    const selected = input.value === role;
+                    input.checked = selected;
+                    input.closest('.role-card').querySelector('.role-check').classList.toggle('hidden', !selected);
+                });
                 Object.entries(panels).forEach(([key, panel]) => {
                     const active = key === role;
                     panel.disabled = !active;

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -195,6 +196,57 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('sendMessage retries without client_message_id if server returns 500', () async {
+    final bodies = <Map<String, dynamic>>[];
+    final api = MobileApi(
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/login')) {
+          return http.Response(
+            '{"token":"test-token","student":{"id":7}}',
+            200,
+          );
+        }
+        final decoded = jsonDecode(request.body) as Map<String, dynamic>;
+        bodies.add(decoded);
+        if (decoded.containsKey('client_message_id')) {
+          return http.Response(
+            '{"message":"SQLSTATE[42703]: Undefined column client_message_id"}',
+            500,
+          );
+        }
+        return http.Response(
+          '{"message":{"message_id":99,"message":"${decoded['message']}"}}',
+          201,
+        );
+      }),
+      credentialStore: _MemoryCredentialStore(),
+    );
+
+    await api.signIn(
+      serverUrl: 'https://api.example.test',
+      email: 'student@example.test',
+      password: 'password',
+    );
+
+    final first = await api.sendMessage(
+      conversationId: 12,
+      message: 'First message',
+      clientMessageId: '11111111-1111-4111-8111-111111111111',
+    );
+    final second = await api.sendMessage(
+      conversationId: 12,
+      message: 'Second message',
+      clientMessageId: '22222222-2222-4222-8222-222222222222',
+    );
+
+    expect(bodies, hasLength(3));
+    expect(bodies[0].containsKey('client_message_id'), isTrue);
+    expect(bodies[1].containsKey('client_message_id'), isFalse);
+    expect(bodies[2].containsKey('client_message_id'), isFalse);
+    expect((first['message'] as Map)['message_id'], 99);
+    expect((second['message'] as Map)['message'], 'Second message');
   });
 
   test('day-off requests use the mobile multipart API contract', () async {
@@ -477,21 +529,30 @@ void main() {
     await tester.tap(find.byKey(const Key('dock-chat')));
     await tester.pumpAndSettle();
     expect(api.conversationCalls, 1);
-    expect(find.text('ASSIGNED SUPERVISORS'), findsOneWidget);
-    expect(find.byKey(const Key('messages-contact-lecturer')), findsOneWidget);
-    expect(
-      find.byKey(const Key('messages-contact-supervisor')),
-      findsOneWidget,
-    );
+    expect(find.text('ASSIGNED SUPERVISORS'), findsNothing);
+    expect(find.text('Messages'), findsWidgets);
+    final messagesTitle = tester.widget<Text>(find.text('Messages').first);
+    expect(messagesTitle.style?.fontFamily, 'Jost');
+    expect(messagesTitle.style?.fontSize, 24);
+    expect(messagesTitle.style?.fontWeight, FontWeight.w600);
+    expect(find.text('2 contacts · Tap person to switch'), findsOneWidget);
+    expect(find.byKey(const Key('messages-contact-lecturer')), findsNothing);
+    expect(find.byKey(const Key('messages-contact-supervisor')), findsNothing);
+    expect(find.byKey(const Key('messages-contact-toggle')), findsOneWidget);
+    expect(find.text('Faculty Lecturer'), findsOneWidget);
     expect(find.byKey(const Key('message-input')), findsOneWidget);
-    expect(find.byKey(const Key('messages-video-call')), findsOneWidget);
+    expect(find.byKey(const Key('messages-video-call')), findsNothing);
     expect(find.byKey(const Key('messages-contact-info')), findsOneWidget);
     expect(find.byKey(const Key('message-attachments')), findsOneWidget);
     expect(find.text('No messages yet'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('messages-contact-supervisor')));
+    await tester.tap(find.byKey(const Key('messages-contact-toggle')));
     await tester.pumpAndSettle();
     expect(find.text('Company Supervisor'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('messages-contact-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('Faculty Lecturer'), findsOneWidget);
     expect(find.byKey(const Key('send-message')), findsOneWidget);
   });
 
@@ -542,6 +603,18 @@ void main() {
       ..conversationMessages.addAll([
         {
           'message': 'Earlier weekly check-in',
+          'sender_type': r'App\Models\Supervisor',
+          'sender_id': 2,
+          'created_at': timestamp(earlier),
+        },
+        {
+          'message': 'Earlier architecture notes',
+          'sender_type': r'App\Models\Supervisor',
+          'sender_id': 2,
+          'created_at': timestamp(earlier),
+        },
+        {
+          'message': 'Earlier attachment feedback',
           'sender_type': r'App\Models\Supervisor',
           'sender_id': 2,
           'created_at': timestamp(earlier),
@@ -2242,6 +2315,129 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'iPhone safe-area padding does not inflate Calendar GridView and keyboard hides floating dock',
+    (tester) async {
+      tester.view.physicalSize = const Size(428, 926);
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(top: 47, bottom: 34);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetViewInsets);
+
+      final api = _FakeMobileApi()..calendarWithNote = true;
+      await tester.pumpWidget(_appWithShell(api));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('dock-calendar')));
+      await tester.pumpAndSettle();
+
+      final grid = tester.widget<GridView>(find.byType(GridView).first);
+      expect(grid.padding, EdgeInsets.zero);
+      expect(find.byKey(const Key('dock-pill')), findsOneWidget);
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dock-pill')), findsNothing);
+      expect(find.byKey(const Key('daily-brief')), findsNothing);
+
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dock-pill')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'daily brief button drags and springs smoothly to opposite edge',
+    (tester) async {
+      tester.view.physicalSize = const Size(428, 926);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(_appWithShell(_FakeMobileApi()));
+      await tester.pumpAndSettle();
+
+      final handle = find.byKey(const Key('daily-brief-drag-handle'));
+      expect(handle, findsOneWidget);
+      final initialCenter = tester.getCenter(handle);
+      expect(initialCenter.dx, lessThan(100));
+
+      await tester.fling(handle, const Offset(320, -140), 900);
+      await tester.pumpAndSettle();
+
+      final snappedCenter = tester.getCenter(handle);
+      expect(snappedCenter.dx, greaterThan(300));
+      expect(snappedCenter.dy, lessThan(initialCenter.dy));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'messages send valid UUID client_message_id, migrate legacy outbox IDs, and collapse header on keyboard',
+    (tester) async {
+      tester.view.physicalSize = const Size(428, 926);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetViewInsets);
+
+      final api = _FakeMobileApi();
+      await api.savePendingMessages(1, [
+        {
+          'client_message_id': '1797329552620000',
+          'message': 'Legacy pending msg',
+          'time': '6:10 PM',
+        },
+      ]);
+
+      await tester.pumpWidget(_appWithShell(api));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('dock-chat')));
+      await tester.pumpAndSettle();
+
+      final uuidV4 = RegExp(
+        r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+      );
+      expect(api.sentClientMessageIds, hasLength(1));
+      expect(uuidV4.hasMatch(api.sentClientMessageIds.first), isTrue);
+      expect(find.text('Legacy pending msg'), findsOneWidget);
+      expect(find.textContaining('must be a valid UUID'), findsNothing);
+
+      await tester.enterText(
+        find.byKey(const Key('message-input')),
+        'Fresh UUID chat message',
+      );
+      await tester.tap(find.byKey(const Key('send-message')));
+      await tester.pumpAndSettle();
+
+      expect(api.sentClientMessageIds, hasLength(2));
+      expect(uuidV4.hasMatch(api.sentClientMessageIds.last), isTrue);
+      expect(find.text('Fresh UUID chat message'), findsOneWidget);
+
+      expect(
+        find.byKey(const Key('messages-header-subtitle')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('messages-contact-toggle')),
+        findsOneWidget,
+      );
+      tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('messages-header-subtitle')), findsNothing);
+      expect(
+        find.byKey(const Key('messages-contact-toggle')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('messages-contact-info')), findsOneWidget);
+      expect(find.byKey(const Key('message-input')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 Widget _appWithShell(_FakeMobileApi api) => MaterialApp(
@@ -2310,6 +2506,7 @@ class _FakeMobileApi extends MobileApi {
   int _nextCalendarScheduleId = 700;
   int _nextCalendarTodoId = 800;
   final List<JsonMap> conversationMessages = [];
+  final List<String> sentClientMessageIds = [];
   int conversationCalls = 0;
   int taskToggleCalls = 0;
   int aiHelpCalls = 0;
@@ -2561,6 +2758,32 @@ class _FakeMobileApi extends MobileApi {
       },
       'messages': List<JsonMap>.from(conversationMessages),
     };
+  }
+
+  @override
+  Future<JsonMap> sendMessage({
+    required int conversationId,
+    required String message,
+    required String clientMessageId,
+  }) async {
+    final uuidRegex = RegExp(
+      r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+    );
+    if (!uuidRegex.hasMatch(clientMessageId)) {
+      throw const MobileApiException(
+        'The client message id field must be a valid UUID.',
+        statusCode: 422,
+      );
+    }
+    sentClientMessageIds.add(clientMessageId);
+    final created = {
+      'message': message,
+      'sender_type': r'App\Models\Student',
+      'sender_id': 7,
+      'created_at': DateTime.now().toIso8601String(),
+    };
+    conversationMessages.add(created);
+    return {'message': created};
   }
 
   @override

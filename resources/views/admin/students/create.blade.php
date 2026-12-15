@@ -128,8 +128,8 @@
                 <legend class="mb-2 text-sm font-semibold text-slate-600">Working days (none ticked means Mon to Fri)</legend>
                 <div class="flex flex-wrap gap-2">
                     @foreach(\App\Services\WeekPlanner::DAY_NAMES as $number => $name)
-                        <label class="cursor-pointer">
-                            <input type="checkbox" name="working_days[]" value="{{ $number }}" class="peer sr-only" {{ in_array($number, old('working_days', \App\Services\WeekPlanner::DEFAULT_DAYS)) ? 'checked' : '' }}>
+                        <label class="relative inline-flex cursor-pointer">
+                            <input type="checkbox" name="working_days[]" value="{{ $number }}" class="peer absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0" {{ in_array($number, old('working_days', \App\Services\WeekPlanner::DEFAULT_DAYS)) ? 'checked' : '' }}>
                             <span class="flex min-h-10 min-w-[52px] items-center justify-center rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-600 transition peer-checked:border-blue-500 peer-checked:bg-blue-50 peer-checked:text-blue-700 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500/40">{{ $name }}</span>
                         </label>
                     @endforeach

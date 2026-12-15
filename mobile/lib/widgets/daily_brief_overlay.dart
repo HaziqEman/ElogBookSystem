@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
 import '../models/logbook_plan.dart';
@@ -31,19 +32,51 @@ class DailyBriefOverlay extends StatefulWidget {
   State<DailyBriefOverlay> createState() => _DailyBriefOverlayState();
 }
 
-class _DailyBriefOverlayState extends State<DailyBriefOverlay> {
+class _DailyBriefOverlayState extends State<DailyBriefOverlay>
+    with TickerProviderStateMixin {
   static const _fabSize = 58.0;
   static const _edgeInset = 12.0;
   static const _dragClampPadding = 8.0;
   static const _topSafeMargin = 76.0;
+  static const _springDesc = SpringDescription(
+    mass: 1.0,
+    stiffness: 320.0,
+    damping: 26.0,
+  );
+  static const _springTolerance = Tolerance(distance: 0.5, velocity: 1.0);
 
   bool _isOpen = false;
-  bool _isDragging = false;
   bool _dockedLeft = true;
   bool _overdueExpanded = true;
+  bool _fabInitialized = false;
   _DailyBriefFilter _filter = _DailyBriefFilter.all;
-  Offset? _buttonPosition;
+  final ValueNotifier<Offset> _fabPos = ValueNotifier<Offset>(Offset.zero);
+  final ValueNotifier<bool> _dragging = ValueNotifier<bool>(false);
+  late final AnimationController _springXController;
+  late final AnimationController _springYController;
   Offset? _cardPosition;
+
+  @override
+  void initState() {
+    super.initState();
+    _springXController = AnimationController.unbounded(vsync: this)
+      ..addListener(_syncFromSprings);
+    _springYController = AnimationController.unbounded(vsync: this)
+      ..addListener(_syncFromSprings);
+  }
+
+  void _syncFromSprings() {
+    _fabPos.value = Offset(_springXController.value, _springYController.value);
+  }
+
+  @override
+  void dispose() {
+    _springXController.dispose();
+    _springYController.dispose();
+    _fabPos.dispose();
+    _dragging.dispose();
+    super.dispose();
+  }
 
   int get _remaining =>
       widget.tasks.where((task) => task['done'] != true).length;
@@ -59,16 +92,21 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay> {
     if (_isOpen) setState(() => _isOpen = false);
   }
 
-  void _open(Size screenSize, double cardHeight) {
+  double _effectiveTopMargin(BuildContext context) {
+    final topInset = MediaQuery.paddingOf(context).top;
+    return topInset > 0 ? topInset + 12.0 : _topSafeMargin;
+  }
+
+  void _open(Size screenSize, double cardHeight, double topSafeMargin) {
     HapticFeedback.lightImpact();
     final maxTop = (screenSize.height - cardHeight - widget.bottomOffset)
-        .clamp(_topSafeMargin, screenSize.height)
+        .clamp(topSafeMargin, screenSize.height)
         .toDouble();
-    final fabTop =
-        _buttonPosition?.dy ??
-        screenSize.height - widget.bottomOffset - _fabSize - 24;
+    final fabTop = _fabInitialized
+        ? _fabPos.value.dy
+        : screenSize.height - widget.bottomOffset - _fabSize - 24;
     final cardTop = (fabTop + _fabSize - cardHeight)
-        .clamp(_topSafeMargin, maxTop)
+        .clamp(topSafeMargin, maxTop)
         .toDouble();
 
     setState(() {
@@ -82,13 +120,14 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay> {
     Size screenSize,
     double cardWidth,
     double cardHeight,
+    double topSafeMargin,
   ) {
-    final currentPosition = _cardPosition ?? const Offset(14, _topSafeMargin);
+    final currentPosition = _cardPosition ?? Offset(14, topSafeMargin);
     final maxLeft = (screenSize.width - cardWidth - _dragClampPadding)
         .clamp(_dragClampPadding, screenSize.width)
         .toDouble();
     final maxTop = (screenSize.height - cardHeight - widget.bottomOffset)
-        .clamp(_topSafeMargin, screenSize.height)
+        .clamp(topSafeMargin, screenSize.height)
         .toDouble();
 
     setState(() {
@@ -96,16 +135,60 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay> {
         (currentPosition.dx + delta.dx)
             .clamp(_dragClampPadding, maxLeft)
             .toDouble(),
-        (currentPosition.dy + delta.dy)
-            .clamp(_topSafeMargin, maxTop)
-            .toDouble(),
+        (currentPosition.dy + delta.dy).clamp(topSafeMargin, maxTop).toDouble(),
       );
     });
+  }
+
+  void _snapWithSpring({
+    required double maxWidth,
+    required double maxLeft,
+    required double topMin,
+    required double maxTop,
+    Velocity velocity = Velocity.zero,
+  }) {
+    _dragging.value = false;
+    final current = _fabPos.value;
+    final vx = velocity.pixelsPerSecond.dx.clamp(-1800.0, 1800.0);
+    final vy = velocity.pixelsPerSecond.dy.clamp(-1800.0, 1800.0);
+    final projectedX = current.dx + vx * 0.14;
+    final dockLeft = (projectedX + _fabSize / 2) < maxWidth / 2;
+    final targetX = (dockLeft ? _edgeInset : maxWidth - _fabSize - _edgeInset)
+        .clamp(_dragClampPadding, maxLeft)
+        .toDouble();
+    final targetY = (current.dy + vy * 0.16).clamp(topMin, maxTop).toDouble();
+
+    if (_dockedLeft != dockLeft) {
+      setState(() => _dockedLeft = dockLeft);
+    }
+    HapticFeedback.lightImpact();
+
+    _springXController.value = current.dx;
+    _springYController.value = current.dy;
+    _springXController.animateWith(
+      SpringSimulation(
+        _springDesc,
+        current.dx,
+        targetX,
+        vx,
+        tolerance: _springTolerance,
+      ),
+    );
+    _springYController.animateWith(
+      SpringSimulation(
+        _springDesc,
+        current.dy,
+        targetY,
+        vy,
+        tolerance: _springTolerance,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.sizeOf(context);
+    final topSafeMargin = _effectiveTopMargin(context);
     final todayEntryPending = widget.todayEntryDone == false ? 1 : 0;
     final badgeCount =
         _remaining + widget.missingDays.length + todayEntryPending;
@@ -117,7 +200,7 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay> {
     final cardTop =
         _cardPosition?.dy ??
         (media.height - maxCardHeight - widget.bottomOffset)
-            .clamp(_topSafeMargin, media.height)
+            .clamp(topSafeMargin, media.height)
             .toDouble();
     final cardLeft = _cardPosition?.dx ?? 14.0;
 
@@ -167,8 +250,13 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay> {
                         onToggleOverdue: () => setState(
                           () => _overdueExpanded = !_overdueExpanded,
                         ),
-                        onDragCard: (delta) =>
-                            _moveCard(delta, media, cardWidth, maxCardHeight),
+                        onDragCard: (delta) => _moveCard(
+                          delta,
+                          media,
+                          cardWidth,
+                          maxCardHeight,
+                          topSafeMargin,
+                        ),
                         onClose: _close,
                         onToggleTask: widget.onToggleTask,
                         onMarkAllComplete: widget.onMarkAllComplete,
@@ -196,26 +284,34 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay> {
                     (constraints.maxWidth - _fabSize - _dragClampPadding)
                         .clamp(_dragClampPadding, constraints.maxWidth)
                         .toDouble();
+                final topMin = topSafeMargin
+                    .clamp(0.0, constraints.maxHeight)
+                    .toDouble();
                 final maxTop =
                     (constraints.maxHeight - _fabSize - widget.bottomOffset)
-                        .clamp(_topSafeMargin, constraints.maxHeight)
+                        .clamp(topMin, constraints.maxHeight)
                         .toDouble();
-                final initialPosition = Offset(
-                  _dockedLeft
-                      ? _edgeInset
-                      : constraints.maxWidth - _fabSize - _edgeInset,
-                  (constraints.maxHeight - widget.bottomOffset - _fabSize - 24)
-                      .clamp(_topSafeMargin, maxTop)
-                      .toDouble(),
-                );
-                final buttonPosition = Offset(
-                  (_buttonPosition?.dx ?? initialPosition.dx)
-                      .clamp(_dragClampPadding, maxLeft)
-                      .toDouble(),
-                  (_buttonPosition?.dy ?? initialPosition.dy)
-                      .clamp(_topSafeMargin, maxTop)
-                      .toDouble(),
-                );
+                if (!_fabInitialized) {
+                  _fabInitialized = true;
+                  _fabPos.value = Offset(
+                    (_dockedLeft
+                            ? _edgeInset
+                            : constraints.maxWidth - _fabSize - _edgeInset)
+                        .clamp(_dragClampPadding, maxLeft)
+                        .toDouble(),
+                    (constraints.maxHeight - widget.bottomOffset - _fabSize - 24)
+                        .clamp(topMin, maxTop)
+                        .toDouble(),
+                  );
+                } else if (!_dragging.value &&
+                    !_springXController.isAnimating &&
+                    !_springYController.isAnimating) {
+                  final clamped = Offset(
+                    _fabPos.value.dx.clamp(_dragClampPadding, maxLeft).toDouble(),
+                    _fabPos.value.dy.clamp(topMin, maxTop).toDouble(),
+                  );
+                  if (clamped != _fabPos.value) _fabPos.value = clamped;
+                }
                 final outerRadius = _dockedLeft
                     ? const BorderRadius.horizontal(
                         left: Radius.circular(6),
@@ -228,64 +324,62 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay> {
 
                 return Stack(
                   children: [
-                    AnimatedPositioned(
-                      duration: _isDragging
-                          ? Duration.zero
-                          : const Duration(milliseconds: 260),
-                      curve: Curves.easeOutBack,
-                      left: buttonPosition.dx,
-                      top: buttonPosition.dy,
-                      child: GestureDetector(
-                        key: const Key('daily-brief-drag-handle'),
-                        onPanStart: (_) => setState(() => _isDragging = true),
-                        onPanUpdate: (details) {
-                          setState(() {
-                            _buttonPosition = Offset(
-                              (buttonPosition.dx + details.delta.dx)
+                    ValueListenableBuilder<Offset>(
+                      valueListenable: _fabPos,
+                      builder: (context, pos, child) => Positioned(
+                        left: 0,
+                        top: 0,
+                        child: Transform.translate(offset: pos, child: child),
+                      ),
+                      child: RepaintBoundary(
+                        child: GestureDetector(
+                          key: const Key('daily-brief-drag-handle'),
+                          behavior: HitTestBehavior.opaque,
+                          onPanStart: (_) {
+                            _springXController.stop();
+                            _springYController.stop();
+                            _dragging.value = true;
+                            HapticFeedback.selectionClick();
+                          },
+                          onPanUpdate: (details) {
+                            final cur = _fabPos.value;
+                            _fabPos.value = Offset(
+                              (cur.dx + details.delta.dx)
                                   .clamp(_dragClampPadding, maxLeft)
                                   .toDouble(),
-                              (buttonPosition.dy + details.delta.dy)
-                                  .clamp(_topSafeMargin, maxTop)
+                              (cur.dy + details.delta.dy)
+                                  .clamp(topMin, maxTop)
                                   .toDouble(),
                             );
-                          });
-                        },
-                        onPanEnd: (_) {
-                          final currentX =
-                              _buttonPosition?.dx ?? buttonPosition.dx;
-                          final currentY =
-                              _buttonPosition?.dy ?? buttonPosition.dy;
-                          final dockLeft =
-                              currentX + _fabSize / 2 <
-                              constraints.maxWidth / 2;
-                          final targetLeft = dockLeft
-                              ? _edgeInset
-                              : constraints.maxWidth - _fabSize - _edgeInset;
-                          HapticFeedback.selectionClick();
-                          setState(() {
-                            _isDragging = false;
-                            _dockedLeft = dockLeft;
-                            _buttonPosition = Offset(
-                              targetLeft
-                                  .clamp(_dragClampPadding, maxLeft)
-                                  .toDouble(),
-                              currentY,
-                            );
-                          });
-                        },
-                        child: TweenAnimationBuilder<double>(
-                          key: ValueKey('daily-brief-pulse-$badgeCount'),
-                          tween: Tween<double>(
-                            begin: badgeCount > 0 && !_isOpen ? 0.92 : 1,
-                            end: 1,
+                          },
+                          onPanEnd: (details) => _snapWithSpring(
+                            maxWidth: constraints.maxWidth,
+                            maxLeft: maxLeft,
+                            topMin: topMin,
+                            maxTop: maxTop,
+                            velocity: details.velocity,
                           ),
-                          duration: const Duration(milliseconds: 420),
-                          curve: Curves.easeOutBack,
-                          builder: (context, scale, child) =>
-                              Transform.scale(scale: scale, child: child),
-                          child: _buildFloatingButton(
-                            badgeCount: badgeCount,
-                            outerRadius: outerRadius,
+                          onPanCancel: () => _snapWithSpring(
+                            maxWidth: constraints.maxWidth,
+                            maxLeft: maxLeft,
+                            topMin: topMin,
+                            maxTop: maxTop,
+                          ),
+                          child: TweenAnimationBuilder<double>(
+                            key: ValueKey('daily-brief-pulse-$badgeCount'),
+                            tween: Tween<double>(
+                              begin: badgeCount > 0 && !_isOpen ? 0.92 : 1,
+                              end: 1,
+                            ),
+                            duration: const Duration(milliseconds: 420),
+                            curve: Curves.easeOutBack,
+                            builder: (context, scale, child) =>
+                                Transform.scale(scale: scale, child: child),
+                            child: _buildFloatingButton(
+                              badgeCount: badgeCount,
+                              outerRadius: outerRadius,
+                              topSafeMargin: topSafeMargin,
+                            ),
                           ),
                         ),
                       ),
@@ -302,30 +396,40 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay> {
   Widget _buildFloatingButton({
     required int badgeCount,
     required BorderRadius outerRadius,
+    required double topSafeMargin,
   }) {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          width: _fabSize,
-          height: _fabSize,
-          padding: const EdgeInsets.all(6),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: outerRadius,
-            border: Border.all(
-              color: const Color(0xFFC6C6C8).withValues(alpha: 0.6),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(
-                  alpha: _isDragging ? 0.18 : 0.12,
+        ValueListenableBuilder<bool>(
+          valueListenable: _dragging,
+          builder: (context, isDragging, child) => AnimatedScale(
+            scale: isDragging ? 1.07 : 1.0,
+            duration: const Duration(milliseconds: 140),
+            curve: Curves.easeOutCubic,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              width: _fabSize,
+              height: _fabSize,
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: outerRadius,
+                border: Border.all(
+                  color: const Color(0xFFC6C6C8).withValues(alpha: 0.6),
                 ),
-                blurRadius: _isDragging ? 18 : 12,
-                offset: const Offset(0, 4),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(
+                      alpha: isDragging ? 0.22 : 0.12,
+                    ),
+                    blurRadius: isDragging ? 20 : 12,
+                    offset: Offset(0, isDragging ? 8 : 4),
+                  ),
+                ],
               ),
-            ],
+              child: child,
+            ),
           ),
           child: Material(
             color: const Color(0xFF0058BC),
@@ -340,6 +444,7 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay> {
                 (MediaQuery.sizeOf(context).height - widget.bottomOffset - 100)
                     .clamp(320.0, 560.0)
                     .toDouble(),
+                topSafeMargin,
               ),
               child: const Center(
                 child: Icon(

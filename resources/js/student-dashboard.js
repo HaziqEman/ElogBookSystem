@@ -452,7 +452,10 @@ document.addEventListener('keydown', function (event) {
 
             modalBody.innerHTML = await response.text();
             var editForm = modalBody.querySelector('form[data-edit-logbook-form]');
-            if (editForm) editForm.dataset.refreshUrl = refreshUrl.toString();
+            if (editForm) {
+                editForm.dataset.refreshUrl = refreshUrl.toString();
+                refreshTaskAttachmentForms(editForm);
+            }
 
             var first = modalBody.querySelector('textarea, input:not([type="hidden"])');
             if (first) first.focus();
@@ -517,7 +520,12 @@ document.addEventListener('keydown', function (event) {
             setTimeout(onDate, 0);
         }
 
-        if (source && source.closest && source.closest('#edit-modal')) closeEditModal();
+        if (source && source.closest && source.closest('#edit-modal')) {
+            closeEditModal();
+            setTimeout(function () {
+                window.location.reload();
+            }, 100);
+        }
     });
 
     function recheck(event) {
@@ -868,6 +876,8 @@ document.addEventListener('keydown', function (event) {
         );
     }
 
+    var LOGBOOK_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+
     function updateLogbookAttachmentLimit(form, preferredInput) {
         if (!form) return;
 
@@ -916,7 +926,15 @@ document.addEventListener('keydown', function (event) {
         var tooMany = logbookAttachmentCount(form) > 5;
         var orphanWarning = form.querySelector('[data-task-attachment-warning]');
         var hasOrphanedImages = orphanWarning && !orphanWarning.classList.contains('hidden');
-        if (!tooMany && !hasOrphanedImages) return;
+        var oversizedInputs = Array.prototype.filter.call(
+            form.querySelectorAll('[data-logbook-attachment-input]'),
+            function (input) {
+                return Array.prototype.some.call(input.files || [], function (file) {
+                    return file.size > LOGBOOK_ATTACHMENT_MAX_BYTES;
+                });
+            }
+        );
+        if (!tooMany && !hasOrphanedImages && !oversizedInputs.length) return;
 
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -925,9 +943,45 @@ document.addEventListener('keydown', function (event) {
             updateLogbookAttachmentLimit(form, form.querySelector('[data-logbook-attachment-input]'));
         }
 
+        oversizedInputs.forEach(updateLogbookAttachmentSizeError);
+
         var description = form.querySelector('[data-task-attachment-description]');
-        if (description) description.focus();
+        if (oversizedInputs.length) {
+            oversizedInputs[0].focus();
+        } else if (description) {
+            description.focus();
+        }
     }, true);
+
+    function updateLogbookAttachmentSizeError(input) {
+        var group = input.closest('[data-logbook-attachment-group]');
+        var error = group && group.querySelector('[data-logbook-attachment-error]');
+        var oversized = Array.prototype.some.call(input.files || [], function (file) {
+            return file.size > LOGBOOK_ATTACHMENT_MAX_BYTES;
+        });
+
+        if (!error) return;
+
+        if (!oversized) {
+            if (error.dataset.uploadSize === '1') {
+                error.textContent = '';
+                error.classList.add('hidden');
+                delete error.dataset.uploadSize;
+            }
+
+            return;
+        }
+
+        var message = 'Each attachment must be 10 MB or smaller. Remove files over 10 MB before saving.';
+        var form = input.closest('form');
+        if (form && logbookAttachmentCount(form) > 5) {
+            message += ' You can select up to 5 files total, including task images.';
+        }
+
+        error.textContent = message;
+        error.classList.remove('hidden');
+        error.dataset.uploadSize = '1';
+    }
 
     function releaseLogbookAttachmentPreviews(input) {
         (input.__logbookPendingAttachments || []).forEach(function (item) {
@@ -949,10 +1003,12 @@ document.addEventListener('keydown', function (event) {
         if (error) {
             error.textContent = '';
             error.classList.add('hidden');
+            delete error.dataset.uploadSize;
         }
 
         previewList.innerHTML = pending.map(function (item, index) {
             var fileName = popupEscape(item.file.name);
+            var isTooLarge = item.file.size > LOGBOOK_ATTACHMENT_MAX_BYTES;
             var preview = item.previewUrl
                 ? '<button type="button" data-logbook-image-preview="' + popupEscape(item.previewUrl) +
                     '" data-logbook-image-name="' + fileName + '" aria-label="Preview ' + fileName +
@@ -966,7 +1022,8 @@ document.addEventListener('keydown', function (event) {
             return '<div class="relative h-32 w-44 overflow-hidden rounded-lg border border-blue-200 bg-white ring-1 ring-blue-50 sm:h-36 sm:w-48">' +
                 preview +
                 '<span class="absolute inset-x-0 bottom-0 truncate bg-slate-900/65 px-1.5 py-1 text-[10px] text-white">' + fileName + '</span>' +
-                '<span class="absolute left-1 top-1 rounded bg-blue-600 px-1.5 py-0.5 text-[9px] font-bold text-white">Pending</span>' +
+                '<span class="absolute left-1 top-1 rounded ' + (isTooLarge ? 'bg-rose-600' : 'bg-blue-600') + ' px-1.5 py-0.5 text-[9px] font-bold text-white">' +
+                (isTooLarge ? 'Over 10 MB' : 'Pending') + '</span>' +
                 '<button type="button" data-remove-logbook-attachment="' + index + '" aria-label="Remove ' + fileName +
                 ' from pending uploads" title="Remove file" class="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-white/80 text-[9px] text-slate-500 shadow-sm transition hover:bg-white hover:text-rose-500"><i class="fa-solid fa-xmark"></i></button>' +
                 '</div>';
@@ -1041,6 +1098,7 @@ document.addEventListener('keydown', function (event) {
         });
         renderLogbookAttachmentPreviews(input);
         updateLogbookAttachmentLimit(input.closest('form'), input);
+        updateLogbookAttachmentSizeError(input);
     });
 
     document.addEventListener('async:success', function (event) {
@@ -1262,6 +1320,12 @@ document.addEventListener('keydown', function (event) {
                 throw new Error((data && data.message) || 'Too many requests. Please wait a moment and try again.');
             }
             if (!response.ok) {
+                if (response.status === 503 && data && data.message) {
+                    throw new Error(data.message);
+                }
+                if (response.status >= 500) {
+                    throw new Error('We could not generate the suggestion right now. Check your internet connection and try again. If you are connected, please try again later.');
+                }
                 throw new Error((data && data.message) || ('HTTP ' + response.status));
             }
             if (!data || !data.text) {
@@ -1307,7 +1371,11 @@ document.addEventListener('keydown', function (event) {
                 }
             }
         } catch (error) {
-            setStatus('Error: ' + (error.message || 'Unable to generate text.'), '#ef4444');
+            var connectionIssue = !navigator.onLine || error instanceof TypeError;
+            var message = connectionIssue
+                ? 'Could not connect to the app. Check your internet connection and try again. Your notes are still here.'
+                : (error.message || 'Unable to generate text.');
+            setStatus(message, connectionIssue ? '#C2410C' : '#ef4444');
         } finally {
             delete btn.dataset.busy;
             var left = COOLDOWN_SECONDS;

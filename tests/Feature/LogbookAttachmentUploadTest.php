@@ -173,6 +173,47 @@ class LogbookAttachmentUploadTest extends TestCase
         );
     }
 
+    public function test_student_can_add_a_pdf_while_editing_an_entry(): void
+    {
+        $student = $this->createStudent();
+        $logbook = Logbook::create([
+            'student_id' => $student->student_id,
+            'week_no' => 1,
+            'description' => 'Updated entry waiting for a PDF attachment.',
+            'activity_date' => Carbon::now(Attendance::TIMEZONE)->toDateString(),
+            'status' => Logbook::STATUS_PENDING,
+            'supervisor_status' => Logbook::SUPERVISOR_STATUS_PENDING,
+        ]);
+
+        $this->mock(AttachmentStorage::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('store')
+                ->once()
+                ->andReturn([
+                    'file_name' => 'academic-history.pdf',
+                    'file_path' => 'https://example.test/academic-history.pdf',
+                ]);
+        });
+
+        $this->actingAs($student, 'student')
+            ->post('/student/logbook/update/'.$logbook->logbook_id, [
+                'week_no' => 1,
+                'description' => $logbook->description,
+                'activity_date' => $logbook->activity_date,
+                'attachments' => [
+                    UploadedFile::fake()->create('academic-history.pdf', 100, 'application/pdf'),
+                ],
+            ], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJson(['message' => 'Entry updated and sent back for review. 1 attachment uploaded.']);
+
+        $this->assertDatabaseHas('attachments', [
+            'logbook_id' => $logbook->logbook_id,
+            'file_name' => 'academic-history.pdf',
+            'file_path' => 'https://example.test/academic-history.pdf',
+            'task_index' => null,
+        ]);
+    }
+
     public function test_student_can_add_a_task_photo_while_editing_a_numbered_entry(): void
     {
         $student = $this->createStudent();

@@ -144,7 +144,7 @@ def test_short_entry_with_known_tool_is_acknowledged():
 
 
 def test_short_entry_without_tool_gets_generic_prompt():
-    res = check("Did some work today.")
+    res = check("Did some work today.") 
     assert res["criteria"]["tools"] != "ok"
     assert "2 to 3 sentences" in " ".join(res["suggestions"])
 

@@ -15,6 +15,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Schema;
 
 class ChatService
 {
@@ -34,6 +35,9 @@ class ChatService
         $text = trim((string) $request->input('message', ''));
         $file = $request->file('attachment');
         $clientMessageId = $request->input('client_message_id');
+        if ($clientMessageId && ! Schema::hasColumn('messages', 'client_message_id')) {
+            $clientMessageId = null;
+        }
 
         if ($clientMessageId) {
             $existing = Message::query()

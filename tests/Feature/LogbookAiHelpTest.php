@@ -333,6 +333,29 @@ class LogbookAiHelpTest extends TestCase
         $this->assertSame('I tested the fallback flow.', $response->json('text'));
     }
 
+    public function test_ai_help_falls_back_when_gemini_cannot_be_reached(): void
+    {
+        config(['aihelp.fallback_model' => null]);
+
+        Http::fake(function () {
+            throw new \Illuminate\Http\Client\ConnectionException('Connection unavailable.');
+        });
+
+        $response = $this->post('/student/logbook/ai-help', [
+            'description' => 'I tested the offline fallback.',
+        ]);
+
+        $response->assertOk()
+            ->assertJson([
+                'fallback' => true,
+                'text' => 'I tested the offline fallback.',
+            ]);
+        $this->assertStringContainsString(
+            'AI is not available right now',
+            $response->json('message')
+        );
+    }
+
     public function test_local_fallback_preserves_numbered_tasks(): void
     {
         config(['services.gemini.api_key' => '']);

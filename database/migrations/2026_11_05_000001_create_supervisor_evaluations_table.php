@@ -8,18 +8,20 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('supervisor_evaluations', function (Blueprint $table) {
-            $table->id();
-            $table->unsignedBigInteger('student_id')->unique();
-            $table->unsignedBigInteger('supervisor_id')->nullable()->index();
-            $table->json('scores');
-            $table->unsignedInteger('total_marks')->default(0);
-            $table->unsignedInteger('max_marks')->default(0);
-            $table->decimal('final_mark', 6, 2)->default(0);
-            $table->text('comments')->nullable();
-            $table->timestamp('submitted_at')->nullable();
-            $table->timestamps();
-        });
+        if (! Schema::hasTable('supervisor_evaluations')) {
+            Schema::create('supervisor_evaluations', function (Blueprint $table) {
+                $table->id();
+                $table->unsignedBigInteger('student_id')->unique();
+                $table->unsignedBigInteger('supervisor_id')->nullable()->index();
+                $table->json('scores');
+                $table->unsignedInteger('total_marks')->default(0);
+                $table->unsignedInteger('max_marks')->default(0);
+                $table->decimal('final_mark', 6, 2)->default(0);
+                $table->text('comments')->nullable();
+                $table->timestamp('submitted_at')->nullable();
+                $table->timestamps();
+            });
+        }
     }
 
     public function down(): void

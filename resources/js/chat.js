@@ -7,12 +7,18 @@ import { createMessageItemRenderer } from './chat/message-item';
 
 const EMOJIS = ['😀','😁','😂','🤣','😊','😍','😘','😎','🤔','😅','😉','🙂','🙃','😢','😭','😡','👍','👎','👏','🙏','💪','🙌','👌','✌️','🔥','🎉','✅','❌','⭐','💯','❤️','💙','📎','📄','📷','📅','⏰','🕒','📌','💡','👋','🤝','😴','🤒','🙈','🥲','😇','🤗'];
 const CHAT_CACHE_ENABLED = import.meta.env.VITE_CHAT_CACHE_ENABLED !== 'false';
+const CHAT_OUTBOX_DB_NAME = 'smart-elogbook-chat-outbox';
+const CHAT_OUTBOX_STORE_NAME = 'outbox';
 const chatCache = new Map();
 const chatCacheAliases = new Map();
 const chatDrafts = new Map();
+const chatOutboxWrites = new Map();
 const pageRequests = new Map();
 const hoverTimers = new WeakMap();
 const idleCacheChannels = new Map();
+let chatOutboxDbPromise = null;
+let chatOutboxRestoreFailed = false;
+let chatOutboxLoggingOut = false;
 let activeNavigation = null;
 let navigationSequence = 0;
 let cacheGeneration = 0;
@@ -23,6 +29,156 @@ const cacheKeyFor = (config) => config?.conversationId
 	? `${config.role}:${config.conversationId}`
 	: null;
 
+const persistentChatKeyFor = (config) => config?.conversationId && config?.currentUserId
+	? `${config.role}:${config.currentUserId}:${config.conversationId}`
+	: null;
+
+const openChatOutbox = () => {
+	if (! window.indexedDB) return Promise.reject(new Error('Browser storage is not available.'));
+	if (! chatOutboxDbPromise) {
+		chatOutboxDbPromise = new Promise((resolve, reject) => {
+			const request = window.indexedDB.open(CHAT_OUTBOX_DB_NAME, 1);
+			let settled = false;
+			request.onupgradeneeded = () => {
+				const database = request.result;
+				if (! database.objectStoreNames.contains(CHAT_OUTBOX_STORE_NAME)) {
+					database.createObjectStore(CHAT_OUTBOX_STORE_NAME, { keyPath: 'key' });
+				}
+			};
+			request.onsuccess = () => {
+				if (settled) {
+					request.result.close();
+					return;
+				}
+				settled = true;
+				request.result.onversionchange = () => {
+					request.result.close();
+					chatOutboxDbPromise = null;
+				};
+				resolve(request.result);
+			};
+			request.onerror = () => {
+				if (settled) return;
+				settled = true;
+				reject(request.error || new Error('Could not open browser storage.'));
+			};
+			request.onblocked = () => {
+				if (settled) return;
+				settled = true;
+				reject(new Error('Browser storage is busy in another tab.'));
+			};
+		}).catch((error) => {
+			chatOutboxDbPromise = null;
+			throw error;
+		});
+	}
+
+	return chatOutboxDbPromise;
+};
+
+const readChatOutbox = async (key) => {
+	const database = await openChatOutbox();
+
+	return new Promise((resolve, reject) => {
+		const transaction = database.transaction(CHAT_OUTBOX_STORE_NAME, 'readonly');
+		const request = transaction.objectStore(CHAT_OUTBOX_STORE_NAME).get(key);
+		request.onsuccess = () => resolve(request.result || null);
+		request.onerror = () => reject(request.error || new Error('Could not read saved messages.'));
+		transaction.onabort = () => reject(transaction.error || new Error('Could not read saved messages.'));
+	});
+};
+
+const waitForChatOutboxWrites = async (key = null) => {
+	const writes = key
+		? [chatOutboxWrites.get(key)].filter(Boolean)
+		: [...chatOutboxWrites.values()];
+	for (const write of writes) {
+		try {
+			await write;
+		} catch (error) {
+			console.error('A queued chat outbox write failed before cleanup.', error);
+		}
+	}
+};
+
+const writeChatOutbox = (key, session) => {
+	const retries = (session?.retries || []).filter((entry) => Array.isArray(entry) && entry[1] && ! entry[1].clarification);
+	const retryIds = new Set(retries.map(([id]) => String(id)));
+	const pendingMessages = (session?.messages || [])
+		.filter((message) => retryIds.has(String(message.message_id)))
+		.map((message) => ({
+			...message,
+			autoRetry: !! message.pending || message.autoRetry !== false,
+			savedLocally: true,
+		}));
+	const record = {
+		key,
+		draft: session?.draft || '',
+		attachments: session?.attachments || [],
+		retries,
+		pendingMessages,
+	};
+	const hasContent = !! record.draft || record.attachments.length > 0 || pendingMessages.length > 0;
+
+	const persist = async () => {
+		const database = await openChatOutbox();
+
+		return new Promise((resolve, reject) => {
+			const transaction = database.transaction(CHAT_OUTBOX_STORE_NAME, 'readwrite');
+			const store = transaction.objectStore(CHAT_OUTBOX_STORE_NAME);
+			if (hasContent) store.put(record);
+			else store.delete(key);
+			transaction.oncomplete = resolve;
+			transaction.onerror = () => reject(transaction.error || new Error('Could not save this message on the device.'));
+			transaction.onabort = () => reject(transaction.error || new Error('Could not save this message on the device.'));
+		});
+	};
+
+	const previous = chatOutboxWrites.get(key);
+	const write = previous ? previous.then(persist, persist) : persist();
+	chatOutboxWrites.set(key, write);
+	write.then(
+		() => { if (chatOutboxWrites.get(key) === write) chatOutboxWrites.delete(key); },
+		() => { if (chatOutboxWrites.get(key) === write) chatOutboxWrites.delete(key); },
+	);
+
+	return write;
+};
+
+const deleteChatOutbox = async (key) => {
+	await waitForChatOutboxWrites(key);
+	const database = await openChatOutbox();
+
+	return new Promise((resolve, reject) => {
+		const transaction = database.transaction(CHAT_OUTBOX_STORE_NAME, 'readwrite');
+		transaction.objectStore(CHAT_OUTBOX_STORE_NAME).delete(key);
+		transaction.oncomplete = resolve;
+		transaction.onerror = () => reject(transaction.error || new Error('Could not clear saved messages.'));
+		transaction.onabort = () => reject(transaction.error || new Error('Could not clear saved messages.'));
+	});
+};
+
+const clearPersistentChatOutbox = async () => {
+	await waitForChatOutboxWrites();
+	const database = await openChatOutbox();
+
+	return new Promise((resolve, reject) => {
+		const transaction = database.transaction(CHAT_OUTBOX_STORE_NAME, 'readwrite');
+		transaction.objectStore(CHAT_OUTBOX_STORE_NAME).clear();
+		transaction.oncomplete = resolve;
+		transaction.onerror = () => reject(transaction.error || new Error('Could not clear saved messages.'));
+		transaction.onabort = () => reject(transaction.error || new Error('Could not clear saved messages.'));
+	});
+};
+
+const createClientMessageId = () => {
+	if (window.crypto?.randomUUID) return window.crypto.randomUUID();
+	return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
+		const random = Math.random() * 16 | 0;
+		return (character === 'x' ? random : (random & 0x3 | 0x8)).toString(16);
+	});
+};
+
 const draftOnly = (session) => ({
 	draft: session?.draft || '',
 	attachments: session?.attachments || [],
@@ -30,6 +186,30 @@ const draftOnly = (session) => ({
 	retries: session?.retries || [],
 	pendingMessages: (session?.messages || []).filter((message) => String(message.message_id).startsWith('tmp-')),
 });
+
+const restoreOutboxSession = (data, record) => {
+	const retries = new Map((record?.retries || []).map(([id, args]) => [String(id), args]));
+	const messages = new Map((data?.messages || []).map((message) => [String(message.message_id), message]));
+	(record?.pendingMessages || []).forEach((message) => {
+		const id = String(message.message_id);
+		messages.set(id, {
+			...message,
+			pending: false,
+			failed: true,
+			autoRetry: !! message.pending || message.autoRetry !== false,
+			savedLocally: true,
+		});
+	});
+
+	return {
+		messages: [...messages.values()],
+		hasOlder: !! data?.messagesHasMore,
+		draft: record?.draft ?? data?.draft ?? '',
+		attachments: record?.attachments || [],
+		clarificationDraft: data?.clarificationDraft ?? null,
+		retries: [...retries.entries()],
+	};
+};
 
 const setChatDraft = (key, draft) => {
 	if (! key) return;
@@ -188,6 +368,10 @@ const saveActiveSnapshot = () => {
 	const config = window.CHAT_CONFIG;
 	const key = cacheKeyFor(config);
 	if (snapshot && key) setChatDraft(key, draftOnly(snapshot));
+	const outboxKey = persistentChatKeyFor(config);
+	if (snapshot && outboxKey && ! chatOutboxLoggingOut) {
+		writeChatOutbox(outboxKey, snapshot).catch((error) => console.error('Could not save the chat outbox on this device.', error));
+	}
 	if (key && activeNavigation.html) {
 		const entry = chatCache.get(key) || { finalUrl: window.location.href };
 		entry.html = activeNavigation.html;
@@ -296,6 +480,8 @@ const renderChatPage = (html, finalUrl, push, restoredSession = null) => {
 	const doc = new DOMParser().parseFromString(html, 'text/html');
 	const nextRoot = doc.getElementById('cm-root');
 	if (! nextRoot) return false;
+	delete nextRoot.dataset.chatOutboxHydrated;
+	delete nextRoot.dataset.chatOutboxHydrating;
 
 	const config = jsonFromRoot(nextRoot, 'cm-chat-config', null);
 	const data = jsonFromRoot(nextRoot, 'cm-chat-data', null);
@@ -768,6 +954,7 @@ function initChat(root, restoredSession = null) {
 	const me = { ...data.me, role: config.role, id: config.currentUserId };
 	const urls = config.routes;
 	const sessionKey = cacheKeyFor(config);
+	const outboxKey = persistentChatKeyFor(config);
 	let clarificationDraft = restoredSession?.clarificationDraft ?? data.clarificationDraft ?? null;
 	const maxBytes = (data.maxMb || 10) * 1024 * 1024;
 	const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
@@ -781,6 +968,8 @@ function initChat(root, restoredSession = null) {
 		msgs: new Map(),   // id(string) -> payload
 		nodes: new Map(),  // id(string) -> element
 		retry: new Map(restoredSession?.retries || []),  // tmp id -> args to resend
+		sending: new Set(),
+		autoRetrying: false,
 		lastDay: null,
 		tray: (restoredSession?.attachments || []).map((file) => ({
 			file,
@@ -841,10 +1030,17 @@ function initChat(root, restoredSession = null) {
 		t.textContent = msg; t.hidden = false;
 		clearTimeout(toastTimer); toastTimer = later(() => { t.hidden = true; }, 3500);
 	};
+	if (chatOutboxRestoreFailed) {
+		chatOutboxRestoreFailed = false;
+		toast('Could not restore saved messages from this device. Check browser storage and reload.');
+	}
 	const expireActiveChat = (message) => {
 		if (state.expired) return;
 		state.expired = true;
 		clearChatCache();
+		if (outboxKey) {
+			deleteChatOutbox(outboxKey).catch((error) => console.error('Could not clear this conversation outbox.', error));
+		}
 		state.msgs.clear();
 		state.nodes.clear();
 		state.retry.clear();
@@ -1015,12 +1211,22 @@ function initChat(root, restoredSession = null) {
 			if (realMessage?.type === 'clarification') entry.session.clarificationDraft = null;
 			setChatCache(sessionKey, entry);
 		}
+		persistCurrentSnapshot({
+			draft: saved.draft || '',
+			attachments: saved.attachments || [],
+			retries: saved.retries,
+			messages: saved.pendingMessages || [],
+		});
 	};
 
 	const sendMessage = async (args, tmpId = null) => {
 		if (state.loading) return;
 		const { text = '', file = null, voice = false, duration = 0, clarification = false } = args;
-		const id = tmpId || `tmp-${++state.seq}`;
+		const clientMessageId = clarification ? null : (args.clientMessageId || createClientMessageId());
+		const retryArgs = clientMessageId ? { ...args, clientMessageId } : args;
+		const id = tmpId || `tmp-${clientMessageId || ++state.seq}`;
+		if (state.sending.has(id)) return;
+		state.sending.add(id);
 		const blobUrl = file ? createObjectUrl(file) : null;
 		const kind = clarification ? 'clarification' : ! file ? 'text' : voice ? 'audio' : file.type.startsWith('image/') ? 'image' : 'file';
 		const requestData = clarification && clarificationDraft
@@ -1035,13 +1241,29 @@ function initChat(root, restoredSession = null) {
 		};
 
 		if (tmpId) { state.msgs.set(id, temp); rebuild(id); } else addMessage(temp);
-		state.retry.set(id, args);
+		state.retry.set(id, retryArgs);
 
 		const fd = new FormData();
 		if (text) fd.append('message', text);
+		if (clientMessageId) fd.append('client_message_id', clientMessageId);
 		if (file) { fd.append('attachment', file, file.name); if (voice) { fd.append('voice', '1'); fd.append('duration', String(Math.round(duration))); } }
 
+		let locallySaved = false;
 		try {
+			if (! clarification) locallySaved = await persistCurrentSnapshot(snapshot());
+			if (lifetime.signal.aborted || state.loading) {
+				state.msgs.set(id, {
+					...state.msgs.get(id),
+					pending: false,
+					failed: true,
+					autoRetry: true,
+					savedLocally: locallySaved,
+				});
+				updateSavedSend(id, null, true);
+				if (blobUrl) URL.revokeObjectURL(blobUrl);
+				return;
+			}
+
 			const real = await xhrSend(
 				fd,
 				(p) => { const bar = state.nodes.get(id)?.querySelector('.cm-prog i'); if (bar) bar.style.width = `${Math.round(p * 100)}%`; },
@@ -1076,7 +1298,13 @@ function initChat(root, restoredSession = null) {
 			window.dispatchEvent(new CustomEvent('chat:bump', { detail: real }));
 		} catch (err) {
 			if (lifetime.signal.aborted || state.loading) {
-				state.msgs.set(id, { ...state.msgs.get(id), pending: false, failed: true });
+				state.msgs.set(id, {
+					...state.msgs.get(id),
+					pending: false,
+					failed: true,
+					autoRetry: true,
+					savedLocally: locallySaved,
+				});
 				updateSavedSend(id, null, true);
 				if (blobUrl) URL.revokeObjectURL(blobUrl);
 				return;
@@ -1085,10 +1313,39 @@ function initChat(root, restoredSession = null) {
 				expireActiveChat('Your session expired or you no longer have access to this conversation. Sign in again to continue.');
 				return;
 			}
-			state.msgs.set(id, { ...state.msgs.get(id), pending: false, failed: true });
+			const autoRetry = ! err.status || err.status === 408 || err.status === 429 || err.status >= 500;
+			state.msgs.set(id, {
+				...state.msgs.get(id),
+				pending: false,
+				failed: true,
+				autoRetry,
+				savedLocally: locallySaved,
+			});
+			locallySaved = (await syncSnapshot()) || locallySaved;
+			state.msgs.set(id, { ...state.msgs.get(id), savedLocally: locallySaved });
 			rebuild(id);
-			syncSnapshot();
-			toast(err.message);
+			toast(locallySaved
+				? (autoRetry
+					? 'Message saved on this device. It will retry when your connection is back.'
+					: `${err.message} The message is saved on this device; tap Retry if appropriate.`)
+				: `${err.message} It could not be saved on this device, so keep this page open.`);
+		} finally {
+			state.sending.delete(id);
+		}
+	};
+
+	const retryFailedMessages = async () => {
+		if (! navigator.onLine || state.loading || state.expired || state.autoRetrying) return;
+		state.autoRetrying = true;
+		try {
+			for (const [id, args] of state.retry) {
+				const message = state.msgs.get(String(id));
+				if (args?.clarification || ! message?.failed || message.autoRetry === false) continue;
+				// eslint-disable-next-line no-await-in-loop
+				await sendMessage(args, String(id));
+			}
+		} finally {
+			state.autoRetrying = false;
 		}
 	};
 
@@ -1096,7 +1353,13 @@ function initChat(root, restoredSession = null) {
 		const b = e.target.closest('button[data-act]'); if (! b) return;
 		const id = b.closest('.cm-row')?.dataset.id; if (! id) return;
 		if (b.dataset.act === 'retry') sendMessage(state.retry.get(id), id);
-		if (b.dataset.act === 'discard') { state.nodes.get(id)?.remove(); state.nodes.delete(id); state.msgs.delete(id); state.retry.delete(id); }
+		if (b.dataset.act === 'discard') {
+			state.nodes.get(id)?.remove();
+			state.nodes.delete(id);
+			state.msgs.delete(id);
+			state.retry.delete(id);
+			syncSnapshot();
+		}
 	});
 
 	const markRead = () => {
@@ -1279,7 +1542,14 @@ function initChat(root, restoredSession = null) {
 		micBtn.hidden = hasContent || ! (navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
 	};
 
-	on(input, 'input', () => { autosize(); refreshButtons(); if (input.value.trim()) whisperTyping(); });
+	let draftSaveTimer = null;
+	on(input, 'input', () => {
+		autosize();
+		refreshButtons();
+		if (input.value.trim()) whisperTyping();
+		clearTimeout(draftSaveTimer);
+		draftSaveTimer = later(syncSnapshot, 250);
+	});
 	on(input, 'keydown', (e) => { if (e.key === 'Enter' && ! e.shiftKey && ! touch) { e.preventDefault(); form.requestSubmit(); } });
 
 	if (typeof data.draft === 'string' && data.draft.trim()) {
@@ -1297,7 +1567,8 @@ function initChat(root, restoredSession = null) {
 		e.preventDefault();
 		if (state.loading) return;
 		const text = input.value.trim();
-		const files = state.tray.splice(0);
+		const files = state.tray.slice();
+		state.tray = [];
 		if (! text && ! files.length && ! clarificationDraft) return;
 		input.value = ''; autosize(); renderTray(); refreshButtons(); input.focus();
 
@@ -1314,6 +1585,9 @@ function initChat(root, restoredSession = null) {
 		}
 		if (! files.length) return sendMessage({ text });
 		for (let i = 0; i < files.length; i++) {
+			state.tray = files.slice(i + 1);
+			renderTray();
+			refreshButtons();
 			// eslint-disable-next-line no-await-in-loop
 			await sendMessage({ text: i === 0 ? text : '', file: files[i].file });
 		}
@@ -1355,7 +1629,7 @@ function initChat(root, restoredSession = null) {
 			state.tray.push({ file, url: file.type.startsWith('image/') ? createObjectUrl(file) : null });
 		}
 		if (state.loading) return;
-		renderTray(); refreshButtons();
+		renderTray(); refreshButtons(); syncSnapshot();
 	};
 
 	function renderTray() {
@@ -1367,7 +1641,13 @@ function initChat(root, restoredSession = null) {
 			else { const [ic, color] = fileIcon(t.file.name, t.file.type); chip.innerHTML = `<span class="cm-chip-ic"><i class="fa-solid ${ic}" style="color:${color}"></i></span>`; }
 			const info = el('div', 'cm-chip-info'); const n = el('b'); n.textContent = t.file.name; info.append(n, el('small', '', fmtSize(t.file.size)));
 			const x = el('button', 'cm-chip-x', '<i class="fa-solid fa-xmark"></i>'); x.type = 'button'; x.setAttribute('aria-label', 'Remove');
-			on(x, 'click', () => { revokeObjectUrl(t.url); state.tray.splice(i, 1); renderTray(); refreshButtons(); });
+			on(x, 'click', () => {
+				revokeObjectUrl(t.url);
+				state.tray.splice(i, 1);
+				renderTray();
+				refreshButtons();
+				syncSnapshot();
+			});
 			chip.append(info, x); tray.appendChild(chip);
 		});
 	}
@@ -1507,7 +1787,7 @@ function initChat(root, restoredSession = null) {
 
 	const net = () => { $('cm-offline').hidden = navigator.onLine; };
 	on(window, 'offline', net);
-	on(window, 'online', () => { net(); catchUp(); });
+	on(window, 'online', () => { net(); catchUp(); retryFailedMessages(); });
 
 	on(document, 'visibilitychange', () => { if (! document.hidden) { catchUp(); markRead(); } });
 	on(window, 'focus', markRead);
@@ -1545,10 +1825,25 @@ function initChat(root, restoredSession = null) {
 		clarificationDraft,
 		retries: [...state.retry.entries()],
 	});
+	let outboxWarningShown = false;
+	const persistCurrentSnapshot = (current = snapshot()) => {
+		if (! outboxKey || state.expired || chatOutboxLoggingOut) return Promise.resolve(false);
+		return writeChatOutbox(outboxKey, current).then(
+			() => true,
+			(error) => {
+				console.error('Could not save the chat outbox on this device.', error);
+				if (! outboxWarningShown) {
+					outboxWarningShown = true;
+					toast('Could not save unsent messages on this device. They may be lost if you refresh.');
+				}
+				return false;
+			},
+		);
+	};
 	const syncSnapshot = () => {
-		if (state.loading) return;
+		if (state.loading) return Promise.resolve(false);
 		const key = cacheKeyFor(config);
-		if (! key) return;
+		if (! key) return Promise.resolve(false);
 		const current = snapshot();
 		setChatDraft(key, draftOnly(current));
 		const entry = chatCache.get(key);
@@ -1556,11 +1851,13 @@ function initChat(root, restoredSession = null) {
 			entry.session = current;
 			setChatCache(key, entry);
 		}
+		return persistCurrentSnapshot(current);
 	};
 	dispose.snapshot = snapshot;
 	dispose.isRecording = () => !! state?.rec;
 	dispose.stopRecording = () => { if (state?.rec) endRec(false); };
 	dispose.refresh = catchUp;
+	dispose.retryPending = retryFailedMessages;
 	activeNavigation = {
 		dispose,
 		html: document.documentElement.outerHTML,
@@ -1569,6 +1866,7 @@ function initChat(root, restoredSession = null) {
 		isLoading: () => !! state?.loading,
 		setLoading: (loading) => { if (state) state.loading = loading; },
 	};
+	if (navigator.onLine) later(retryFailedMessages, 250);
 	window.CHAT_CACHE = {
 		clear: clearChatCache,
 		updateRealtime,
@@ -1590,6 +1888,32 @@ const boot = (restoredSession = null) => {
 		return;
 	}
 	if (root === activeRoot) return;
+	const outboxKey = persistentChatKeyFor(window.CHAT_CONFIG);
+	const currentOutboxKey = outboxKey || '';
+	if (root.dataset.chatOutboxKey !== currentOutboxKey) {
+		root.dataset.chatOutboxKey = currentOutboxKey;
+		delete root.dataset.chatOutboxHydrated;
+		delete root.dataset.chatOutboxHydrating;
+	}
+	if (! restoredSession && outboxKey && root.dataset.chatOutboxHydrated !== '1') {
+		if (root.dataset.chatOutboxHydrating === '1') return;
+		root.dataset.chatOutboxHydrating = '1';
+		readChatOutbox(outboxKey).then((record) => {
+			if (document.getElementById('cm-root') !== root) return;
+			delete root.dataset.chatOutboxHydrating;
+			root.dataset.chatOutboxHydrated = '1';
+			boot(record ? restoreOutboxSession(window.CHAT_DATA, record) : null);
+		}).catch((error) => {
+			if (document.getElementById('cm-root') !== root) return;
+			delete root.dataset.chatOutboxHydrating;
+			root.dataset.chatOutboxHydrated = '1';
+			chatOutboxRestoreFailed = true;
+			console.error('Could not restore the chat outbox from this device.', error);
+			boot();
+		});
+		return;
+	}
+	root.dataset.chatOutboxHydrated = '1';
 	disposeActiveChat?.();
 	activeRoot = root;
 	disposeActiveChat = root ? initChat(root, restoredSession) : null;
@@ -1635,14 +1959,37 @@ window.addEventListener('popstate', () => {
 document.addEventListener('click', (event) => {
 	const link = event.target.closest('a[href]');
 	if (link && /\/logout(?:\/|$)/.test(new URL(link.href, window.location.href).pathname)) {
+		event.preventDefault();
+		chatOutboxLoggingOut = true;
 		clearChatCache();
+		const destination = link.href;
+		clearPersistentChatOutbox().then(
+			() => window.location.assign(destination),
+			(error) => {
+				console.error('Could not clear the chat outbox during logout.', error);
+				window.location.assign(destination);
+			},
+		);
 	}
 }, true);
 document.addEventListener('submit', (event) => {
 	const form = event.target.closest('form[action]');
-	if (form && /\/logout(?:\/|$)/.test(new URL(form.action, window.location.href).pathname)) clearChatCache();
+	if (! form || ! /\/logout(?:\/|$)/.test(new URL(form.action, window.location.href).pathname)) return;
+	event.preventDefault();
+	chatOutboxLoggingOut = true;
+	clearChatCache();
+	clearPersistentChatOutbox().then(
+		() => form.submit(),
+		(error) => {
+			console.error('Could not clear the chat outbox during logout.', error);
+			form.submit();
+		},
+	);
 }, true);
-window.addEventListener('pagehide', clearChatCache);
+window.addEventListener('pagehide', () => {
+	if (! chatOutboxLoggingOut) saveActiveSnapshot();
+	clearChatCache();
+});
 window.CHAT_CACHE = { clear: clearChatCache, updateRealtime };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scheduleBoot, { once: true });
 else scheduleBoot();

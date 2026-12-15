@@ -619,7 +619,15 @@ class _StudentShellState extends State<StudentShell>
         onOpenLeave: _showDayOff,
         onRefresh: _refreshAttendance,
       ),
-      MessagesScreen(api: widget.api, studentId: widget.student['id'] as int),
+      MessagesScreen(
+        api: widget.api,
+        studentId: widget.student['id'] as int,
+        onNotificationsTap: _openNotifications,
+        onProfileTap: _openProfile,
+        profileInitial: profileInitial,
+        unreadCount: unreadCount,
+        headerCollapsed: MediaQuery.viewInsetsOf(context).bottom > 0,
+      ),
     ];
     final headerTitle = switch (_selectedTab) {
       0 => 'Daily Logbook',
@@ -637,6 +645,18 @@ class _StudentShellState extends State<StudentShell>
       _ => 'Assigned Supervisors',
     };
 
+    final isFullBleedTab =
+        _selectedTab == 0 || _selectedTab == 1 || _selectedTab == 4;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final bottomSafeInset = MediaQuery.paddingOf(context).bottom;
+    final dockBottom = math.max(
+      12.0,
+      bottomSafeInset > 0 ? bottomSafeInset - 10.0 : 14.0,
+    );
+    final dockFadeBase = _selectedTab == 1
+        ? Colors.white
+        : const Color(0xFFF2F2F7);
+
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: _selectedTab == 1
           ? SystemUiOverlayStyle.light
@@ -647,13 +667,13 @@ class _StudentShellState extends State<StudentShell>
             ? Colors.white
             : const Color(0xFFF2F2F7),
         body: SafeArea(
-          top: _selectedTab != 0 && _selectedTab != 1,
+          top: !isFullBleedTab,
           bottom: false,
           child: Stack(
             children: [
               Column(
                 children: [
-                  if (_selectedTab != 0 && _selectedTab != 1)
+                  if (!isFullBleedTab)
                     _PrototypeHeader(
                       eyebrow: headerEyebrow,
                       title: headerTitle,
@@ -666,9 +686,11 @@ class _StudentShellState extends State<StudentShell>
                   Expanded(
                     child: Padding(
                       padding: EdgeInsets.only(
-                        bottom: (_selectedTab == 0 || _selectedTab == 1)
+                        bottom: (_selectedTab == 0 ||
+                                _selectedTab == 1 ||
+                                keyboardOpen)
                             ? 0
-                            : MediaQuery.paddingOf(context).bottom + 82,
+                            : dockBottom + 68,
                       ),
                       child: Stack(
                         fit: StackFit.expand,
@@ -704,7 +726,30 @@ class _StudentShellState extends State<StudentShell>
                   ),
                 ],
               ),
-              if (_selectedTab != 1)
+              if (!keyboardOpen)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: dockBottom + 46,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            dockFadeBase.withValues(alpha: 0.0),
+                            dockFadeBase.withValues(alpha: 0.88),
+                            dockFadeBase,
+                          ],
+                          stops: const [0.0, 0.55, 1.0],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (_selectedTab != 1 && _selectedTab != 4 && !keyboardOpen)
                 DailyBriefOverlay(
                   tasks: deadlines,
                   missingDays: missingDays,
@@ -719,24 +764,25 @@ class _StudentShellState extends State<StudentShell>
                       initialWeek: oldestMissingWeek,
                     );
                   },
-                  bottomOffset: MediaQuery.paddingOf(context).bottom + 92,
+                  bottomOffset: dockBottom + 78,
                 ),
-              Positioned(
-                left: 16,
-                right: 16,
-                bottom: MediaQuery.paddingOf(context).bottom + 14,
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 396),
-                    child: _FloatingDock(
-                      selectedIndex: _selectedTab,
-                      tapEpoch: _tabTapEpoch,
-                      unreadCount: unreadCount,
-                      onSelect: _selectTab,
+              if (!keyboardOpen)
+                Positioned(
+                  left: 16,
+                  right: 16,
+                  bottom: dockBottom,
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 396),
+                      child: _FloatingDock(
+                        selectedIndex: _selectedTab,
+                        tapEpoch: _tabTapEpoch,
+                        unreadCount: unreadCount,
+                        onSelect: _selectTab,
+                      ),
                     ),
                   ),
                 ),
-              ),
             ],
           ),
         ),
