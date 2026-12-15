@@ -283,6 +283,53 @@ class MobileApi {
     return (bytes: response.bodyBytes, filename: filename);
   }
 
+  Future<JsonMap> universityInfo() => _request('GET', 'university');
+
+  Future<JsonMap> saveUniversity({
+    required String mode,
+    int? universityId,
+    String? name,
+    MobileUpload? logo,
+    String? organizationAddress,
+    String? department,
+    bool export = true,
+  }) async {
+    if (logo == null) {
+      return _request(
+        'POST',
+        'university',
+        body: {
+          'mode': mode,
+          'export': export,
+          'university_id': ?universityId,
+          'name': ?name,
+          'organization_address': ?organizationAddress,
+          'department': ?department,
+        },
+      );
+    }
+
+    final request = http.MultipartRequest('POST', _uri('university'));
+    request.headers.addAll(_headers());
+    request.fields['mode'] = mode;
+    request.fields['export'] = export ? '1' : '0';
+    if (universityId != null) {
+      request.fields['university_id'] = '$universityId';
+    }
+    if (name != null) request.fields['name'] = name;
+    if (organizationAddress != null) {
+      request.fields['organization_address'] = organizationAddress;
+    }
+    if (department != null) request.fields['department'] = department;
+    request.files.add(
+      http.MultipartFile.fromBytes('logo', logo.bytes, filename: logo.name),
+    );
+    final response = await http.Response.fromStream(
+      await _client.send(request),
+    );
+    return _decode(response);
+  }
+
   Future<JsonMap> clockIn(
     String workMode, {
     String? locationStatus,

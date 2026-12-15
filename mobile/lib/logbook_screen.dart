@@ -11,7 +11,7 @@ import 'logbook_attachment_viewer.dart';
 import 'models/logbook_entry.dart';
 import 'models/logbook_plan.dart';
 import 'screens.dart';
-import 'services/pdf_exporter.dart';
+import 'widgets/university_export_sheet.dart';
 
 const _bg = Color(0xFFF2F2F7);
 const _card = Colors.white;
@@ -114,7 +114,7 @@ class _LogbookScreenState extends State<LogbookScreen> {
   bool _isEditingSchedule = false;
   String? _expandedCardKey;
   bool _savingSchedule = false;
-  bool _exportingPdf = false;
+  final bool _exportingPdf = false;
 
   @override
   void initState() {
@@ -337,24 +337,20 @@ class _LogbookScreenState extends State<LogbookScreen> {
     });
   }
 
+  bool _openingExportSheet = false;
+
   Future<void> _exportLogbookPdf() async {
-    if (_exportingPdf) return;
-    setState(() => _exportingPdf = true);
+    if (_openingExportSheet) return;
+    _openingExportSheet = true;
     try {
-      final result = await widget.api.downloadLogbookPdf();
-      await shareOrDownloadPdf(result.bytes, result.filename);
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text('Could not export PDF: $error'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+      await showModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => UniversityExportSheet(api: widget.api),
+      );
     } finally {
-      if (mounted) setState(() => _exportingPdf = false);
+      _openingExportSheet = false;
     }
   }
 

@@ -10,9 +10,11 @@ use App\Models\Logbook;
 use App\Models\Message;
 use App\Models\Student;
 use App\Models\Todo;
+use App\Models\University;
 use App\Models\UserNotification;
 use App\Services\ChatService;
 use App\Services\ChatUploader;
+use App\Services\CloudinaryUploader;
 use App\Services\StudentAttendanceService;
 use App\Services\WeekPlanner;
 use Carbon\Carbon;
@@ -409,6 +411,139 @@ class MobileStudentController extends Controller
         $notification->update(['dismissed_at' => now()]);
 
         return response()->json(['message' => 'Notification cleared.']);
+    }
+
+    public function university(Request $request): JsonResponse
+    {
+        $student = $this->student($request);
+
+        return response()->json($this->universityPayload($student));
+    }
+
+    public function saveUniversity(Request $request, CloudinaryUploader $cloud): JsonResponse
+    {
+        $student = $this->student($request);
+
+        $data = $request->validate([
+            'mode' => 'required|in:existing,new',
+            'export' => 'nullable|boolean',
+            'organization_address' => 'nullable|string|max:500',
+            'department' => 'nullable|string|max:255',
+            'university_id' => 'nullable|integer',
+            'name' => 'required_if:mode,new|nullable|string|min:2|max:255',
+            'logo' => 'required_if:mode,new|nullable|image|mimes:png,jpg,jpeg,webp|max:2048|dimensions:max_width=4000,max_height=4000',
+        ], [
+            'logo.required_if' => 'Please upload the university logo.',
+            'logo.image' => 'The logo must be a PNG, JPG or WebP image.',
+            'logo.mimes' => 'The logo must be a PNG, JPG or WebP image.',
+            'logo.max' => 'The logo must be 2 MB or smaller.',
+            'logo.dimensions' => 'The logo image is too large (max 4000 x 4000 px).',
+            'name.required_if' => 'Please enter the university name.',
+        ]);
+
+        $universityId = $student->university_id;
+        $notice = 'University information saved.';
+
+        if ($data['mode'] === 'existing') {
+            if (filled($data['university_id'] ?? null)) {
+                $university = University::visibleTo($student->student_id)
+                    ->whereKey((int) $data['university_id'])
+                    ->first();
+
+                if (! $university) {
+                    return response()->json([
+                        'message' => 'Please choose a university from the list.',
+                        'errors' => ['university_id' => ['Please choose a university from the list.']],
+                    ], 422);
+                }
+
+                $universityId = $university->university_id;
+            }
+
+            if (! $universityId && $request->boolean('export')) {
+                return response()->json([
+                    'message' => 'Please choose or add your university before exporting.',
+                    'errors' => ['university_id' => ['Please choose or add your university before exporting.']],
+                ], 422);
+            }
+        } else {
+            $name = University::normalizeName((string) $data['name']);
+            $existing = University::findByName($name);
+
+            if ($existing) {
+                $universityId = $existing->university_id;
+                $notice = 'That university already exists, so you were linked to it.';
+            } else {
+                try {
+                    $logo = $cloud->upload($request->file('logo'));
+                } catch (\Throwable $e) {
+                    report($e);
+
+                    return response()->json([
+                        'message' => 'The logo could not be uploaded. Please try again.',
+                        'errors' => ['logo' => ['The logo could not be uploaded. Please try again.']],
+                    ], 422);
+                }
+
+                try {
+                    $university = University::create([
+                        'name' => $name,
+                        'logo_url' => $logo['url'],
+                        'logo_public_id' => $logo['public_id'],
+                        'is_verified' => false,
+                        'created_by_student_id' => $student->student_id,
+                    ]);
+                } catch (\Throwable $e) {
+                    $cloud->destroy($logo['public_id']);
+                    report($e);
+
+                    return response()->json([
+                        'message' => 'Could not save the university. Please try again.',
+                        'errors' => ['name' => ['Could not save the university. Please try again.']],
+                    ], 422);
+                }
+
+                $universityId = $university->university_id;
+                $notice = 'University added. It will show for everyone once an admin approves it.';
+            }
+        }
+
+        $student->forceFill([
+            'university_id' => $universityId,
+            'organization_address' => $data['organization_address'] ?? null,
+            'department' => $data['department'] ?? null,
+        ])->save();
+
+        return response()->json([
+            'message' => $notice,
+            ...$this->universityPayload($student->fresh()),
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function universityPayload(Student $student): array
+    {
+        $universities = University::visibleTo($student->student_id)
+            ->orderBy('name')
+            ->get(['university_id', 'name', 'logo_url', 'is_verified'])
+            ->map(fn (University $uni) => [
+                'university_id' => (int) $uni->university_id,
+                'name' => $uni->name,
+                'logo_url' => $uni->logo_url,
+                'is_verified' => (bool) $uni->is_verified,
+            ])
+            ->values();
+
+        return [
+            'student' => [
+                'university_id' => $student->university_id ? (int) $student->university_id : null,
+                'organization_address' => $student->organization_address,
+                'department' => $student->department,
+            ],
+            'universities' => $universities,
+        ];
     }
 
     private function student(Request $request): Student

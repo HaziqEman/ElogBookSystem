@@ -66,5 +66,7 @@ Route::prefix('mobile')->group(function (): void {
             ->whereNumber('id');
         Route::delete('/notifications/{id}', [MobileStudentController::class, 'dismissNotification'])
             ->whereNumber('id');
+        Route::get('/university', [MobileStudentController::class, 'university']);
+        Route::post('/university', [MobileStudentController::class, 'saveUniversity']);
     });
 });

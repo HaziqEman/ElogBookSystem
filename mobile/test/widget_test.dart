@@ -3009,7 +3009,7 @@ void main() {
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
 
-      // 5. Logbook Export triggers downloadLogbookPdf instead of "not available".
+      // 5. Logbook Export opens University Information modal, saves placement, then exports PDF.
       String? exportedFilename;
       Uint8List? exportedBytes;
       pdfExporterOverride = (bytes, filename) async {
@@ -3022,6 +3022,27 @@ void main() {
       await tester.ensureVisible(find.byKey(const Key('logbook-export-pdf')));
       await tester.tap(find.byKey(const Key('logbook-export-pdf')));
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('university-export-sheet')), findsOneWidget);
+      expect(find.text('University Information'), findsOneWidget);
+      expect(find.text('Choose existing'), findsOneWidget);
+      expect(find.text('Add new'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('uni-tab-new')));
+      await tester.pumpAndSettle();
+      expect(find.text('Upload university logo'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('uni-tab-existing')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('uni-department')),
+        'Software Engineering',
+      );
+      await tester.tap(find.byKey(const Key('uni-save-export')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('university-export-sheet')), findsNothing);
+      expect(api.savedUniversity?['mode'], 'existing');
+      expect(api.savedUniversity?['department'], 'Software Engineering');
       expect(api.exportPdfCalls, 1);
       expect(exportedFilename, 'logbook-export.pdf');
       expect(exportedBytes, isNotNull);
@@ -3120,7 +3141,9 @@ void main() {
         documents: [
           StagedChatMedia(
             name: 'notes.txt',
-            bytes: Uint8List.fromList(utf8.encode('Hello supervisor log notes')),
+            bytes: Uint8List.fromList(
+              utf8.encode('Hello supervisor log notes'),
+            ),
             isImage: false,
           ),
         ],
@@ -3319,6 +3342,7 @@ class _FakeMobileApi extends MobileApi {
   final List<String> sentClientMessageIds = [];
   int conversationCalls = 0;
   int exportPdfCalls = 0;
+  JsonMap? savedUniversity;
   int taskToggleCalls = 0;
   int aiHelpCalls = 0;
   String? lastAiRole;
@@ -3686,6 +3710,48 @@ class _FakeMobileApi extends MobileApi {
       bytes: Uint8List.fromList('%PDF-1.4\n%fake\n'.codeUnits),
       filename: 'logbook-export.pdf',
     );
+  }
+
+  @override
+  Future<JsonMap> universityInfo() async => {
+    'student': {
+      'university_id': 1,
+      'organization_address': 'UiTM Arau',
+      'department': 'IT DEPARTMENT',
+    },
+    'universities': [
+      {
+        'university_id': 1,
+        'name': 'Universiti Teknologi MARA (UiTM)',
+        'logo_url': null,
+        'is_verified': true,
+      },
+    ],
+  };
+
+  @override
+  Future<JsonMap> saveUniversity({
+    required String mode,
+    int? universityId,
+    String? name,
+    MobileUpload? logo,
+    String? organizationAddress,
+    String? department,
+    bool export = true,
+  }) async {
+    savedUniversity = {
+      'mode': mode,
+      'university_id': universityId,
+      'name': name,
+      'organization_address': organizationAddress,
+      'department': department,
+      'export': export,
+    };
+    return {
+      'message': 'University information saved.',
+      'student': savedUniversity,
+      'universities': const [],
+    };
   }
 
   @override

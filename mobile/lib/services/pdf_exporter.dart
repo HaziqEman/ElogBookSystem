@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'pdf_exporter_stub.dart'
+    if (dart.library.js_interop) 'pdf_exporter_web.dart'
     if (dart.library.io) 'pdf_exporter_io.dart'
     as impl;
 

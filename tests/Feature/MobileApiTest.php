@@ -8,6 +8,7 @@ use App\Models\Feedback;
 use App\Models\Lecturer;
 use App\Models\Logbook;
 use App\Models\Student;
+use App\Models\University;
 use App\Models\UserNotification;
 use App\Services\ChatUploader;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -277,7 +278,30 @@ class MobileApiTest extends TestCase
             'url' => '/student/messages',
         ]);
 
+        $uni = University::create([
+            'name' => 'Universiti Teknologi MARA (UiTM)',
+            'logo_url' => null,
+            'is_verified' => true,
+        ]);
+
         $token = $student->createToken('mobile', ['mobile'])->plainTextToken;
+
+        $this->withToken($token)
+            ->getJson('/api/mobile/university')
+            ->assertOk()
+            ->assertJsonPath('universities.0.university_id', $uni->university_id);
+
+        $this->withToken($token)
+            ->postJson('/api/mobile/university', [
+                'mode' => 'existing',
+                'university_id' => $uni->university_id,
+                'organization_address' => 'UiTM Arau, Perlis',
+                'department' => 'IT DEPARTMENT',
+                'export' => true,
+            ])
+            ->assertOk()
+            ->assertJsonPath('student.university_id', $uni->university_id)
+            ->assertJsonPath('student.department', 'IT DEPARTMENT');
 
         $pdfResponse = $this->withToken($token)
             ->get('/api/mobile/logbooks/pdf')
