@@ -32,10 +32,18 @@ class DailyBriefOverlay extends StatefulWidget {
 }
 
 class _DailyBriefOverlayState extends State<DailyBriefOverlay> {
+  static const _fabSize = 58.0;
+  static const _edgeInset = 12.0;
+  static const _dragClampPadding = 8.0;
+  static const _topSafeMargin = 76.0;
+
   bool _isOpen = false;
+  bool _isDragging = false;
+  bool _dockedLeft = true;
   bool _overdueExpanded = true;
   _DailyBriefFilter _filter = _DailyBriefFilter.all;
   Offset? _buttonPosition;
+  Offset? _cardPosition;
 
   int get _remaining =>
       widget.tasks.where((task) => task['done'] != true).length;
@@ -51,6 +59,50 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay> {
     if (_isOpen) setState(() => _isOpen = false);
   }
 
+  void _open(Size screenSize, double cardHeight) {
+    HapticFeedback.lightImpact();
+    final maxTop = (screenSize.height - cardHeight - widget.bottomOffset)
+        .clamp(_topSafeMargin, screenSize.height)
+        .toDouble();
+    final fabTop =
+        _buttonPosition?.dy ??
+        screenSize.height - widget.bottomOffset - _fabSize - 24;
+    final cardTop = (fabTop + _fabSize - cardHeight)
+        .clamp(_topSafeMargin, maxTop)
+        .toDouble();
+
+    setState(() {
+      _cardPosition = Offset(14, cardTop);
+      _isOpen = true;
+    });
+  }
+
+  void _moveCard(
+    Offset delta,
+    Size screenSize,
+    double cardWidth,
+    double cardHeight,
+  ) {
+    final currentPosition = _cardPosition ?? const Offset(14, _topSafeMargin);
+    final maxLeft = (screenSize.width - cardWidth - _dragClampPadding)
+        .clamp(_dragClampPadding, screenSize.width)
+        .toDouble();
+    final maxTop = (screenSize.height - cardHeight - widget.bottomOffset)
+        .clamp(_topSafeMargin, screenSize.height)
+        .toDouble();
+
+    setState(() {
+      _cardPosition = Offset(
+        (currentPosition.dx + delta.dx)
+            .clamp(_dragClampPadding, maxLeft)
+            .toDouble(),
+        (currentPosition.dy + delta.dy)
+            .clamp(_topSafeMargin, maxTop)
+            .toDouble(),
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.sizeOf(context);
@@ -61,6 +113,13 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay> {
       320.0,
       560.0,
     );
+    final cardWidth = (media.width - 28).clamp(280.0, 390.0).toDouble();
+    final cardTop =
+        _cardPosition?.dy ??
+        (media.height - maxCardHeight - widget.bottomOffset)
+            .clamp(_topSafeMargin, media.height)
+            .toDouble();
+    final cardLeft = _cardPosition?.dx ?? 14.0;
 
     return Stack(
       children: [
@@ -74,54 +133,53 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay> {
             ),
           ),
         Positioned(
-          left: 16,
-          right: 16,
-          bottom: widget.bottomOffset + 68,
-          child: Align(
-            alignment: Alignment.bottomRight,
-            child: Offstage(
-              offstage: !_isOpen,
-              child: IgnorePointer(
-                ignoring: !_isOpen,
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 180),
-                  curve: Curves.easeOutCubic,
-                  opacity: _isOpen ? 1 : 0,
-                  child: AnimatedScale(
-                    duration: const Duration(milliseconds: 240),
-                    curve: _isOpen ? Curves.easeOutBack : Curves.easeInCubic,
-                    alignment: Alignment.bottomRight,
-                    scale: _isOpen ? 1 : 0.9,
-                    child: SizedBox(
-                      width: (media.width - 32).clamp(0.0, 372.0),
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(maxHeight: maxCardHeight),
-                        child: _DailyBriefCard(
-                          tasks: widget.tasks,
-                          missingDays: widget.missingDays,
-                          todayEntryDone: widget.todayEntryDone,
-                          remaining: _remaining,
-                          overdue: _overdue,
-                          completed: _completed,
-                          filter: _filter,
-                          overdueExpanded: _overdueExpanded,
-                          onSelectFilter: (filter) =>
-                              setState(() => _filter = filter),
-                          onToggleOverdue: () => setState(
-                            () => _overdueExpanded = !_overdueExpanded,
-                          ),
-                          onClose: _close,
-                          onToggleTask: widget.onToggleTask,
-                          onMarkAllComplete: widget.onMarkAllComplete,
-                          onOpenLogbook: () {
-                            _close();
-                            widget.onOpenLogbook();
-                          },
-                          onAddLateEntry: () {
-                            _close();
-                            widget.onAddLateEntry();
-                          },
+          left: cardLeft,
+          top: cardTop,
+          width: cardWidth,
+          child: Offstage(
+            offstage: !_isOpen,
+            child: IgnorePointer(
+              ignoring: !_isOpen,
+              child: AnimatedOpacity(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                opacity: _isOpen ? 1 : 0,
+                child: AnimatedScale(
+                  duration: const Duration(milliseconds: 240),
+                  curve: _isOpen ? Curves.easeOutBack : Curves.easeInCubic,
+                  alignment: Alignment.topLeft,
+                  scale: _isOpen ? 1 : 0.9,
+                  child: SizedBox(
+                    width: cardWidth,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxHeight: maxCardHeight),
+                      child: _DailyBriefCard(
+                        tasks: widget.tasks,
+                        missingDays: widget.missingDays,
+                        todayEntryDone: widget.todayEntryDone,
+                        remaining: _remaining,
+                        overdue: _overdue,
+                        completed: _completed,
+                        filter: _filter,
+                        overdueExpanded: _overdueExpanded,
+                        onSelectFilter: (filter) =>
+                            setState(() => _filter = filter),
+                        onToggleOverdue: () => setState(
+                          () => _overdueExpanded = !_overdueExpanded,
                         ),
+                        onDragCard: (delta) =>
+                            _moveCard(delta, media, cardWidth, maxCardHeight),
+                        onClose: _close,
+                        onToggleTask: widget.onToggleTask,
+                        onMarkAllComplete: widget.onMarkAllComplete,
+                        onOpenLogbook: () {
+                          _close();
+                          widget.onOpenLogbook();
+                        },
+                        onAddLateEntry: () {
+                          _close();
+                          widget.onAddLateEntry();
+                        },
                       ),
                     ),
                   ),
@@ -130,144 +188,194 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay> {
             ),
           ),
         ),
-        Positioned.fill(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              const minPosition = 8.0;
-              final maxLeft = (constraints.maxWidth - 64)
-                  .clamp(minPosition, double.infinity)
-                  .toDouble();
-              final maxTop =
-                  (constraints.maxHeight -
-                          MediaQuery.paddingOf(context).bottom -
-                          64)
-                      .clamp(minPosition, double.infinity)
-                      .toDouble();
-              final initialPosition = Offset(
-                (constraints.maxWidth - 72)
-                    .clamp(minPosition, maxLeft)
-                    .toDouble(),
-                (constraints.maxHeight - widget.bottomOffset - 56)
-                    .clamp(minPosition, maxTop)
-                    .toDouble(),
-              );
-              final buttonPosition = Offset(
-                (_buttonPosition?.dx ?? initialPosition.dx)
-                    .clamp(minPosition, maxLeft)
-                    .toDouble(),
-                (_buttonPosition?.dy ?? initialPosition.dy)
-                    .clamp(minPosition, maxTop)
-                    .toDouble(),
-              );
+        if (!_isOpen)
+          Positioned.fill(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final maxLeft =
+                    (constraints.maxWidth - _fabSize - _dragClampPadding)
+                        .clamp(_dragClampPadding, constraints.maxWidth)
+                        .toDouble();
+                final maxTop =
+                    (constraints.maxHeight - _fabSize - widget.bottomOffset)
+                        .clamp(_topSafeMargin, constraints.maxHeight)
+                        .toDouble();
+                final initialPosition = Offset(
+                  _dockedLeft
+                      ? _edgeInset
+                      : constraints.maxWidth - _fabSize - _edgeInset,
+                  (constraints.maxHeight - widget.bottomOffset - _fabSize - 24)
+                      .clamp(_topSafeMargin, maxTop)
+                      .toDouble(),
+                );
+                final buttonPosition = Offset(
+                  (_buttonPosition?.dx ?? initialPosition.dx)
+                      .clamp(_dragClampPadding, maxLeft)
+                      .toDouble(),
+                  (_buttonPosition?.dy ?? initialPosition.dy)
+                      .clamp(_topSafeMargin, maxTop)
+                      .toDouble(),
+                );
+                final outerRadius = _dockedLeft
+                    ? const BorderRadius.horizontal(
+                        left: Radius.circular(6),
+                        right: Radius.circular(14),
+                      )
+                    : const BorderRadius.horizontal(
+                        left: Radius.circular(14),
+                        right: Radius.circular(6),
+                      );
 
-              return Stack(
-                children: [
-                  Positioned(
-                    left: buttonPosition.dx,
-                    top: buttonPosition.dy,
-                    child: GestureDetector(
-                      key: const Key('daily-brief-drag-handle'),
-                      onPanUpdate: (details) {
-                        setState(() {
-                          _buttonPosition = Offset(
-                            (buttonPosition.dx + details.delta.dx)
-                                .clamp(minPosition, maxLeft)
-                                .toDouble(),
-                            (buttonPosition.dy + details.delta.dy)
-                                .clamp(minPosition, maxTop)
-                                .toDouble(),
-                          );
-                        });
-                      },
-                      child: TweenAnimationBuilder<double>(
-                        key: ValueKey('daily-brief-pulse-$badgeCount'),
-                        tween: Tween<double>(
-                          begin: badgeCount > 0 && !_isOpen ? 0.92 : 1,
-                          end: 1,
-                        ),
-                        duration: const Duration(milliseconds: 420),
-                        curve: Curves.easeOutBack,
-                        builder: (context, scale, child) =>
-                            Transform.scale(scale: scale, child: child),
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            Material(
-                              color: const Color(0xFF0058BC),
-                              elevation: 8,
-                              shadowColor: const Color(0xFF0058BC)
-                                  .withValues(alpha: 0.35),
-                              shape: ContinuousRectangleBorder(
-                                borderRadius: BorderRadius.circular(30),
-                              ),
-                              child: InkWell(
-                                key: const Key('daily-brief'),
-                                customBorder: ContinuousRectangleBorder(
-                                  borderRadius: BorderRadius.circular(30),
-                                ),
-                                onTap: () {
-                                  HapticFeedback.lightImpact();
-                                  setState(() => _isOpen = !_isOpen);
-                                },
-                                child: SizedBox(
-                                  width: 56,
-                                  height: 56,
-                                  child: AnimatedSwitcher(
-                                    duration: const Duration(milliseconds: 200),
-                                    child: Icon(
-                                      _isOpen
-                                          ? Icons.close_rounded
-                                          : Icons.checklist_rounded,
-                                      key: ValueKey(_isOpen),
-                                      color: Colors.white,
-                                      size: 26,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            if (badgeCount > 0 && !_isOpen)
-                              Positioned(
-                                top: -5,
-                                left: -5,
-                                child: Container(
-                                  constraints: const BoxConstraints(
-                                    minWidth: 22,
-                                    minHeight: 22,
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFBA1A1A),
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                      color: Colors.white,
-                                      width: 2,
-                                    ),
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Text(
-                                    '$badgeCount',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
+                return Stack(
+                  children: [
+                    AnimatedPositioned(
+                      duration: _isDragging
+                          ? Duration.zero
+                          : const Duration(milliseconds: 260),
+                      curve: Curves.easeOutBack,
+                      left: buttonPosition.dx,
+                      top: buttonPosition.dy,
+                      child: GestureDetector(
+                        key: const Key('daily-brief-drag-handle'),
+                        onPanStart: (_) => setState(() => _isDragging = true),
+                        onPanUpdate: (details) {
+                          setState(() {
+                            _buttonPosition = Offset(
+                              (buttonPosition.dx + details.delta.dx)
+                                  .clamp(_dragClampPadding, maxLeft)
+                                  .toDouble(),
+                              (buttonPosition.dy + details.delta.dy)
+                                  .clamp(_topSafeMargin, maxTop)
+                                  .toDouble(),
+                            );
+                          });
+                        },
+                        onPanEnd: (_) {
+                          final currentX =
+                              _buttonPosition?.dx ?? buttonPosition.dx;
+                          final currentY =
+                              _buttonPosition?.dy ?? buttonPosition.dy;
+                          final dockLeft =
+                              currentX + _fabSize / 2 <
+                              constraints.maxWidth / 2;
+                          final targetLeft = dockLeft
+                              ? _edgeInset
+                              : constraints.maxWidth - _fabSize - _edgeInset;
+                          HapticFeedback.selectionClick();
+                          setState(() {
+                            _isDragging = false;
+                            _dockedLeft = dockLeft;
+                            _buttonPosition = Offset(
+                              targetLeft
+                                  .clamp(_dragClampPadding, maxLeft)
+                                  .toDouble(),
+                              currentY,
+                            );
+                          });
+                        },
+                        child: TweenAnimationBuilder<double>(
+                          key: ValueKey('daily-brief-pulse-$badgeCount'),
+                          tween: Tween<double>(
+                            begin: badgeCount > 0 && !_isOpen ? 0.92 : 1,
+                            end: 1,
+                          ),
+                          duration: const Duration(milliseconds: 420),
+                          curve: Curves.easeOutBack,
+                          builder: (context, scale, child) =>
+                              Transform.scale(scale: scale, child: child),
+                          child: _buildFloatingButton(
+                            badgeCount: badgeCount,
+                            outerRadius: outerRadius,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
-              );
-            },
+                  ],
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildFloatingButton({
+    required int badgeCount,
+    required BorderRadius outerRadius,
+  }) {
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          width: _fabSize,
+          height: _fabSize,
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: outerRadius,
+            border: Border.all(
+              color: const Color(0xFFC6C6C8).withValues(alpha: 0.6),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(
+                  alpha: _isDragging ? 0.18 : 0.12,
+                ),
+                blurRadius: _isDragging ? 18 : 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Material(
+            color: const Color(0xFF0058BC),
+            borderRadius: BorderRadius.circular(10),
+            child: InkWell(
+              key: const Key('daily-brief'),
+              customBorder: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+              onTap: () => _open(
+                MediaQuery.sizeOf(context),
+                (MediaQuery.sizeOf(context).height - widget.bottomOffset - 100)
+                    .clamp(320.0, 560.0)
+                    .toDouble(),
+              ),
+              child: const Center(
+                child: Icon(
+                  Icons.checklist_rounded,
+                  color: Colors.white,
+                  size: 24,
+                ),
+              ),
+            ),
           ),
         ),
+        if (badgeCount > 0)
+          Positioned(
+            top: -5,
+            right: _dockedLeft ? -5 : null,
+            left: _dockedLeft ? null : -5,
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 22),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: const Color(0xFFBA1A1A),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: Colors.white, width: 2),
+              ),
+              child: Text(
+                '$badgeCount',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  height: 1.1,
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -285,6 +393,7 @@ class _DailyBriefCard extends StatelessWidget {
     required this.overdueExpanded,
     required this.onSelectFilter,
     required this.onToggleOverdue,
+    required this.onDragCard,
     required this.onClose,
     required this.onToggleTask,
     required this.onMarkAllComplete,
@@ -302,6 +411,7 @@ class _DailyBriefCard extends StatelessWidget {
   final bool overdueExpanded;
   final ValueChanged<_DailyBriefFilter> onSelectFilter;
   final VoidCallback onToggleOverdue;
+  final ValueChanged<Offset> onDragCard;
   final VoidCallback onClose;
   final Future<void> Function(int) onToggleTask;
   final Future<void> Function(List<int>) onMarkAllComplete;
@@ -371,6 +481,7 @@ class _DailyBriefCard extends StatelessWidget {
             overdue: overdue,
             completed: completed,
             total: total,
+            onDragCard: onDragCard,
             onClose: onClose,
           ),
           Padding(
@@ -534,6 +645,7 @@ class _DailyBriefHeader extends StatelessWidget {
     required this.overdue,
     required this.completed,
     required this.total,
+    required this.onDragCard,
     required this.onClose,
   });
 
@@ -541,106 +653,114 @@ class _DailyBriefHeader extends StatelessWidget {
   final int overdue;
   final int completed;
   final int total;
+  final ValueChanged<Offset> onDragCard;
   final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 10, 16),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF0A6AD8), Color(0xFF0058BC)],
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Icon(
-              Icons.checklist_rounded,
-              color: Colors.white,
-              size: 20,
-            ),
+    return GestureDetector(
+      key: const Key('daily-brief-card-drag-handle'),
+      onPanUpdate: (details) => onDragCard(details.delta),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 14, 10, 16),
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF0A6AD8), Color(0xFF0058BC)],
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(
+                Icons.checklist_rounded,
+                color: Colors.white,
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'YOUR DAILY BRIEF',
+                    style: TextStyle(
+                      color: Color(0xFFD6E6FF),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.6,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  const Text(
+                    'Tasks to complete',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    remaining == 0
+                        ? 'All caught up · 0 remaining'
+                        : '$remaining remaining · $overdue overdue',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.88),
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                const Text(
-                  'YOUR DAILY BRIEF',
-                  style: TextStyle(
-                    color: Color(0xFFD6E6FF),
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.6,
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '$completed / $total tasks done',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-                const SizedBox(height: 2),
-                const Text(
-                  'Tasks to complete',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Text(
-                  remaining == 0
-                      ? 'All caught up · 0 remaining'
-                      : '$remaining remaining · $overdue overdue',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.88),
-                    fontSize: 12,
+                const SizedBox(height: 5),
+                SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: IconButton(
+                    tooltip: 'Minimize daily brief',
+                    padding: EdgeInsets.zero,
+                    onPressed: onClose,
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.white.withValues(alpha: 0.18),
+                      foregroundColor: Colors.white,
+                    ),
+                    icon: const Icon(Icons.remove_rounded, size: 17),
                   ),
                 ),
               ],
             ),
-          ),
-          const SizedBox(width: 6),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  '$completed / $total tasks done',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 5),
-              SizedBox(
-                width: 28,
-                height: 28,
-                child: IconButton(
-                  tooltip: 'Minimize daily brief',
-                  padding: EdgeInsets.zero,
-                  onPressed: onClose,
-                  style: IconButton.styleFrom(
-                    backgroundColor: Colors.white.withValues(alpha: 0.18),
-                    foregroundColor: Colors.white,
-                  ),
-                  icon: const Icon(Icons.remove_rounded, size: 17),
-                ),
-              ),
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
