@@ -1,0 +1,3532 @@
+import 'dart:ui' show ImageFilter;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:image_picker/image_picker.dart';
+
+import 'data/mobile_api.dart';
+import 'models/logbook_entry.dart';
+import 'models/logbook_plan.dart';
+import 'dashboard_skeleton_loader.dart';
+
+export 'attendance_screen.dart';
+export 'calendar_screen.dart';
+export 'dashboard_screen.dart';
+export 'logbook_screen.dart';
+
+const _bg = Color(0xFFF2F2F7);
+const _card = Colors.white;
+const _ink = Color(0xFF1C1C1E);
+const _mute = Color(0xFF636366);
+const _line = Color(0xFFC6C6C8);
+const _blue = Color(0xFF0058BC);
+const _purple = Color(0xFF4C4ACA);
+const _green = Color(0xFF006E28);
+const _red = Color(0xFFBA1A1A);
+
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({required this.title});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 20, 2, 9),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(title, style: Theme.of(context).textTheme.titleLarge),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ListRow extends StatelessWidget {
+  const _ListRow({
+    required this.title,
+    required this.subtitle,
+    this.icon,
+    this.iconColor,
+    this.iconBackground,
+    this.divider = false,
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData? icon;
+  final Color? iconColor;
+  final Color? iconBackground;
+  final bool divider;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+        decoration: BoxDecoration(
+          border: divider
+              ? const Border(bottom: BorderSide(color: _line))
+              : null,
+        ),
+        child: Row(
+          children: [
+            if (icon != null) ...[
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: iconBackground,
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                child: Icon(icon, size: 19, color: iconColor),
+              ),
+              const SizedBox(width: 11),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: _ink,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: _mute, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class MessagesScreen extends StatefulWidget {
+  const MessagesScreen({required this.api, required this.studentId, super.key});
+
+  final MobileApi api;
+  final int studentId;
+
+  @override
+  State<MessagesScreen> createState() => _MessagesScreenState();
+}
+
+class _MessagesScreenState extends State<MessagesScreen> {
+  int _activeContact = 0;
+  int? _conversationId;
+  String _partnerName = '';
+  List<_ChatMessage> _messages = [];
+  final _controller = TextEditingController();
+  final _messageScrollController = ScrollController();
+  final _messageFocusNode = FocusNode();
+  String? _replyQuote;
+  bool _showJumpToLatest = false;
+  bool _loading = true;
+  Object? _error;
+  final Map<int, ({int id, String partnerName, List<_ChatMessage> messages})>
+  _conversationCache = {};
+
+  @override
+  void dispose() {
+    _messageScrollController.removeListener(_onMessageScroll);
+    _controller.dispose();
+    _messageFocusNode.dispose();
+    _messageScrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _messageScrollController.addListener(_onMessageScroll);
+    _loadConversation(0);
+  }
+
+  Future<void> _loadConversation(int contact) async {
+    final cached = _conversationCache[contact];
+    if (cached != null) {
+      setState(() {
+        _activeContact = contact;
+        _conversationId = cached.id;
+        _partnerName = cached.partnerName;
+        _messages = List<_ChatMessage>.from(cached.messages);
+        _loading = false;
+        _error = null;
+      });
+    } else if (_activeContact != contact || !_loading) {
+      setState(() {
+        _activeContact = contact;
+        _loading = true;
+        _error = null;
+        _conversationId = null;
+        _messages = [];
+      });
+    }
+
+    try {
+      final role = contact == 0 ? 'lecturer' : 'supervisor';
+      final conversation = await widget.api.conversation(role);
+      final id = conversation['conversation_id'] as int;
+      final partner = Map<String, dynamic>.from(conversation['partner'] as Map);
+      final partnerName = partner['name'] as String? ?? role;
+      final messages = (conversation['messages'] as List<dynamic>)
+          .map(
+            (item) => _messageFromJson(Map<String, dynamic>.from(item as Map)),
+          )
+          .toList();
+      final pending = await widget.api.pendingMessages(id);
+      messages.addAll(
+        pending.map(
+          (item) => _ChatMessage(
+            clientId: item['client_message_id'] as String,
+            text: item['message'] as String,
+            fromMe: true,
+            time: item['time'] as String? ?? '',
+            pending: true,
+            dateGroup: 'Today',
+          ),
+        ),
+      );
+
+      _conversationCache[contact] = (
+        id: id,
+        partnerName: partnerName,
+        messages: List<_ChatMessage>.from(messages),
+      );
+      if (!mounted || _activeContact != contact) return;
+      setState(() {
+        _conversationId = id;
+        _partnerName = partnerName;
+        _messages = messages;
+        _loading = false;
+        _error = null;
+      });
+      _scrollMessagesToBottom();
+
+      for (final item in pending) {
+        await _deliverPending(id, item);
+      }
+
+      try {
+        await widget.api.markMessagesRead(id);
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Messages could not be marked read: $error'),
+            ),
+          );
+        }
+      }
+    } catch (error) {
+      if (!mounted || _activeContact != contact) return;
+      if (cached == null) {
+        setState(() {
+          _error = error;
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  _ChatMessage _messageFromJson(JsonMap json) {
+    final isStudent = (json['sender_type'] as String? ?? '').endsWith(
+      r'\Student',
+    );
+    final createdAtValue = json['created_at'] as String? ?? '';
+    final createdAt = DateTime.tryParse(createdAtValue);
+    final time = createdAt == null
+        ? createdAtValue.split(' ').last
+        : TimeOfDay.fromDateTime(createdAt.toLocal()).format(context);
+    final message = json['message'] as String?;
+    return _ChatMessage(
+      text: message == null || message.trim().isEmpty
+          ? 'Message unavailable'
+          : message,
+      fromMe: isStudent && json['sender_id'] == widget.studentId,
+      time: time,
+      dateGroup: _messageDateGroup(createdAt),
+      createdAt: createdAt,
+    );
+  }
+
+  String _messageDateGroup(DateTime? date) {
+    if (date == null) return 'Recent';
+    final local = date.toLocal();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final messageDay = DateTime(local.year, local.month, local.day);
+    if (messageDay == today) return 'Today';
+    if (messageDay == today.subtract(const Duration(days: 1))) {
+      return 'Yesterday';
+    }
+    const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    return '${weekdays[local.weekday - 1]}, ${local.day.toString().padLeft(2, '0')} ${months[local.month - 1]}';
+  }
+
+  Future<void> _send() async {
+    final text = _controller.text.trim();
+    final conversationId = _conversationId;
+    if (text.isEmpty || conversationId == null) return;
+
+    final pending = <String, dynamic>{
+      'client_message_id': DateTime.now().microsecondsSinceEpoch.toString(),
+      'message': text,
+      'time': TimeOfDay.now().format(context),
+      'reply_quote': _replyQuote,
+    };
+    setState(() {
+      _messages.add(
+        _ChatMessage(
+          clientId: pending['client_message_id'] as String,
+          text: text,
+          fromMe: true,
+          time: pending['time'] as String,
+          pending: true,
+          dateGroup: 'Today',
+          replyQuote: _replyQuote,
+        ),
+      );
+      _controller.clear();
+      _replyQuote = null;
+      _conversationCache[_activeContact] = (
+        id: conversationId,
+        partnerName: _partnerName,
+        messages: List<_ChatMessage>.from(_messages),
+      );
+    });
+    _scrollMessagesToBottom();
+
+    try {
+      final outbox = await widget.api.pendingMessages(conversationId);
+      outbox.add(pending);
+      await widget.api.savePendingMessages(conversationId, outbox);
+      await _deliverPending(conversationId, pending);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Message saved on this device: $error')),
+      );
+    }
+  }
+
+  void _scrollMessagesToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_messageScrollController.hasClients) return;
+      _messageScrollController.animateTo(
+        _messageScrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  void _onMessageScroll() {
+    if (!_messageScrollController.hasClients) return;
+    final distance =
+        _messageScrollController.position.maxScrollExtent -
+        _messageScrollController.offset;
+    final show = distance > 90;
+    if (show != _showJumpToLatest && mounted) {
+      setState(() => _showJumpToLatest = show);
+    }
+  }
+
+  void _jumpToLatest({bool animate = true}) {
+    if (!_messageScrollController.hasClients) return;
+    final target = _messageScrollController.position.maxScrollExtent;
+    if (animate) {
+      _messageScrollController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+      );
+    } else {
+      _messageScrollController.jumpTo(target);
+    }
+  }
+
+  void _replyTo(_ChatMessage message) {
+    HapticFeedback.selectionClick();
+    setState(() => _replyQuote = message.text);
+    _messageFocusNode.requestFocus();
+  }
+
+  Map<String, List<_ChatMessage>> _groupMessages() {
+    final groups = <String, List<_ChatMessage>>{};
+    for (final message in _messages) {
+      groups.putIfAbsent(message.dateGroup, () => []).add(message);
+    }
+    return groups;
+  }
+
+  String get _activePartnerName {
+    if (_partnerName.trim().isNotEmpty) return _partnerName.trim();
+    return _activeContact == 0 ? 'Faculty lecturer' : 'Company supervisor';
+  }
+
+  String get _activePartnerRole =>
+      _activeContact == 0 ? 'Faculty lecturer' : 'Company supervisor';
+
+  void _openContactInfo() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (context) => SafeArea(
+        top: false,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(22, 12, 22, 24),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: _line,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+              const SizedBox(height: 18),
+              CircleAvatar(
+                radius: 28,
+                backgroundColor: _activeContact == 0 ? _blue : _green,
+                child: Text(
+                  _chatInitials(_activePartnerName),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                _activePartnerName,
+                style: const TextStyle(
+                  color: _ink,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                _activePartnerRole,
+                style: const TextStyle(color: _mute, fontSize: 13),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showAttachmentNotice() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (context) => SafeArea(
+        top: false,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: _line,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                'Attachments',
+                style: TextStyle(
+                  color: _ink,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 7),
+              const Text(
+                'Sharing files in messages is not available yet.',
+                style: TextStyle(color: _mute, fontSize: 13),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showCallNotice() {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(content: Text('Video calls are not available yet.')),
+      );
+  }
+
+  Future<void> _deliverPending(int conversationId, JsonMap pending) async {
+    final clientId = pending['client_message_id'] as String;
+    try {
+      final response = await widget.api.sendMessage(
+        conversationId: conversationId,
+        message: pending['message'] as String,
+        clientMessageId: clientId,
+      );
+      final outbox = await widget.api.pendingMessages(conversationId);
+      outbox.removeWhere((item) => item['client_message_id'] == clientId);
+      await widget.api.savePendingMessages(conversationId, outbox);
+
+      if (!mounted) return;
+      final message = Map<String, dynamic>.from(response['message'] as Map);
+      final sentMessage = _messageFromJson(
+        message,
+      ).copyWith(pending: false, replyQuote: pending['reply_quote'] as String?);
+      setState(() {
+        _messages.removeWhere((item) => item.clientId == clientId);
+        _messages.add(sentMessage);
+      });
+      _scrollMessagesToBottom();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _messages = _messages
+            .map(
+              (item) => item.clientId == clientId
+                  ? item.copyWith(pending: true)
+                  : item,
+            )
+            .toList();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Message saved on this device; will retry: $error'),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final messageGroups = _groupMessages();
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    return Column(
+      key: const PageStorageKey('messages'),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: _MessageContactSwitcher(
+            activeContact: _activeContact,
+            onSelect: _loadConversation,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: _ActiveConversationHeader(
+            name: _activePartnerName,
+            role: _activePartnerRole,
+            initials: _chatInitials(_activePartnerName),
+            color: _activeContact == 0 ? _blue : _green,
+            onCall: _showCallNotice,
+            onInfo: _openContactInfo,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: Stack(
+            children: [
+              if (_loading)
+                const MessagesSkeletonLoader(key: ValueKey('messages-skeleton'))
+              else if (_error != null)
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 52,
+                          height: 52,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE5F0FF),
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: const Icon(
+                            Icons.chat_bubble_outline_rounded,
+                            color: _blue,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        const Text(
+                          'Could not load messages',
+                          style: TextStyle(
+                            color: _ink,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          '$_error',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: _mute, fontSize: 12),
+                        ),
+                        const SizedBox(height: 14),
+                        FilledButton.icon(
+                          onPressed: () => _loadConversation(_activeContact),
+                          icon: const Icon(Icons.refresh_rounded),
+                          label: const Text('Try again'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else if (_messages.isEmpty)
+                const _MessageEmptyState()
+              else
+                CustomScrollView(
+                  key: ValueKey('messages-thread-$_activeContact'),
+                  controller: _messageScrollController,
+                  physics: const BouncingScrollPhysics(
+                    parent: AlwaysScrollableScrollPhysics(),
+                  ),
+                  slivers: [
+                    for (final entry in messageGroups.entries)
+                      SliverMainAxisGroup(
+                        slivers: [
+                          SliverPersistentHeader(
+                            key: ValueKey('message-date-${entry.key}'),
+                            pinned: true,
+                            delegate: _StickyConversationDateDelegate(
+                              title: entry.key,
+                            ),
+                          ),
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(16, 5, 16, 8),
+                            sliver: SliverList.builder(
+                              itemCount: entry.value.length,
+                              itemBuilder: (context, index) {
+                                final message = entry.value[index];
+                                final isLastMine =
+                                    message.fromMe &&
+                                    entry.key == messageGroups.keys.last &&
+                                    index == entry.value.length - 1;
+                                return _SwipeReplyMessageBubble(
+                                  key: ValueKey(
+                                    'chat-message-${message.clientId ?? '${entry.key}-$index'}',
+                                  ),
+                                  message: message,
+                                  showDelivered: isLastMine,
+                                  onReply: () => _replyTo(message),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    SliverToBoxAdapter(
+                      child: SizedBox(height: bottomInset + 12),
+                    ),
+                  ],
+                ),
+              if (!_loading && _error == null && _messages.isNotEmpty)
+                Positioned(
+                  right: 16,
+                  bottom: 12,
+                  child: AnimatedSlide(
+                    offset: _showJumpToLatest
+                        ? Offset.zero
+                        : const Offset(0, 0.25),
+                    duration: const Duration(milliseconds: 220),
+                    child: AnimatedOpacity(
+                      opacity: _showJumpToLatest ? 1 : 0,
+                      duration: const Duration(milliseconds: 180),
+                      child: IgnorePointer(
+                        ignoring: !_showJumpToLatest,
+                        child: Material(
+                          color: Colors.white.withValues(alpha: 0.96),
+                          elevation: 3,
+                          shadowColor: _ink.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(999),
+                          child: InkWell(
+                            key: const Key('messages-jump-latest'),
+                            onTap: _jumpToLatest,
+                            borderRadius: BorderRadius.circular(999),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: _line.withValues(alpha: 0.7),
+                                ),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 18,
+                                    color: _blue,
+                                  ),
+                                  SizedBox(width: 3),
+                                  Text(
+                                    'Latest',
+                                    style: TextStyle(
+                                      color: _blue,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 5, 16, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_replyQuote != null)
+                _ReplyComposerPreview(
+                  quote: _replyQuote!,
+                  onDismiss: () => setState(() => _replyQuote = null),
+                ),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(30),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
+                    decoration: ShapeDecoration(
+                      color: Colors.white.withValues(alpha: 0.94),
+                      shape: StadiumBorder(
+                        side: BorderSide(color: _line.withValues(alpha: 0.8)),
+                      ),
+                      shadows: [
+                        BoxShadow(
+                          color: const Color(0xFF0B1C30).withValues(alpha: 0.1),
+                          blurRadius: 18,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      children: [
+                        IconButton(
+                          key: const Key('message-attachments'),
+                          tooltip: 'Attachments',
+                          onPressed: _showAttachmentNotice,
+                          style: IconButton.styleFrom(
+                            backgroundColor: const Color(0xFFF7F7FA),
+                            foregroundColor: _mute,
+                            fixedSize: const Size(38, 38),
+                          ),
+                          icon: const Icon(Icons.add_rounded, size: 21),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: TextField(
+                            key: const Key('message-input'),
+                            controller: _controller,
+                            focusNode: _messageFocusNode,
+                            textInputAction: TextInputAction.send,
+                            onSubmitted: (_) => _send(),
+                            style: const TextStyle(color: _ink, fontSize: 14),
+                            decoration: InputDecoration(
+                              hintText: 'Message $_activePartnerName...',
+                              hintStyle: const TextStyle(
+                                color: _mute,
+                                fontSize: 14,
+                              ),
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              filled: false,
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                vertical: 10,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        IconButton.filled(
+                          key: const Key('send-message'),
+                          tooltip: 'Send message',
+                          onPressed: _send,
+                          icon: const Icon(
+                            Icons.arrow_upward_rounded,
+                            size: 19,
+                          ),
+                          style: IconButton.styleFrom(
+                            backgroundColor: _blue,
+                            foregroundColor: Colors.white,
+                            fixedSize: const Size(40, 40),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _StickyConversationDateDelegate extends SliverPersistentHeaderDelegate {
+  const _StickyConversationDateDelegate({required this.title});
+
+  final String title;
+
+  @override
+  double get minExtent => 36;
+
+  @override
+  double get maxExtent => 36;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    return Center(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(999),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+            decoration: ShapeDecoration(
+              color: Colors.white.withValues(alpha: 0.92),
+              shape: const StadiumBorder(),
+              shadows: const [
+                BoxShadow(
+                  color: Color(0x0A000000),
+                  blurRadius: 8,
+                  offset: Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Text(
+              title,
+              style: const TextStyle(
+                color: _mute,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _StickyConversationDateDelegate oldDelegate) =>
+      oldDelegate.title != title;
+}
+
+class _ReplyComposerPreview extends StatelessWidget {
+  const _ReplyComposerPreview({required this.quote, required this.onDismiss});
+
+  final String quote;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('messages-reply-preview'),
+      margin: const EdgeInsets.only(bottom: 7),
+      padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.96),
+        borderRadius: BorderRadius.circular(14),
+        border: const Border(left: BorderSide(color: _blue, width: 3)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x140B1C30),
+            blurRadius: 12,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Replying to message',
+                  style: TextStyle(
+                    color: _blue,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            flex: 3,
+            child: Text(
+              quote,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: _mute, fontSize: 12),
+            ),
+          ),
+          IconButton(
+            key: const Key('dismiss-message-reply'),
+            onPressed: onDismiss,
+            icon: const Icon(Icons.close_rounded, size: 18),
+            color: _mute,
+            visualDensity: VisualDensity.compact,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SwipeReplyMessageBubble extends StatefulWidget {
+  const _SwipeReplyMessageBubble({
+    required this.message,
+    required this.showDelivered,
+    required this.onReply,
+    super.key,
+  });
+
+  final _ChatMessage message;
+  final bool showDelivered;
+  final VoidCallback onReply;
+
+  @override
+  State<_SwipeReplyMessageBubble> createState() =>
+      _SwipeReplyMessageBubbleState();
+}
+
+class _SwipeReplyMessageBubbleState extends State<_SwipeReplyMessageBubble> {
+  static const double _replyThreshold = 42;
+  double _dragOffset = 0;
+  bool _thresholdReached = false;
+
+  void _resetDrag() {
+    setState(() {
+      _dragOffset = 0;
+      _thresholdReached = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final message = widget.message;
+    final ready = _dragOffset >= _replyThreshold;
+    final progress = (_dragOffset / _replyThreshold).clamp(0.0, 1.0);
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragUpdate: (details) {
+        if (details.delta.dx <= 0 && _dragOffset == 0) return;
+        final raw = (_dragOffset + details.delta.dx).clamp(0.0, 120.0);
+        final resisted = raw <= 44 ? raw : 44 + (raw - 44) * 0.35;
+        final next = resisted.clamp(0.0, 72.0);
+        if (next >= _replyThreshold && !_thresholdReached) {
+          HapticFeedback.mediumImpact();
+          _thresholdReached = true;
+        } else if (next < _replyThreshold) {
+          _thresholdReached = false;
+        }
+        setState(() => _dragOffset = next);
+      },
+      onHorizontalDragEnd: (_) {
+        final shouldReply = _dragOffset >= _replyThreshold;
+        _resetDrag();
+        if (shouldReply) widget.onReply();
+      },
+      onHorizontalDragCancel: _resetDrag,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Stack(
+          alignment: message.fromMe
+              ? Alignment.centerRight
+              : Alignment.centerLeft,
+          children: [
+            if (_dragOffset > 2)
+              Positioned(
+                left: 4,
+                child: Opacity(
+                  opacity: progress,
+                  child: AnimatedScale(
+                    scale: ready ? 1.12 : 0.55 + 0.45 * progress,
+                    duration: const Duration(milliseconds: 120),
+                    curve: Curves.easeOutBack,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 140),
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color: ready ? _blue : Colors.white,
+                        shape: BoxShape.circle,
+                        border: ready
+                            ? null
+                            : Border.all(color: _line.withValues(alpha: 0.7)),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.12),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: Icon(
+                        Icons.reply_rounded,
+                        size: 17,
+                        color: ready ? Colors.white : _blue,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            AnimatedContainer(
+              duration: _dragOffset == 0
+                  ? const Duration(milliseconds: 260)
+                  : Duration.zero,
+              curve: Curves.easeOutCubic,
+              transform: Matrix4.translationValues(_dragOffset, 0, 0),
+              child: Column(
+                crossAxisAlignment: message.fromMe
+                    ? CrossAxisAlignment.end
+                    : CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    constraints: BoxConstraints(
+                      maxWidth: MediaQuery.sizeOf(context).width * 0.78,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: message.fromMe ? _blue : Colors.white,
+                      borderRadius: BorderRadius.only(
+                        topLeft: const Radius.circular(18),
+                        topRight: const Radius.circular(18),
+                        bottomLeft: Radius.circular(message.fromMe ? 18 : 5),
+                        bottomRight: Radius.circular(message.fromMe ? 5 : 18),
+                      ),
+                      border: message.fromMe
+                          ? null
+                          : Border.all(color: _line.withValues(alpha: 0.6)),
+                      boxShadow: message.fromMe
+                          ? null
+                          : [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.04),
+                                blurRadius: 7,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (message.replyQuote != null &&
+                            message.replyQuote!.isNotEmpty)
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 6),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: message.fromMe
+                                  ? Colors.white.withValues(alpha: 0.16)
+                                  : const Color(0xFFF7F7FA),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border(
+                                left: BorderSide(
+                                  color: message.fromMe
+                                      ? Colors.white70
+                                      : _blue,
+                                  width: 2.5,
+                                ),
+                              ),
+                            ),
+                            child: Text(
+                              message.replyQuote!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: message.fromMe
+                                    ? Colors.white.withValues(alpha: 0.9)
+                                    : _mute,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
+                        Text(
+                          message.text,
+                          style: TextStyle(
+                            color: message.fromMe ? Colors.white : _ink,
+                            fontFamily: 'InstrumentSans',
+                            fontSize: 14,
+                            height: 1.38,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (widget.showDelivered ||
+                      message.time.isNotEmpty ||
+                      message.pending)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3, right: 4),
+                      child: Text(
+                        message.pending
+                            ? 'Pending · ${message.time}'
+                            : message.time.isNotEmpty
+                            ? '${widget.showDelivered ? 'Delivered · ' : ''}${message.time}'
+                            : '',
+                        style: const TextStyle(color: _mute, fontSize: 10),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ChatMessage {
+  const _ChatMessage({
+    this.clientId,
+    required this.text,
+    required this.fromMe,
+    required this.time,
+    this.pending = false,
+    this.dateGroup = 'Recent',
+    this.createdAt,
+    this.replyQuote,
+  });
+
+  final String? clientId;
+  final String text;
+  final bool fromMe;
+  final String time;
+  final bool pending;
+  final String dateGroup;
+  final DateTime? createdAt;
+  final String? replyQuote;
+
+  _ChatMessage copyWith({bool? pending, String? replyQuote}) => _ChatMessage(
+    clientId: clientId,
+    text: text,
+    fromMe: fromMe,
+    time: time,
+    pending: pending ?? this.pending,
+    dateGroup: dateGroup,
+    createdAt: createdAt,
+    replyQuote: replyQuote ?? this.replyQuote,
+  );
+}
+
+class _MessageContactSwitcher extends StatelessWidget {
+  const _MessageContactSwitcher({
+    required this.activeContact,
+    required this.onSelect,
+  });
+
+  final int activeContact;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: ShapeDecoration(
+        color: const Color(0xFFF7F7FA),
+        shape: _messageSquircle(
+          16,
+          side: BorderSide(color: _line.withValues(alpha: 0.6)),
+        ),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final segmentWidth = constraints.maxWidth / 2;
+          return SizedBox(
+            height: 42,
+            child: Stack(
+              children: [
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 280),
+                  curve: Curves.easeOutCubic,
+                  left: activeContact == 0 ? 0 : segmentWidth,
+                  top: 0,
+                  bottom: 0,
+                  width: segmentWidth,
+                  child: Container(
+                    decoration: ShapeDecoration(
+                      color: Colors.white,
+                      shape: _messageSquircle(12),
+                      shadows: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.06),
+                          blurRadius: 7,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Row(
+                  children: [
+                    _MessageContactSegment(
+                      key: const Key('messages-contact-lecturer'),
+                      label: 'Lecturer',
+                      dotColor: _blue,
+                      selected: activeContact == 0,
+                      onTap: () => onSelect(0),
+                    ),
+                    _MessageContactSegment(
+                      key: const Key('messages-contact-supervisor'),
+                      label: 'Supervisor',
+                      dotColor: _green,
+                      selected: activeContact == 1,
+                      onTap: () => onSelect(1),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _MessageContactSegment extends StatelessWidget {
+  const _MessageContactSegment({
+    required this.label,
+    required this.dotColor,
+    required this.selected,
+    required this.onTap,
+    super.key,
+  });
+
+  final String label;
+  final Color dotColor;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: dotColor,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 7),
+            Text(
+              label,
+              style: TextStyle(
+                color: selected ? _ink : _mute,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ActiveConversationHeader extends StatelessWidget {
+  const _ActiveConversationHeader({
+    required this.name,
+    required this.role,
+    required this.initials,
+    required this.color,
+    required this.onCall,
+    required this.onInfo,
+  });
+
+  final String name;
+  final String role;
+  final String initials;
+  final Color color;
+  final VoidCallback onCall;
+  final VoidCallback onInfo;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: ShapeDecoration(
+            color: Colors.white.withValues(alpha: 0.92),
+            shape: _messageSquircle(
+              18,
+              side: BorderSide(color: _line.withValues(alpha: 0.7)),
+            ),
+          ),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 20,
+                backgroundColor: color,
+                foregroundColor: Colors.white,
+                child: Text(
+                  initials,
+                  style: const TextStyle(
+                    fontFamily: 'InstrumentSans',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontFamily: 'InstrumentSans',
+                        color: _ink,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      role,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontFamily: 'InstrumentSans',
+                        color: _mute,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              _ConversationActionButton(
+                key: const Key('messages-video-call'),
+                tooltip: 'Video call',
+                icon: Icons.videocam_outlined,
+                color: _blue,
+                onPressed: onCall,
+              ),
+              const SizedBox(width: 5),
+              _ConversationActionButton(
+                key: const Key('messages-contact-info'),
+                tooltip: 'Contact information',
+                icon: Icons.info_outline_rounded,
+                color: _mute,
+                onPressed: onInfo,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ConversationActionButton extends StatelessWidget {
+  const _ConversationActionButton({
+    required this.tooltip,
+    required this.icon,
+    required this.color,
+    required this.onPressed,
+    super.key,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final Color color;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: tooltip,
+    onPressed: onPressed,
+    style: IconButton.styleFrom(
+      backgroundColor: const Color(0xFFF7F7FA),
+      foregroundColor: color,
+      fixedSize: const Size(34, 34),
+      padding: EdgeInsets.zero,
+    ),
+    icon: Icon(icon, size: 18),
+  );
+}
+
+class _MessageEmptyState extends StatelessWidget {
+  const _MessageEmptyState();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 54, horizontal: 24),
+      child: Column(
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: const Color(0xFFE5F0FF),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: const Icon(
+              Icons.chat_bubble_outline_rounded,
+              color: _blue,
+              size: 25,
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'No messages yet',
+            style: TextStyle(
+              color: _ink,
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Send a message to start the conversation.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: _mute, fontSize: 12),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+ShapeBorder _messageSquircle(
+  double radius, {
+  BorderSide side = BorderSide.none,
+}) => ContinuousRectangleBorder(
+  borderRadius: BorderRadius.circular(radius * 1.6),
+  side: side,
+);
+
+String _chatInitials(String name) {
+  final parts = name
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((part) => part.isNotEmpty);
+  final initials = parts.take(2).map((part) => part[0].toUpperCase()).join();
+  return initials.isEmpty ? '?' : initials;
+}
+
+class ProfileScreen extends StatelessWidget {
+  const ProfileScreen({
+    required this.student,
+    required this.onLogout,
+    super.key,
+  });
+
+  final Map<String, dynamic> student;
+  final Future<void> Function() onLogout;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = student['name'] as String? ?? 'Student';
+    final initial = name.trim().isEmpty ? 'S' : name.trim()[0].toUpperCase();
+    return FractionallySizedBox(
+      heightFactor: 0.72,
+      child: Container(
+        decoration: const BoxDecoration(
+          color: _bg,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Your profile',
+                      style: TextStyle(
+                        color: _ink,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close profile',
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  CircleAvatar(
+                    radius: 28,
+                    backgroundColor: _blue,
+                    child: Text(
+                      initial,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 19,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name,
+                          style: const TextStyle(
+                            color: _ink,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          student['university'] as String? ??
+                              student['course'] as String? ??
+                              'Student',
+                          style: const TextStyle(color: _mute, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                student['email'] as String? ?? '',
+                style: const TextStyle(color: _mute, fontSize: 12),
+              ),
+              const _SectionHeading(title: 'Supervision team'),
+              Container(
+                decoration: _cardDecoration(),
+                child: Column(
+                  children: [
+                    _ListRow(
+                      icon: Icons.school_outlined,
+                      iconColor: _blue,
+                      iconBackground: const Color(0xFFE5F0FF),
+                      title: student['lecturer'] as String? ?? 'Lecturer',
+                      subtitle: 'Faculty evaluator',
+                      divider: true,
+                    ),
+                    _ListRow(
+                      icon: Icons.business_center_outlined,
+                      iconColor: _green,
+                      iconBackground: const Color(0xFFE2F4E8),
+                      title: student['supervisor'] as String? ?? 'Supervisor',
+                      subtitle: 'Industry supervisor',
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              FilledButton.icon(
+                onPressed: onLogout,
+                icon: const Icon(Icons.logout_rounded),
+                label: const Text('Log out'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFBA1A1A),
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size.fromHeight(50),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class DayOffSheet extends StatefulWidget {
+  const DayOffSheet({
+    required this.api,
+    this.initialDate,
+    this.initialType,
+    super.key,
+  });
+
+  final MobileApi api;
+  final DateTime? initialDate;
+  final String? initialType;
+
+  @override
+  State<DayOffSheet> createState() => _DayOffSheetState();
+}
+
+class _DayOffSheetState extends State<DayOffSheet> {
+  final _noteController = TextEditingController();
+  late DateTime _date = widget.initialDate ?? DateTime.now();
+  late String _type = widget.initialType ?? 'Leave';
+  XFile? _mcFile;
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _selectDate() async {
+    final today = DateTime.now();
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      firstDate: DateTime(
+        today.year,
+        today.month,
+        today.day,
+      ).subtract(const Duration(days: 30)),
+      lastDate: DateTime(
+        today.year,
+        today.month,
+        today.day,
+      ).add(const Duration(days: 60)),
+    );
+    if (selected != null && mounted) setState(() => _date = selected);
+  }
+
+  Future<void> _pickMc() async {
+    try {
+      final picked = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp', 'pdf'],
+      );
+      if (picked == null || !mounted) return;
+      final size = await picked.length();
+      if (!mounted) return;
+      if (size != null && size > 2 * 1024 * 1024) {
+        setState(() => _error = 'Choose a file smaller than 2 MB.');
+        return;
+      }
+      final xfile = picked.xFile;
+      setState(() {
+        _mcFile = xfile;
+        _error = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _error = 'Could not select the MC file: $error');
+    }
+  }
+
+  Future<void> _save() async {
+    if (_type != 'MC' && _noteController.text.trim().isEmpty) {
+      setState(() => _error = 'Please write a short reason.');
+      return;
+    }
+    if (_type == 'MC' && _mcFile == null) {
+      setState(() => _error = 'Please upload your MC (photo or PDF).');
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final response = await widget.api.saveDayOff(
+        type: _type,
+        date:
+            '${_date.year}-${_date.month.toString().padLeft(2, '0')}-${_date.day.toString().padLeft(2, '0')}',
+        note: _noteController.text,
+        mcFile: _type == 'MC' ? _mcFile : null,
+      );
+      if (mounted) Navigator.of(context).pop(response);
+    } on MobileApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = error.message;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = 'Could not save this day off: $error';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dateLabel =
+        '${_date.day.toString().padLeft(2, '0')}/${_date.month.toString().padLeft(2, '0')}/${_date.year}';
+    final isMc = _type == 'MC';
+    final isHoliday = _type == 'Public holiday';
+    final badgeBg = isMc
+        ? const Color(0xFFFFDAD6)
+        : isHoliday
+        ? const Color(0xFFDDFBE5)
+        : const Color(0xFFEDEDF2);
+    final badgeFg = isMc
+        ? const Color(0xFF93000A)
+        : isHoliday
+        ? _green
+        : _blue;
+
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 400),
+        child: Container(
+          key: const Key('day-off-card'),
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: _card,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: _line.withValues(alpha: 0.65)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x220B1C30),
+                blurRadius: 34,
+                spreadRadius: -4,
+                offset: Offset(0, 14),
+              ),
+            ],
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: badgeBg,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        Icons.event_busy_rounded,
+                        size: 18,
+                        color: badgeFg,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Text(
+                        'Mark a day off',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: _ink,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Close day off form',
+                      onPressed: _saving ? null : () => Navigator.pop(context),
+                      style: IconButton.styleFrom(
+                        foregroundColor: _mute,
+                        fixedSize: const Size(32, 32),
+                        padding: EdgeInsets.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      icon: const Icon(Icons.close_rounded, size: 19),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _DayOffTypePill(
+                      label: 'MC',
+                      selected: _type == 'MC',
+                      activeColor: _red,
+                      onTap: () => setState(() {
+                        _type = 'MC';
+                        _error = null;
+                      }),
+                    ),
+                    _DayOffTypePill(
+                      label: 'Leave',
+                      selected: _type == 'Leave',
+                      activeColor: _blue,
+                      onTap: () => setState(() {
+                        _type = 'Leave';
+                        _error = null;
+                      }),
+                    ),
+                    _DayOffTypePill(
+                      label: 'Public holiday',
+                      selected: _type == 'Public holiday',
+                      activeColor: _green,
+                      onTap: () => setState(() {
+                        _type = 'Public holiday';
+                        _error = null;
+                      }),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'Date',
+                  style: TextStyle(
+                    color: _ink,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                InkWell(
+                  onTap: _saving ? null : _selectDate,
+                  borderRadius: BorderRadius.circular(14),
+                  child: Container(
+                    height: 44,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    decoration: BoxDecoration(
+                      color: _card,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: _blue, width: 1.25),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            dateLabel,
+                            style: const TextStyle(
+                              color: _ink,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                        const Icon(
+                          Icons.calendar_today_outlined,
+                          size: 18,
+                          color: _mute,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  isMc ? 'Reason (optional)' : 'Reason',
+                  style: const TextStyle(
+                    color: _ink,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                TextField(
+                  controller: _noteController,
+                  maxLength: 255,
+                  maxLines: 1,
+                  decoration: InputDecoration(
+                    hintText: 'e.g. fever, family matter, Hari Raya',
+                    hintStyle: TextStyle(
+                      color: _mute.withValues(alpha: 0.8),
+                      fontSize: 14,
+                    ),
+                    counterText: '',
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    filled: true,
+                    fillColor: _card,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(
+                        color: _line.withValues(alpha: 0.85),
+                      ),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(
+                        color: _line.withValues(alpha: 0.85),
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: _blue, width: 1.4),
+                    ),
+                  ),
+                ),
+                if (isMc) ...[
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Attach your MC certificate',
+                    style: TextStyle(
+                      color: _ink,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  CustomPaint(
+                    painter: _DashedRRectPainter(
+                      color: _blue.withValues(alpha: 0.48),
+                      radius: 14,
+                    ),
+                    child: InkWell(
+                      onTap: _saving ? null : _pickMc,
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF7F7FA).withValues(alpha: 0.7),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: _card,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: _line.withValues(alpha: 0.65),
+                                ),
+                              ),
+                              child: const Icon(
+                                Icons.attach_file_rounded,
+                                size: 18,
+                                color: _blue,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    _mcFile?.name ?? 'Choose a photo or PDF',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: _ink,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  Text(
+                                    _mcFile != null
+                                        ? 'Attached · tap to replace'
+                                        : 'Up to 2 MB',
+                                    style: const TextStyle(
+                                      color: _mute,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            const Icon(
+                              Icons.upload_rounded,
+                              size: 18,
+                              color: _blue,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Only you, your lecturer, your company supervisor and the administrator can open it.',
+                    style: TextStyle(color: _mute, fontSize: 11, height: 1.35),
+                  ),
+                ],
+                if (_error != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    _error!,
+                    style: const TextStyle(
+                      color: _red,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    OutlinedButton(
+                      onPressed: _saving ? null : () => Navigator.pop(context),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: _ink,
+                        backgroundColor: _card,
+                        side: BorderSide(color: _line.withValues(alpha: 0.85)),
+                        minimumSize: const Size(0, 42),
+                        padding: const EdgeInsets.symmetric(horizontal: 18),
+                        shape: const StadiumBorder(),
+                        textStyle: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      child: const Text('Close'),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: _saving ? null : _save,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: _blue,
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size.fromHeight(42),
+                          elevation: 0,
+                          shape: const StadiumBorder(),
+                          textStyle: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        child: _saving
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text('Save'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DayOffTypePill extends StatelessWidget {
+  const _DayOffTypePill({
+    required this.label,
+    required this.selected,
+    required this.activeColor,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final Color activeColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? activeColor : _card,
+      borderRadius: BorderRadius.circular(999),
+      elevation: selected ? 1 : 0,
+      shadowColor: const Color(0x22000000),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            border: selected
+                ? null
+                : Border.all(color: _line.withValues(alpha: 0.75)),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? Colors.white : _ink,
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DashedRRectPainter extends CustomPainter {
+  const _DashedRRectPainter({required this.color, required this.radius});
+
+  final Color color;
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.1
+      ..style = PaintingStyle.stroke;
+
+    final rrect = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      Radius.circular(radius),
+    );
+    final path = Path()..addRRect(rrect);
+    const dashWidth = 5.0;
+    const dashSpace = 4.0;
+    for (final metric in path.computeMetrics()) {
+      var distance = 0.0;
+      while (distance < metric.length) {
+        final next = (distance + dashWidth).clamp(0.0, metric.length);
+        canvas.drawPath(metric.extractPath(distance, next), paint);
+        distance += dashWidth + dashSpace;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedRRectPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.radius != radius;
+}
+
+class _DraftAttachment {
+  const _DraftAttachment({required this.upload, this.fromCalendar = false});
+
+  final MobileUpload upload;
+  final bool fromCalendar;
+}
+
+class NewEntrySheet extends StatefulWidget {
+  const NewEntrySheet({
+    required this.api,
+    required this.plan,
+    this.initialDate,
+    this.initialWeek,
+    this.entry,
+    this.initialAiFocus = false,
+    this.initialRole = '',
+    super.key,
+  });
+
+  final MobileApi api;
+  final LogbookPlan plan;
+  final DateTime? initialDate;
+  final int? initialWeek;
+  final LogbookEntry? entry;
+  final bool initialAiFocus;
+  final String initialRole;
+
+  @override
+  State<NewEntrySheet> createState() => _NewEntrySheetState();
+}
+
+class _NewEntrySheetState extends State<NewEntrySheet> {
+  final _controller = TextEditingController();
+  final _roleController = TextEditingController();
+  final _bgController = TextEditingController();
+  final _descriptionFocusNode = FocusNode();
+  final List<_DraftAttachment> _attachments = [];
+  late List<LogbookAttachment> _existingAttachments;
+  late DateTime _selectedDate;
+  late int _manualWeek;
+  bool _aiConsent = false;
+  bool _highlightConsentWarning = false;
+  String? _feedbackMessage;
+  String _feedbackTone = 'info';
+  bool _saving = false;
+  bool _requestingAi = false;
+  bool _mergingCalendar = false;
+
+  static const _surfaceLow = Color(0xFFF7F7FA);
+  static const _surfaceContainer = Color(0xFFEDEDF2);
+  static const _amber = Color(0xFF9E4700);
+  static const _amberContainer = Color(0xFFFFE5CC);
+  static const _onAmberContainer = Color(0xFF331500);
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedDate = widget.entry?.date ?? widget.initialDate ?? DateTime.now();
+    _controller.text = widget.entry?.description ?? '';
+    _roleController.text = widget.initialRole.trim();
+    _manualWeek =
+        widget.entry?.week ?? widget.initialWeek ?? _weekNumber(_selectedDate);
+    _existingAttachments = List<LogbookAttachment>.from(
+      widget.entry?.attachments ?? const [],
+    );
+    _aiConsent = widget.initialAiFocus;
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _roleController.dispose();
+    _bgController.dispose();
+    _descriptionFocusNode.dispose();
+    super.dispose();
+  }
+
+  int get _totalAttachmentCount =>
+      _existingAttachments.length + _attachments.length;
+
+  void _setFeedback(String message, {String tone = 'info'}) {
+    setState(() {
+      _feedbackMessage = message;
+      _feedbackTone = tone;
+    });
+  }
+
+  void _clearFeedback() {
+    if (_feedbackMessage == null && !_highlightConsentWarning) return;
+    setState(() {
+      _feedbackMessage = null;
+      _highlightConsentWarning = false;
+    });
+  }
+
+  String _formatSlashDate(DateTime date) {
+    final dd = date.day.toString().padLeft(2, '0');
+    final mm = date.month.toString().padLeft(2, '0');
+    return '$dd/$mm/${date.year}';
+  }
+
+  Future<void> _pickAttachments() async {
+    try {
+      final selected = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const [
+          'jpg',
+          'jpeg',
+          'png',
+          'gif',
+          'webp',
+          'heic',
+          'heif',
+          'pdf',
+          'doc',
+          'docx',
+        ],
+      );
+      if (!mounted || selected.isEmpty) return;
+
+      final remaining = 5 - _totalAttachmentCount;
+      for (final file in selected.take(remaining)) {
+        final size = await file.length();
+        if (!mounted) return;
+        if (size != null && size > 10 * 1024 * 1024) {
+          _setFeedback(
+            '${file.name} is larger than 10 MB.',
+            tone: 'warning',
+          );
+          continue;
+        }
+        final bytes = await file.readAsBytes();
+        if (!mounted) return;
+        if (bytes.isEmpty) {
+          _setFeedback('Could not read ${file.name}.', tone: 'warning');
+          continue;
+        }
+        _attachments.add(
+          _DraftAttachment(upload: MobileUpload(name: file.name, bytes: bytes)),
+        );
+      }
+
+      if (selected.length > remaining && mounted) {
+        _setFeedback('You can attach up to 5 files total.', tone: 'warning');
+      }
+      if (mounted) setState(() {});
+    } catch (error) {
+      if (mounted) {
+        _setFeedback('Could not select attachments: $error', tone: 'warning');
+      }
+    }
+  }
+
+  Future<void> _removeExistingAttachment(LogbookAttachment att) async {
+    final entryId = widget.entry?.id;
+    if (entryId == null) return;
+    final idx = _existingAttachments.indexWhere((a) => a.id == att.id);
+    if (idx == -1) return;
+    setState(() => _existingAttachments.removeAt(idx));
+    try {
+      await widget.api.deleteLogbookAttachment(
+        entryId: entryId,
+        attachmentId: att.id,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _existingAttachments.insert(idx, att));
+      _setFeedback('Could not remove ${att.name}: $error', tone: 'warning');
+    }
+  }
+
+  Future<void> _pickDate() async {
+    if (widget.entry != null) return;
+    final today = DateTime.now();
+    final firstDate = widget.plan.startDate ?? DateTime(2000);
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate.isAfter(today) ? today : _selectedDate,
+      firstDate: firstDate.isAfter(today) ? today : firstDate,
+      lastDate: today,
+    );
+    if (selected != null && mounted) {
+      setState(() => _selectedDate = selected);
+    }
+  }
+
+  int _weekForDate(DateTime date) {
+    final start = widget.plan.startDate;
+    if (start == null) return _manualWeek;
+    final monday = date.subtract(Duration(days: date.weekday - 1));
+    final startMonday = start.subtract(Duration(days: start.weekday - 1));
+    return monday.difference(startMonday).inDays ~/ 7 + 1;
+  }
+
+  void _applyGuidedTemplate() {
+    _controller.text =
+        '1. I [action] [task]. I used [tool, if any]. The result is [status].\n'
+        '2. I [action] [task]. I learned [lesson, if applicable].';
+    _descriptionFocusNode.requestFocus();
+    _clearFeedback();
+  }
+
+  Future<void> _requestAiHelp() async {
+    if (!_aiConsent) {
+      setState(() {
+        _highlightConsentWarning = true;
+        _feedbackTone = 'warning';
+        _feedbackMessage =
+            'Tick the AI permission checkbox above before using AI Help.';
+      });
+      return;
+    }
+
+    if (_controller.text.trim().isEmpty && _attachments.isEmpty) {
+      _setFeedback(
+        'Add notes or attach a file before requesting AI Help.',
+        tone: 'warning',
+      );
+      return;
+    }
+
+    setState(() {
+      _requestingAi = true;
+      _highlightConsentWarning = false;
+    });
+    try {
+      final result = await widget.api.aiHelp(
+        description: _controller.text.trim(),
+        activityDate: _dateKey(_selectedDate),
+        weekNo: _weekForDate(_selectedDate),
+        role: _roleController.text.trim(),
+        background: _bgController.text.trim(),
+        useFile: true,
+        attachments: _attachments.map((a) => a.upload).toList(),
+      );
+      final suggestion = result['text'];
+      if (suggestion is String && mounted) {
+        _controller.text = suggestion;
+        _clearFeedback();
+      }
+    } catch (error) {
+      if (mounted) {
+        _setFeedback('AI suggestion failed: $error', tone: 'warning');
+      }
+    } finally {
+      if (mounted) setState(() => _requestingAi = false);
+    }
+  }
+
+  Future<void> _mergeFromCalendar() async {
+    if (_mergingCalendar || _saving) return;
+    setState(() => _mergingCalendar = true);
+
+    try {
+      final data = await widget.api.calendar(_selectedDate);
+      if (!mounted) return;
+      final dateStr = _dateKey(_selectedDate);
+      JsonMap? dayEntry;
+
+      for (final rawWeek in data['weeks'] as List<dynamic>? ?? const []) {
+        if (rawWeek is! List) continue;
+        for (final rawDay in rawWeek) {
+          if (rawDay is! Map) continue;
+          final map = Map<String, dynamic>.from(rawDay);
+          final payload = map['payload'] is Map
+              ? Map<String, dynamic>.from(map['payload'] as Map)
+              : map;
+          if (payload['date'] == dateStr || map['date'] == dateStr) {
+            dayEntry = payload;
+            break;
+          }
+        }
+        if (dayEntry != null) break;
+      }
+
+      if (dayEntry == null) {
+        _setFeedback(
+          'No calendar notes, tasks, or attachments found for this day.',
+          tone: 'warning',
+        );
+        return;
+      }
+
+      final itemsToMerge = <String>[];
+      final seenText = <String>{};
+      void pushText(String? raw) {
+        final clean = (raw ?? '').trim();
+        if (clean.isEmpty) return;
+        final norm = clean.toLowerCase();
+        if (seenText.add(norm)) itemsToMerge.add(clean);
+      }
+
+      final rawNote = dayEntry['note'];
+      if (rawNote is String) {
+        pushText(rawNote);
+      } else if (rawNote is Map) {
+        pushText(rawNote['body'] as String? ?? rawNote['text'] as String?);
+      }
+
+      for (final rawTask in dayEntry['tasks'] as List<dynamic>? ?? const []) {
+        if (rawTask is! Map) continue;
+        pushText(rawTask['title'] as String? ?? rawTask['text'] as String?);
+      }
+
+      for (final rawItem in dayEntry['timeline'] as List<dynamic>? ?? const []) {
+        if (rawItem is! Map) continue;
+        final title = (rawItem['title'] as String? ?? '').trim();
+        final body = (rawItem['body'] as String? ?? '').trim();
+        if (title.isNotEmpty && body.isNotEmpty) {
+          pushText('$title: $body');
+        } else {
+          pushText(title.isNotEmpty ? title : body);
+        }
+      }
+
+      final calImages = <({String name, String url})>[];
+      final seenImgNames = <String>{};
+      void pushImage(dynamic rawImg) {
+        if (rawImg is! Map) return;
+        final url = (rawImg['url'] as String? ?? '').trim();
+        if (url.isEmpty) return;
+        final name = (rawImg['name'] as String? ?? 'calendar-attachment.png')
+            .trim();
+        if (seenImgNames.add(name.toLowerCase())) {
+          calImages.add((name: name, url: url));
+        }
+      }
+
+      for (final rawImg in dayEntry['images'] as List<dynamic>? ?? const []) {
+        pushImage(rawImg);
+      }
+      for (final rawItem in dayEntry['timeline'] as List<dynamic>? ?? const []) {
+        if (rawItem is Map && rawItem['image'] != null) {
+          pushImage(rawItem['image']);
+        }
+      }
+
+      if (itemsToMerge.isEmpty && calImages.isEmpty) {
+        _setFeedback(
+          'No calendar notes, tasks, or attachments found for this day.',
+          tone: 'warning',
+        );
+        return;
+      }
+
+      final existingLines = _controller.text
+          .split('\n')
+          .map((l) => l.trim())
+          .where((l) => l.isNotEmpty)
+          .toList();
+      final existingNorm = existingLines
+          .map((l) => l.replaceFirst(RegExp(r'^\d+\.\s*'), '').toLowerCase())
+          .toSet();
+
+      var addedTextCount = 0;
+      for (final item in itemsToMerge) {
+        if (existingNorm.add(item.toLowerCase())) {
+          existingLines.add('${existingLines.length + 1}. $item');
+          addedTextCount++;
+        }
+      }
+      if (addedTextCount > 0) {
+        _controller.text = existingLines.join('\n');
+      }
+
+      final currentNames = <String>{
+        for (final a in _existingAttachments) a.name.toLowerCase(),
+        for (final a in _attachments) a.upload.name.toLowerCase(),
+      };
+      var addedAttCount = 0;
+      for (final img in calImages) {
+        if (_totalAttachmentCount >= 5) break;
+        if (currentNames.contains(img.name.toLowerCase())) continue;
+        try {
+          final bytes = await widget.api.attachmentBytes(img.url);
+          if (!mounted) return;
+          if (bytes.isEmpty) continue;
+          _attachments.add(
+            _DraftAttachment(
+              upload: MobileUpload(name: img.name, bytes: bytes),
+              fromCalendar: true,
+            ),
+          );
+          currentNames.add(img.name.toLowerCase());
+          addedAttCount++;
+        } catch (_) {
+          // Skip unavailable calendar image safely without failing text merge.
+        }
+      }
+
+      if (!mounted) return;
+      final dateLabel =
+          '${_selectedDate.day.toString().padLeft(2, '0')} ${_shortMonthName(_selectedDate.month)}';
+      if (addedTextCount == 0 && addedAttCount == 0) {
+        _setFeedback(
+          'Calendar notes, tasks, and attachments for $dateLabel are already merged.',
+          tone: 'info',
+        );
+      } else {
+        final parts = <String>[
+          if (addedTextCount > 0)
+            '$addedTextCount ${addedTextCount == 1 ? 'note/task' : 'notes & tasks'}',
+          if (addedAttCount > 0)
+            '$addedAttCount ${addedAttCount == 1 ? 'attachment' : 'attachments'}',
+        ];
+        _setFeedback(
+          'Merged ${parts.join(' and ')} from Calendar ($dateLabel).',
+          tone: 'success',
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        _setFeedback('Could not load Calendar: $error', tone: 'warning');
+      }
+    } finally {
+      if (mounted) setState(() => _mergingCalendar = false);
+    }
+  }
+
+  Future<void> _save() async {
+    final text = _controller.text.trim();
+    if (text.length < 10) {
+      _setFeedback(
+        'Write a little more before saving (at least 10 characters).',
+        tone: 'warning',
+      );
+      return;
+    }
+
+    final weekNo = _weekForDate(_selectedDate);
+    final uploads = _attachments.map((a) => a.upload).toList();
+    setState(() => _saving = true);
+    try {
+      final JsonMap response;
+      if (widget.entry?.id case final int id) {
+        response = await widget.api.updateLogbook(
+          id: id,
+          date: _dateKey(_selectedDate),
+          weekNo: weekNo,
+          description: text,
+          attachments: uploads,
+        );
+      } else {
+        response = await widget.api.createLogbook(
+          date: _dateKey(_selectedDate),
+          weekNo: weekNo,
+          description: text,
+          attachments: uploads,
+        );
+      }
+      if (!mounted) return;
+      final data = response['data'];
+      final savedEntry = data is Map
+          ? LogbookEntry.fromJson(Map<String, dynamic>.from(data))
+          : LogbookEntry(
+              id: widget.entry?.id,
+              date: _selectedDate,
+              week: weekNo,
+              description: text,
+              status: EntryStatus.waiting,
+              editable: true,
+              attachments: [
+                ..._existingAttachments,
+                for (var i = 0; i < uploads.length; i++)
+                  LogbookAttachment(
+                    id: -(i + 1),
+                    name: uploads[i].name,
+                    url: '',
+                    kind: _inferAttachmentKind(uploads[i].name),
+                  ),
+              ],
+              feedback: widget.entry?.feedback ?? const [],
+            );
+      Navigator.of(context).pop(savedEntry);
+    } catch (error) {
+      if (mounted) {
+        _setFeedback('Could not save logbook entry: $error', tone: 'warning');
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.viewInsetsOf(context).bottom;
+    final weekNo = _weekForDate(_selectedDate);
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottom),
+      child: Container(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.92,
+        ),
+        decoration: const BoxDecoration(
+          color: _card,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    margin: const EdgeInsets.only(top: 2),
+                    decoration: BoxDecoration(
+                      color: _surfaceContainer,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.edit_note_rounded,
+                      color: _blue,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.entry == null
+                              ? 'New logbook entry'
+                              : 'Edit logbook entry',
+                          style: const TextStyle(
+                            color: _ink,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600,
+                            height: 1.25,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        const Text(
+                          'One entry per working day. Pick the day, write your work, and attach files.',
+                          style: TextStyle(
+                            color: _mute,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            height: 1.35,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: _saving ? null : () => Navigator.pop(context),
+                    style: IconButton.styleFrom(
+                      backgroundColor: _surfaceLow,
+                      foregroundColor: _mute,
+                      fixedSize: const Size(36, 36),
+                      padding: EdgeInsets.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Date of Training',
+                          style: TextStyle(
+                            color: _ink,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        InkWell(
+                          key: const Key('entry-date-picker'),
+                          onTap: _saving ? null : _pickDate,
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            constraints: const BoxConstraints(minHeight: 40),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _surfaceLow,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: _line.withValues(alpha: 0.8),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _formatSlashDate(_selectedDate),
+                                    style: const TextStyle(
+                                      color: _ink,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                                const Icon(
+                                  Icons.calendar_today_outlined,
+                                  size: 16,
+                                  color: _mute,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Week',
+                          style: TextStyle(
+                            color: _ink,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Container(
+                          constraints: const BoxConstraints(minHeight: 40),
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _surfaceLow,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: _line.withValues(alpha: 0.4),
+                            ),
+                          ),
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'Belongs to Week $weekNo',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: _mute,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${_formatLongDate(_selectedDate)} · Week $weekNo',
+                key: const Key('logbook-entry-date-label'),
+                style: const TextStyle(color: _mute, fontSize: 11),
+              ),
+              if (widget.plan.startDate == null) ...[
+                const SizedBox(height: 10),
+                DropdownButtonFormField<int>(
+                  initialValue: _manualWeek.clamp(1, 52).toInt(),
+                  decoration: const InputDecoration(
+                    labelText: 'Internship week',
+                  ),
+                  items: [
+                    for (var week = 1; week <= 52; week++)
+                      DropdownMenuItem(value: week, child: Text('Week $week')),
+                  ],
+                  onChanged: widget.entry == null
+                      ? (week) {
+                          if (week != null) setState(() => _manualWeek = week);
+                        }
+                      : null,
+                ),
+              ],
+              const SizedBox(height: 14),
+              Text.rich(
+                TextSpan(
+                  text: 'Your role at the company ',
+                  style: const TextStyle(
+                    color: _ink,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  children: [
+                    TextSpan(
+                      text: '(for AI Help wording)',
+                      style: TextStyle(
+                        color: _mute,
+                        fontWeight: FontWeight.w400,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 4),
+              TextField(
+                key: const Key('entry-role-field'),
+                controller: _roleController,
+                decoration: _sheetFieldDecoration(hintText: 'e.g. Developer'),
+              ),
+              const SizedBox(height: 14),
+              Text.rich(
+                TextSpan(
+                  text: 'Other background ',
+                  style: const TextStyle(
+                    color: _ink,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  children: [
+                    TextSpan(
+                      text: '(optional team or project)',
+                      style: TextStyle(
+                        color: _mute,
+                        fontWeight: FontWeight.w400,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 4),
+              TextField(
+                key: const Key('entry-bg-field'),
+                controller: _bgController,
+                decoration: _sheetFieldDecoration(
+                  hintText: 'e.g. IT department, Software Engineering',
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        text: 'Activity Description ',
+                        style: const TextStyle(
+                          color: _ink,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        children: const [
+                          TextSpan(
+                            text: '*',
+                            style: TextStyle(color: _red),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const Text(
+                    'Up to 10 tasks',
+                    style: TextStyle(
+                      color: _mute,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              InkWell(
+                key: const Key('ai-consent-card'),
+                onTap: () => setState(() {
+                  _aiConsent = !_aiConsent;
+                  if (_aiConsent) {
+                    _highlightConsentWarning = false;
+                    if (_feedbackTone == 'warning' &&
+                        (_feedbackMessage ?? '').contains('AI permission')) {
+                      _feedbackMessage = null;
+                    }
+                  }
+                }),
+                borderRadius: BorderRadius.circular(12),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _highlightConsentWarning
+                        ? _amberContainer.withValues(alpha: 0.4)
+                        : _surfaceLow,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: _highlightConsentWarning
+                          ? _amber
+                          : _line.withValues(alpha: 0.8),
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: Checkbox(
+                          key: const Key('ai-consent-checkbox'),
+                          value: _aiConsent,
+                          activeColor: _blue,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                          onChanged: (val) => setState(() {
+                            _aiConsent = val ?? false;
+                            if (_aiConsent) {
+                              _highlightConsentWarning = false;
+                              if (_feedbackTone == 'warning' &&
+                                  (_feedbackMessage ?? '').contains(
+                                    'AI permission',
+                                  )) {
+                                _feedbackMessage = null;
+                              }
+                            }
+                          }),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Text(
+                          'Allow AI Help to read my role & attachment to draft this entry.',
+                          style: TextStyle(
+                            color: _ink,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  _SheetActionChip(
+                    key: const Key('entry-ai-help-btn'),
+                    icon: Icons.auto_awesome_rounded,
+                    label: _requestingAi ? 'Drafting…' : 'AI Help',
+                    backgroundColor: _surfaceContainer,
+                    foregroundColor: _aiConsent
+                        ? _blue
+                        : _mute.withValues(alpha: 0.65),
+                    onTap: _requestingAi || _saving ? null : _requestAiHelp,
+                  ),
+                  _SheetActionChip(
+                    key: const Key('entry-guided-btn'),
+                    icon: Icons.format_list_bulleted_rounded,
+                    label: 'Guided entry',
+                    backgroundColor: _surfaceLow,
+                    foregroundColor: _ink,
+                    borderColor: _line.withValues(alpha: 0.8),
+                    onTap: _saving ? null : _applyGuidedTemplate,
+                  ),
+                  _SheetActionChip(
+                    key: const Key('entry-merge-calendar-btn'),
+                    icon: Icons.event_note_rounded,
+                    label: _mergingCalendar ? 'Merging…' : 'Merge Calendar',
+                    backgroundColor: _purple.withValues(alpha: 0.1),
+                    foregroundColor: _purple,
+                    borderColor: _purple.withValues(alpha: 0.25),
+                    onTap: _mergingCalendar || _saving
+                        ? null
+                        : _mergeFromCalendar,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                key: const Key('description-field'),
+                controller: _controller,
+                focusNode: _descriptionFocusNode,
+                autofocus: widget.initialAiFocus,
+                minLines: 4,
+                maxLines: 7,
+                maxLength: 3000,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: _sheetFieldDecoration(
+                  hintText: widget.initialAiFocus
+                      ? 'Jot quick notes or attach evidence, then tap AI Help…'
+                      : 'Detail tasks performed...',
+                ),
+              ),
+              if (_feedbackMessage != null) ...[
+                const SizedBox(height: 8),
+                Container(
+                  key: const Key('entry-check-feedback'),
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    color: switch (_feedbackTone) {
+                      'success' => _green.withValues(alpha: 0.12),
+                      'warning' => _amberContainer,
+                      _ => _surfaceContainer,
+                    },
+                    borderRadius: BorderRadius.circular(12),
+                    border: switch (_feedbackTone) {
+                      'success' => Border.all(
+                        color: _green.withValues(alpha: 0.25),
+                      ),
+                      _ => null,
+                    },
+                  ),
+                  child: Text(
+                    _feedbackMessage!,
+                    style: TextStyle(
+                      color: switch (_feedbackTone) {
+                        'success' => _green,
+                        'warning' => _onAmberContainer,
+                        _ => _mute,
+                      },
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 6),
+              const Text(
+                'Numbered or bulleted tasks are checked separately. Optional format: “I [action] [task]. I used [tool]. The result is [status].”',
+                style: TextStyle(color: _mute, fontSize: 11, height: 1.35),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Bottom attachments ($_totalAttachmentCount)',
+                          style: const TextStyle(
+                            color: _ink,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const Text(
+                          'Up to 5 files total, max 10 MB each',
+                          style: TextStyle(
+                            color: _mute,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  FilledButton.icon(
+                    key: const Key('sheet-add-file-btn'),
+                    onPressed: _totalAttachmentCount >= 5 || _saving
+                        ? null
+                        : _pickAttachments,
+                    icon: const Icon(Icons.attach_file_rounded, size: 16),
+                    label: const Text('Choose Files'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _surfaceContainer,
+                      foregroundColor: _blue,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (_totalAttachmentCount > 0) ...[
+                const SizedBox(height: 8),
+                GridView.count(
+                  crossAxisCount: 3,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  childAspectRatio: 1.05,
+                  children: [
+                    for (final att in _existingAttachments)
+                      _DraftAttachmentTile(
+                        name: att.name,
+                        kind: att.kind,
+                        badgeLabel: null,
+                        badgeColor: _blue,
+                        onRemove: _saving
+                            ? null
+                            : () => _removeExistingAttachment(att),
+                      ),
+                    for (final item in _attachments)
+                      _DraftAttachmentTile(
+                        name: item.upload.name,
+                        kind: _inferAttachmentKind(item.upload.name),
+                        bytes: item.upload.bytes,
+                        badgeLabel: item.fromCalendar ? 'Calendar' : 'Pending',
+                        badgeColor: item.fromCalendar ? _purple : _blue,
+                        onRemove: _saving
+                            ? null
+                            : () => setState(() => _attachments.remove(item)),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 16),
+              FilledButton(
+                key: const Key('save-entry'),
+                onPressed: _saving ? null : _save,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                  backgroundColor: _blue,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  textStyle: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                child: Text(
+                  _saving
+                      ? 'Saving…'
+                      : (widget.entry == null ? 'Submit Entry' : 'Update Entry'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  InputDecoration _sheetFieldDecoration({required String hintText}) =>
+      InputDecoration(
+        hintText: hintText,
+        hintStyle: TextStyle(color: _mute.withValues(alpha: 0.75), fontSize: 13),
+        filled: true,
+        fillColor: _surfaceLow,
+        isDense: true,
+        counterStyle: const TextStyle(color: _mute, fontSize: 10),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: _line.withValues(alpha: 0.8)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: _line.withValues(alpha: 0.8)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: _blue, width: 1.5),
+        ),
+      );
+
+  static String _shortMonthName(int month) => const [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ][month - 1];
+
+  static String _inferAttachmentKind(String name) {
+    final lower = name.toLowerCase();
+    if (lower.endsWith('.pdf')) return 'pdf';
+    if (lower.endsWith('.doc') || lower.endsWith('.docx')) return 'doc';
+    return 'image';
+  }
+}
+
+class _SheetActionChip extends StatelessWidget {
+  const _SheetActionChip({
+    required this.icon,
+    required this.label,
+    required this.backgroundColor,
+    required this.foregroundColor,
+    this.borderColor,
+    this.onTap,
+    super.key,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color backgroundColor;
+  final Color foregroundColor;
+  final Color? borderColor;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: backgroundColor,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 32),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            border: borderColor == null
+                ? null
+                : Border.all(color: borderColor!),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 15, color: foregroundColor),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  color: foregroundColor,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DraftAttachmentTile extends StatelessWidget {
+  const _DraftAttachmentTile({
+    required this.name,
+    required this.kind,
+    required this.badgeLabel,
+    required this.badgeColor,
+    required this.onRemove,
+    this.bytes,
+  });
+
+  final String name;
+  final String kind;
+  final String? badgeLabel;
+  final Color badgeColor;
+  final VoidCallback? onRemove;
+  final Uint8List? bytes;
+
+  @override
+  Widget build(BuildContext context) {
+    final isPdf = kind == 'pdf';
+    final isDoc = kind == 'doc';
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFFF7F7FA),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _line.withValues(alpha: 0.8)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (bytes != null && !isPdf && !isDoc)
+            Image.memory(
+              bytes!,
+              fit: BoxFit.cover,
+              alignment: Alignment.topCenter,
+              errorBuilder: (_, _, _) => _fallbackBody(isPdf, isDoc),
+            )
+          else
+            _fallbackBody(isPdf, isDoc),
+          if (badgeLabel != null)
+            Positioned(
+              top: 4,
+              left: 4,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                decoration: BoxDecoration(
+                  color: badgeColor,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  badgeLabel!,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          if (onRemove != null)
+            Positioned(
+              top: 4,
+              right: 4,
+              child: Material(
+                color: Colors.white,
+                shape: const CircleBorder(),
+                elevation: 1,
+                child: InkWell(
+                  onTap: onRemove,
+                  customBorder: const CircleBorder(),
+                  child: const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: Icon(Icons.close_rounded, size: 13, color: _ink),
+                  ),
+                ),
+              ),
+            ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              color: _ink.withValues(alpha: 0.8),
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _fallbackBody(bool isPdf, bool isDoc) {
+    return Container(
+      color: isPdf
+          ? const Color(0xFFFDE8E6)
+          : isDoc
+          ? const Color(0xFFE3EFFD)
+          : const Color(0xFFECE9FC),
+      alignment: Alignment.center,
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Icon(
+        isPdf
+            ? Icons.picture_as_pdf_rounded
+            : isDoc
+            ? Icons.description_rounded
+            : Icons.image_rounded,
+        size: 24,
+        color: isPdf
+            ? const Color(0xFFB3231A)
+            : isDoc
+            ? const Color(0xFF0058B8)
+            : const Color(0xFF4F3FB0),
+      ),
+    );
+  }
+}
+
+BoxDecoration _cardDecoration() => BoxDecoration(
+  color: _card,
+  borderRadius: BorderRadius.circular(22),
+  border: Border.all(color: _line),
+  boxShadow: const [
+    BoxShadow(color: Color(0x17283C8C), blurRadius: 18, offset: Offset(0, 5)),
+  ],
+);
+
+String _dateKey(DateTime date) =>
+    '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+int _weekNumber(DateTime date) {
+  final firstMonday = date.subtract(Duration(days: date.weekday - 1));
+  final yearStart = DateTime(date.year, 1, 1);
+  final firstYearMonday = yearStart.subtract(
+    Duration(days: yearStart.weekday - 1),
+  );
+  return firstMonday.difference(firstYearMonday).inDays ~/ 7 + 1;
+}
+
+String _formatLongDate(DateTime date) {
+  const weekdays = [
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday',
+  ];
+  const months = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+  return '${weekdays[date.weekday - 1]}, ${date.day} ${months[date.month - 1]} ${date.year}';
+}
