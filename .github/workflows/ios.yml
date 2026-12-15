@@ -3,11 +3,15 @@ name: Build iOS IPA
 on:
   workflow_dispatch:
   push:
-    branches: [main, mobile-update]
+    branches: [main]
+    
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     defaults:
       run:
         working-directory: mobile
