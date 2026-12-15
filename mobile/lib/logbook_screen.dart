@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -76,6 +77,7 @@ class LogbookScreen extends StatefulWidget {
     this.profileInitial = 'S',
     this.unreadCount = 0,
     this.studentRole = '',
+    this.keyboardOpen = false,
     super.key,
   });
 
@@ -89,6 +91,7 @@ class LogbookScreen extends StatefulWidget {
   final String profileInitial;
   final int unreadCount;
   final String studentRole;
+  final bool keyboardOpen;
 
   @override
   State<LogbookScreen> createState() => _LogbookScreenState();
@@ -96,7 +99,7 @@ class LogbookScreen extends StatefulWidget {
 
 class _LogbookScreenState extends State<LogbookScreen> {
   final ScrollController _scrollController = ScrollController();
-  final GlobalKey _walletStackKey = GlobalKey();
+  final Map<String, GlobalKey> _dayCardKeys = {};
   final TextEditingController _searchController = TextEditingController();
   final Map<String, Future<Uint8List>> _attachmentBytesCache = {};
 
@@ -109,10 +112,6 @@ class _LogbookScreenState extends State<LogbookScreen> {
   late Set<int> _draftWorkingDays;
   bool _isEditingSchedule = false;
   String? _expandedCardKey;
-  String? _resolvedActiveKey;
-  List<LogbookDay> _activeStackDays = const [];
-  Duration _scrollAnimCooldown = Duration.zero;
-  bool _scrollSyncScheduled = false;
   bool _savingSchedule = false;
 
   @override
@@ -121,7 +120,6 @@ class _LogbookScreenState extends State<LogbookScreen> {
     _entries = List<LogbookEntry>.from(widget.entries);
     _workingDays = widget.plan.workingDays.toSet();
     _draftWorkingDays = Set<int>.from(_workingDays);
-    _scrollController.addListener(_handleScroll);
   }
 
   @override
@@ -140,7 +138,6 @@ class _LogbookScreenState extends State<LogbookScreen> {
 
   @override
   void dispose() {
-    _scrollController.removeListener(_handleScroll);
     _scrollController.dispose();
     _searchController.dispose();
     super.dispose();
@@ -307,90 +304,35 @@ class _LogbookScreenState extends State<LogbookScreen> {
     );
   }
 
-  void _handleScroll() {
-    if (_scrollSyncScheduled || _activeStackDays.length <= 1) return;
-    if (WidgetsBinding.instance.currentSystemFrameTimeStamp <
-        _scrollAnimCooldown) {
-      return;
-    }
-    _scrollSyncScheduled = true;
+  GlobalKey _cardKeyFor(String dateKey) =>
+      _dayCardKeys.putIfAbsent(dateKey, () => GlobalKey());
+
+  void _activateDayFromPill(LogbookDay day, {bool haptic = true}) {
+    final key = _dateKey(day.date);
+    if (haptic) HapticFeedback.selectionClick();
+    setState(() => _expandedCardKey = key);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _scrollSyncScheduled = false;
       if (!mounted || !_scrollController.hasClients) return;
-      _syncWalletCardOnScroll();
-    });
-  }
-
-  void _syncWalletCardOnScroll() {
-    final days = _activeStackDays;
-    final count = days.length;
-    if (count <= 1 ||
-        WidgetsBinding.instance.currentSystemFrameTimeStamp <
-            _scrollAnimCooldown) {
-      return;
-    }
-
-    final position = _scrollController.position;
-    if (position.maxScrollExtent <= 16) return;
-    final pixels = position.pixels;
-
-    var rangeStart = 0.0;
-    var rangeEnd = position.maxScrollExtent;
-    final stackBox =
-        _walletStackKey.currentContext?.findRenderObject() as RenderBox?;
-    final listBox = context.findRenderObject() as RenderBox?;
-    if (stackBox != null &&
-        stackBox.hasSize &&
-        listBox != null &&
-        listBox.hasSize) {
-      final stackTopInViewport = stackBox
+      final cardBox =
+          _dayCardKeys[key]?.currentContext?.findRenderObject() as RenderBox?;
+      final listBox = context.findRenderObject() as RenderBox?;
+      if (cardBox == null ||
+          !cardBox.hasSize ||
+          listBox == null ||
+          !listBox.hasSize) {
+        return;
+      }
+      final cardTopInList = cardBox
           .localToGlobal(Offset.zero, ancestor: listBox)
           .dy;
-      final stackTopInScroll = pixels + stackTopInViewport;
-      rangeStart = math.max(0.0, stackTopInScroll - 90.0);
-      final span = math.max(180.0, stackBox.size.height * 0.72);
-      rangeEnd = math.min(position.maxScrollExtent, rangeStart + span);
-    }
-
-    late int targetIdx;
-    if (pixels <= 12 || pixels <= rangeStart + 12) {
-      targetIdx = 0;
-    } else if (pixels >= position.maxScrollExtent - 12 ||
-        (rangeEnd - rangeStart >= 80.0 && pixels >= rangeEnd - 12)) {
-      targetIdx = count - 1;
-    } else {
-      if (rangeEnd - rangeStart < 80.0) return;
-      final progress = ((pixels - rangeStart) / (rangeEnd - rangeStart)).clamp(
-        0.0,
-        1.0,
+      final targetOffset = (_scrollController.offset + cardTopInList - 16.0)
+          .clamp(0.0, _scrollController.position.maxScrollExtent);
+      _scrollController.animateTo(
+        targetOffset,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
       );
-      targetIdx = (progress * count).floor().clamp(0, count - 1);
-      final activeIdx = days.indexWhere(
-        (d) => _dateKey(d.date) == _resolvedActiveKey,
-      );
-      if (activeIdx != -1 &&
-          targetIdx != activeIdx &&
-          (targetIdx - activeIdx).abs() == 1) {
-        const hysteresis = 0.025;
-        if (targetIdx > activeIdx) {
-          final boundary = (activeIdx + 1) / count;
-          if (progress < boundary + hysteresis) return;
-        } else {
-          final boundary = activeIdx / count;
-          if (progress > boundary - hysteresis) return;
-        }
-      }
-    }
-
-    final nextKey = _dateKey(days[targetIdx].date);
-    if (nextKey != _resolvedActiveKey) {
-      setState(() {
-        _expandedCardKey = nextKey;
-        _scrollAnimCooldown =
-            WidgetsBinding.instance.currentSystemFrameTimeStamp +
-            const Duration(milliseconds: 220);
-      });
-    }
+    });
   }
 
   Future<void> _saveSchedule() async {
@@ -675,18 +617,24 @@ class _LogbookScreenState extends State<LogbookScreen> {
               .reduce((first, date) => date.isBefore(first) ? date : first);
     final startDate = widget.plan.startDate ?? entryStartDate;
     final activeCardKey = _resolveActiveCardKey(filteredDays);
-    _resolvedActiveKey = activeCardKey;
-    _activeStackDays = filteredDays;
+
+    final bottomSafe = MediaQuery.paddingOf(context).bottom;
+    final dockBottom = math.max(
+      12.0,
+      bottomSafe > 0 ? bottomSafe - 10.0 : 14.0,
+    );
+    final showDayPillBar =
+        planWeek != null && filteredDays.isNotEmpty && !widget.keyboardOpen;
 
     return Container(
       color: _bg,
-      child: ListView(
-        key: const PageStorageKey('logbook'),
-        controller: _scrollController,
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.paddingOf(context).bottom + 148,
-        ),
+      child: Stack(
         children: [
+          ListView(
+            key: const PageStorageKey('logbook'),
+            controller: _scrollController,
+            padding: EdgeInsets.only(bottom: bottomSafe + 176),
+            children: [
           _ContextLogbookHeroHeader(
             totalEntries: _entries.length,
             startDate: startDate,
@@ -859,21 +807,16 @@ class _LogbookScreenState extends State<LogbookScreen> {
                       key: const Key('logbook-daily-card'),
                       padding: EdgeInsets.zero,
                       child: _LogbookContextStack(
-                        key: _walletStackKey,
                         api: widget.api,
                         bytesLoader: _cachedAttachmentBytes,
                         days: filteredDays,
                         entries: _entries,
                         activeDayKey: activeCardKey,
+                        cardKeyBuilder: _cardKeyFor,
                         onTapDay: (day) {
                           final key = _dateKey(day.date);
                           if (key != activeCardKey) {
-                            setState(() {
-                              _expandedCardKey = key;
-                              _scrollAnimCooldown =
-                                  WidgetsBinding.instance.currentSystemFrameTimeStamp +
-                                  const Duration(milliseconds: 450);
-                            });
+                            setState(() => _expandedCardKey = key);
                           } else {
                             _openPassPager(planWeek, day);
                           }
@@ -944,6 +887,21 @@ class _LogbookScreenState extends State<LogbookScreen> {
               ],
             ),
           ),
+        ],
+      ),
+          if (showDayPillBar)
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: dockBottom + 74,
+              child: Center(
+                child: _LogbookDayPillBar(
+                  days: filteredDays,
+                  activeKey: activeCardKey,
+                  onSelectDay: (day) => _activateDayFromPill(day),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -1794,12 +1752,12 @@ class _LogbookContextStack extends StatelessWidget {
     required this.days,
     required this.entries,
     required this.activeDayKey,
+    required this.cardKeyBuilder,
     required this.onTapDay,
     required this.onOpenPass,
     required this.onWriteOrEdit,
     required this.onAiHelp,
     required this.onOpenLightbox,
-    super.key,
   });
 
   final MobileApi api;
@@ -1807,6 +1765,7 @@ class _LogbookContextStack extends StatelessWidget {
   final List<LogbookDay> days;
   final List<LogbookEntry> entries;
   final String? activeDayKey;
+  final GlobalKey Function(String dateKey) cardKeyBuilder;
   final ValueChanged<LogbookDay> onTapDay;
   final ValueChanged<LogbookDay> onOpenPass;
   final ValueChanged<LogbookDay> onWriteOrEdit;
@@ -1868,19 +1827,22 @@ class _LogbookContextStack extends StatelessWidget {
                 index: i,
                 isActive: isActive,
                 prevActive: prevActive,
-                child: _ContextStackDayCard(
-                  key: ValueKey('logbook-day-$key'),
-                  api: api,
-                  bytesLoader: bytesLoader,
-                  day: day,
-                  entries: dayEntries,
-                  expanded: isActive,
-                  onToggleExpand: () => onTapDay(day),
-                  onOpenPass: () => onOpenPass(day),
-                  onWriteOrEdit: () => onWriteOrEdit(day),
-                  onAiHelp: () => onAiHelp(day),
-                  onOpenLightbox: (atts, index) =>
-                      onOpenLightbox(day, atts, index),
+                child: KeyedSubtree(
+                  key: cardKeyBuilder(key),
+                  child: _ContextStackDayCard(
+                    key: ValueKey('logbook-day-$key'),
+                    api: api,
+                    bytesLoader: bytesLoader,
+                    day: day,
+                    entries: dayEntries,
+                    expanded: isActive,
+                    onToggleExpand: () => onTapDay(day),
+                    onOpenPass: () => onOpenPass(day),
+                    onWriteOrEdit: () => onWriteOrEdit(day),
+                    onAiHelp: () => onAiHelp(day),
+                    onOpenLightbox: (atts, index) =>
+                        onOpenLightbox(day, atts, index),
+                  ),
                 ),
               );
             },
@@ -1967,13 +1929,11 @@ class _ContextStackDayCardState extends State<_ContextStackDayCard> {
       ),
     };
 
-    final borderColor = widget.expanded
-        ? _blue.withValues(alpha: 0.22)
-        : switch (state) {
-            'today' => const Color(0x73F59E0B),
-            'missing' => const Color(0x59E11D48),
-            _ => _cardBorder,
-          };
+    final borderColor = switch (state) {
+      'today' => const Color(0x73F59E0B),
+      'missing' => const Color(0x59E11D48),
+      _ => widget.expanded ? _blue.withValues(alpha: 0.25) : _cardBorder,
+    };
 
     final Gradient? bgGradient = switch (state) {
       'today' => const LinearGradient(
@@ -1999,7 +1959,7 @@ class _ContextStackDayCardState extends State<_ContextStackDayCard> {
               .join('\n\n')
         : switch (state) {
             'today' =>
-              'Write your daily logbook summary or draft with AI before midnight.',
+              "Today's entry is not written yet. Add what you worked on, then attach a photo or PDF.",
             'missing' =>
               'Late entry needed. Add what you worked on or draft with AI.',
             'dayoff' => 'This date is marked as a day off.',
@@ -2050,7 +2010,7 @@ class _ContextStackDayCardState extends State<_ContextStackDayCard> {
         decoration: BoxDecoration(
           color: bgGradient == null ? Colors.white : null,
           gradient: bgGradient,
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(18),
           border: Border.all(
             color: borderColor,
             width: widget.expanded ? 1.25 : 1,
@@ -2070,9 +2030,9 @@ class _ContextStackDayCardState extends State<_ContextStackDayCard> {
           color: Colors.transparent,
           child: InkWell(
             onTap: widget.onToggleExpand,
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(18),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -2084,18 +2044,19 @@ class _ContextStackDayCardState extends State<_ContextStackDayCard> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
+                            fontFamily: 'Jost',
                             color: _ink,
-                            fontSize: 20,
+                            fontSize: 16,
                             fontWeight: FontWeight.w700,
                             height: 1.2,
                           ),
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 4,
+                          horizontal: 10,
+                          vertical: 3,
                         ),
                         decoration: BoxDecoration(
                           color: badge.bg,
@@ -2104,13 +2065,14 @@ class _ContextStackDayCardState extends State<_ContextStackDayCard> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(badge.icon, size: 15, color: badge.fg),
+                            Icon(badge.icon, size: 14, color: badge.fg),
                             const SizedBox(width: 4),
                             Text(
                               badge.label,
                               style: TextStyle(
+                                fontFamily: 'InstrumentSans',
                                 color: badge.fg,
-                                fontSize: 13,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
@@ -2120,7 +2082,7 @@ class _ContextStackDayCardState extends State<_ContextStackDayCard> {
                     ],
                   ),
                   if (!widget.expanded) ...[
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 4),
                     Row(
                       children: [
                         Expanded(
@@ -2129,8 +2091,9 @@ class _ContextStackDayCardState extends State<_ContextStackDayCard> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
+                              fontFamily: 'InstrumentSans',
                               color: _subtleText,
-                              fontSize: 12.5,
+                              fontSize: 12,
                             ),
                           ),
                         ),
@@ -2138,7 +2101,7 @@ class _ContextStackDayCardState extends State<_ContextStackDayCard> {
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
-                            vertical: 2.5,
+                            vertical: 2,
                           ),
                           decoration: BoxDecoration(
                             color: metaPillBg,
@@ -2147,8 +2110,9 @@ class _ContextStackDayCardState extends State<_ContextStackDayCard> {
                           child: Text(
                             metaPillText,
                             style: TextStyle(
+                              fontFamily: 'InstrumentSans',
                               color: metaPillFg,
-                              fontSize: 11,
+                              fontSize: 10.5,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -2160,8 +2124,9 @@ class _ContextStackDayCardState extends State<_ContextStackDayCard> {
                     Text(
                       '${day.date.year}$openMetaSuffix',
                       style: const TextStyle(
+                        fontFamily: 'InstrumentSans',
                         color: _subtleText,
-                        fontSize: 13,
+                        fontSize: 12,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -2177,8 +2142,9 @@ class _ContextStackDayCardState extends State<_ContextStackDayCard> {
                                 ? Text(
                                     summaryText,
                                     style: const TextStyle(
+                                      fontFamily: 'InstrumentSans',
                                       color: _subtleText,
-                                      fontSize: 16,
+                                      fontSize: 14,
                                       height: 1.45,
                                     ),
                                   )
@@ -2189,13 +2155,14 @@ class _ContextStackDayCardState extends State<_ContextStackDayCard> {
                                       Text(
                                         summaryText,
                                         style: const TextStyle(
+                                          fontFamily: 'InstrumentSans',
                                           color: _ink,
-                                          fontSize: 16.5,
+                                          fontSize: 14,
                                           height: 1.45,
                                         ),
                                       ),
                                       if (allAttachments.isNotEmpty) ...[
-                                        const SizedBox(height: 14),
+                                        const SizedBox(height: 12),
                                         _ContextAttachmentCarousel(
                                           attachments: allAttachments,
                                           bytesLoader: widget.bytesLoader,
@@ -2211,7 +2178,7 @@ class _ContextStackDayCardState extends State<_ContextStackDayCard> {
                                         ),
                                       ],
                                       if (feedbackComments.isNotEmpty) ...[
-                                        const SizedBox(height: 14),
+                                        const SizedBox(height: 12),
                                         for (final fb in feedbackComments)
                                           Padding(
                                             padding: const EdgeInsets.only(
@@ -2222,7 +2189,7 @@ class _ContextStackDayCardState extends State<_ContextStackDayCard> {
                                             ),
                                           ),
                                       ],
-                                      const SizedBox(height: 14),
+                                      const SizedBox(height: 12),
                                       Row(
                                         children: [
                                           Expanded(
@@ -2235,13 +2202,14 @@ class _ContextStackDayCardState extends State<_ContextStackDayCard> {
                                                     _surfaceMutedBtn,
                                                 foregroundColor: _ink,
                                                 elevation: 0,
-                                                minimumSize: const Size(0, 48),
+                                                minimumSize: const Size(0, 40),
                                                 shape: RoundedRectangleBorder(
                                                   borderRadius:
-                                                      BorderRadius.circular(14),
+                                                      BorderRadius.circular(12),
                                                 ),
                                                 textStyle: const TextStyle(
-                                                  fontSize: 15,
+                                                  fontFamily: 'InstrumentSans',
+                                                  fontSize: 13.5,
                                                   fontWeight: FontWeight.w600,
                                                 ),
                                               ),
@@ -2254,7 +2222,7 @@ class _ContextStackDayCardState extends State<_ContextStackDayCard> {
                                               ),
                                             ),
                                           ),
-                                          const SizedBox(width: 10),
+                                          const SizedBox(width: 8),
                                           Expanded(
                                             child: FilledButton.icon(
                                               onPressed:
@@ -2264,20 +2232,21 @@ class _ContextStackDayCardState extends State<_ContextStackDayCard> {
                                                   : widget.onAiHelp,
                                               icon: const Icon(
                                                 Icons.auto_awesome_rounded,
-                                                size: 18,
+                                                size: 16,
                                               ),
                                               label: const Text('AI help'),
                                               style: FilledButton.styleFrom(
                                                 backgroundColor: _ctaBlue,
                                                 foregroundColor: Colors.white,
                                                 elevation: 0,
-                                                minimumSize: const Size(0, 48),
+                                                minimumSize: const Size(0, 40),
                                                 shape: RoundedRectangleBorder(
                                                   borderRadius:
-                                                      BorderRadius.circular(14),
+                                                      BorderRadius.circular(12),
                                                 ),
                                                 textStyle: const TextStyle(
-                                                  fontSize: 15,
+                                                  fontFamily: 'InstrumentSans',
+                                                  fontSize: 13.5,
                                                   fontWeight: FontWeight.w600,
                                                 ),
                                               ),
@@ -2326,7 +2295,7 @@ class _ContextAttachmentCarousel extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: _cardBorder),
       ),
       clipBehavior: Clip.antiAlias,
@@ -2342,7 +2311,7 @@ class _ContextAttachmentCarousel extends StatelessWidget {
                   children: [
                     if (style.isImage && current.url.isNotEmpty)
                       Container(
-                        height: 148,
+                        height: 112,
                         decoration: const BoxDecoration(
                           color: _bg,
                           border: Border(
@@ -2382,28 +2351,28 @@ class _ContextAttachmentCarousel extends StatelessWidget {
                       _docCover(style, current.name),
                     Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
+                        horizontal: 10,
+                        vertical: 8,
                       ),
                       child: Row(
                         children: [
                           Container(
-                            width: 44,
-                            height: 48,
+                            width: 36,
+                            height: 40,
                             decoration: BoxDecoration(
                               color: style.tileBg,
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(9),
                             ),
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(style.icon, size: 18, color: style.tileFg),
+                                Icon(style.icon, size: 16, color: style.tileFg),
                                 const SizedBox(height: 2),
                                 Text(
                                   style.tag,
                                   style: TextStyle(
                                     color: style.tileFg,
-                                    fontSize: 9,
+                                    fontSize: 8.5,
                                     fontWeight: FontWeight.w700,
                                     letterSpacing: 0.4,
                                   ),
@@ -2411,7 +2380,7 @@ class _ContextAttachmentCarousel extends StatelessWidget {
                               ],
                             ),
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2421,8 +2390,9 @@ class _ContextAttachmentCarousel extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
+                                    fontFamily: 'InstrumentSans',
                                     color: _ink,
-                                    fontSize: 14,
+                                    fontSize: 13,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
@@ -2432,8 +2402,9 @@ class _ContextAttachmentCarousel extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
+                                    fontFamily: 'InstrumentSans',
                                     color: _subtleText,
-                                    fontSize: 12.5,
+                                    fontSize: 11.5,
                                   ),
                                 ),
                               ],
@@ -2442,7 +2413,7 @@ class _ContextAttachmentCarousel extends StatelessWidget {
                           const SizedBox(width: 8),
                           const Icon(
                             Icons.open_in_full_rounded,
-                            size: 18,
+                            size: 16,
                             color: Color(0xFF8E8E93),
                           ),
                         ],
@@ -2454,7 +2425,7 @@ class _ContextAttachmentCarousel extends StatelessWidget {
               if (hasMany) ...[
                 Positioned(
                   left: 8,
-                  top: 40,
+                  top: 22,
                   child: _SlideNavButton(
                     icon: Icons.chevron_left_rounded,
                     onTap: () => onIndexChanged((safeIdx - 1 + total) % total),
@@ -2462,7 +2433,7 @@ class _ContextAttachmentCarousel extends StatelessWidget {
                 ),
                 Positioned(
                   right: 8,
-                  top: 40,
+                  top: 22,
                   child: _SlideNavButton(
                     icon: Icons.chevron_right_rounded,
                     onTap: () => onIndexChanged((safeIdx + 1) % total),
@@ -2554,8 +2525,8 @@ class _ContextAttachmentCarousel extends StatelessWidget {
     String fileName,
   ) {
     return Container(
-      height: 112,
-      padding: const EdgeInsets.symmetric(horizontal: 48),
+      height: 72,
+      padding: const EdgeInsets.symmetric(horizontal: 40),
       decoration: const BoxDecoration(
         color: _surfaceLow,
         border: Border(bottom: BorderSide(color: _cardBorder)),
@@ -2564,23 +2535,24 @@ class _ContextAttachmentCarousel extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Container(
-            width: 40,
-            height: 40,
+            width: 32,
+            height: 32,
             decoration: BoxDecoration(
               color: style.tileBg,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(8),
             ),
-            child: Icon(style.icon, size: 20, color: style.tileFg),
+            child: Icon(style.icon, size: 18, color: style.tileFg),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Text(
             _middleEllipsis(fileName, 28),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
             style: const TextStyle(
+              fontFamily: 'InstrumentSans',
               color: _ink,
-              fontSize: 12,
+              fontSize: 11.5,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -4374,4 +4346,133 @@ String _middleEllipsis(String value, int maxLen) {
   if (value.length <= maxLen) return value;
   final keep = math.max(6, (maxLen - 3) ~/ 2);
   return '${value.substring(0, math.min(value.length, keep + 2))}...${value.substring(math.max(0, value.length - (keep + 4)))}';
+}
+
+class _LogbookDayPillBar extends StatelessWidget {
+  const _LogbookDayPillBar({
+    required this.days,
+    required this.activeKey,
+    required this.onSelectDay,
+  });
+
+  final List<LogbookDay> days;
+  final String? activeKey;
+  final ValueChanged<LogbookDay> onSelectDay;
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = days.length >= 6;
+    final pillWidth = compact ? 42.0 : 50.0;
+    final fontSize = compact ? 11.0 : 12.5;
+    const gap = 2.0;
+    final foundIdx = activeKey == null
+        ? 0
+        : days.indexWhere((d) => _dateKey(d.date) == activeKey);
+    final activeIdx = foundIdx < 0 ? 0 : foundIdx;
+    final totalWidth =
+        days.length * pillWidth + math.max(0, days.length - 1) * gap;
+
+    void selectAtDx(double dx) {
+      if (days.isEmpty) return;
+      final idx = (dx / (pillWidth + gap)).floor().clamp(0, days.length - 1);
+      if (idx != activeIdx) {
+        onSelectDay(days[idx]);
+      }
+    }
+
+    return ClipRRect(
+      key: const Key('logbook-day-pill-bar'),
+      borderRadius: BorderRadius.circular(999),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+        child: Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.92),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: _line.withValues(alpha: 0.6)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x180B1C30),
+                blurRadius: 16,
+                offset: Offset(0, 4),
+              ),
+            ],
+          ),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onHorizontalDragStart: (details) =>
+                  selectAtDx(details.localPosition.dx),
+              onHorizontalDragUpdate: (details) =>
+                  selectAtDx(details.localPosition.dx),
+              child: SizedBox(
+                width: totalWidth,
+                height: 30,
+                child: Stack(
+                  children: [
+                    AnimatedPositioned(
+                      duration: const Duration(milliseconds: 240),
+                      curve: Curves.easeOutCubic,
+                      left: activeIdx * (pillWidth + gap),
+                      top: 0,
+                      bottom: 0,
+                      width: pillWidth,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: _surfaceContainer,
+                          borderRadius: BorderRadius.circular(999),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x14000000),
+                              blurRadius: 4,
+                              offset: Offset(0, 1),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (var i = 0; i < days.length; i++) ...[
+                          if (i > 0) const SizedBox(width: gap),
+                          GestureDetector(
+                            key: ValueKey(
+                              'logbook-day-pill-${_dateKey(days[i].date)}',
+                            ),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => onSelectDay(days[i]),
+                            child: SizedBox(
+                              width: pillWidth,
+                              height: 30,
+                              child: Center(
+                                child: Text(
+                                  _shortWeekday(days[i].date.weekday),
+                                  style: TextStyle(
+                                    fontFamily: 'InstrumentSans',
+                                    color: i == activeIdx ? _ink : _mute,
+                                    fontSize: fontSize,
+                                    fontWeight: i == activeIdx
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                    height: 1.0,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

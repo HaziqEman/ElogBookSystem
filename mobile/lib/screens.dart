@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
@@ -152,6 +153,11 @@ class _MessagesScreenState extends State<MessagesScreen> {
   final _messageFocusNode = FocusNode();
   String? _replyQuote;
   bool _showJumpToLatest = false;
+  bool _pinnedToBottom = true;
+  bool _userDragging = false;
+  bool _wasKeyboardOpen = false;
+  double? _lastViewportExtent;
+  Timer? _keyboardScrollTimer;
   bool _loading = true;
   Object? _error;
   final Map<int, ({int id, String partnerName, List<_ChatMessage> messages})>
@@ -159,6 +165,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
   @override
   void dispose() {
+    _keyboardScrollTimer?.cancel();
+    _messageFocusNode.removeListener(_onMessageFocusChanged);
     _messageScrollController.removeListener(_onMessageScroll);
     _controller.dispose();
     _messageFocusNode.dispose();
@@ -169,8 +177,35 @@ class _MessagesScreenState extends State<MessagesScreen> {
   @override
   void initState() {
     super.initState();
+    _messageFocusNode.addListener(_onMessageFocusChanged);
     _messageScrollController.addListener(_onMessageScroll);
     _loadConversation(0);
+  }
+
+  void _onMessageFocusChanged() {
+    if (_messageFocusNode.hasFocus && _pinnedToBottom && !_userDragging) {
+      _keepMessagesAtBottom();
+    }
+  }
+
+  void _dismissKeyboard() {
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
+
+  @override
+  void didUpdateWidget(covariant MessagesScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.headerCollapsed != oldWidget.headerCollapsed &&
+        _pinnedToBottom &&
+        !_userDragging) {
+      _keepMessagesAtBottom();
+      _keyboardScrollTimer?.cancel();
+      _keyboardScrollTimer = Timer(const Duration(milliseconds: 210), () {
+        if (mounted && _pinnedToBottom && !_userDragging) {
+          _keepMessagesAtBottom();
+        }
+      });
+    }
   }
 
   Future<void> _loadConversation(int contact) async {
@@ -367,6 +402,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
   }
 
   void _scrollMessagesToBottom() {
+    _pinnedToBottom = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_messageScrollController.hasClients) return;
       _messageScrollController.animateTo(
@@ -377,12 +413,36 @@ class _MessagesScreenState extends State<MessagesScreen> {
     });
   }
 
+  void _keepMessagesAtBottom({bool animate = false}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _userDragging || !_messageScrollController.hasClients) {
+        return;
+      }
+      final target = _messageScrollController.position.maxScrollExtent;
+      if (animate) {
+        _messageScrollController.animateTo(
+          target,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+        );
+      } else {
+        _messageScrollController.jumpTo(target);
+      }
+      if (_showJumpToLatest) {
+        setState(() => _showJumpToLatest = false);
+      }
+    });
+  }
+
   void _onMessageScroll() {
     if (!_messageScrollController.hasClients) return;
     final distance =
         _messageScrollController.position.maxScrollExtent -
         _messageScrollController.offset;
-    final show = distance > 90;
+    if (!_userDragging) {
+      _pinnedToBottom = distance <= 16;
+    }
+    final show = !_pinnedToBottom && distance > 90;
     if (show != _showJumpToLatest && mounted) {
       setState(() => _showJumpToLatest = show);
     }
@@ -390,6 +450,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
   void _jumpToLatest({bool animate = true}) {
     if (!_messageScrollController.hasClients) return;
+    _pinnedToBottom = true;
+    if (_showJumpToLatest) {
+      setState(() => _showJumpToLatest = false);
+    }
     final target = _messageScrollController.position.maxScrollExtent;
     if (animate) {
       _messageScrollController.animateTo(
@@ -597,31 +661,44 @@ class _MessagesScreenState extends State<MessagesScreen> {
   @override
   Widget build(BuildContext context) {
     final messageGroups = _groupMessages();
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
     final keyboardOpen =
         widget.headerCollapsed || MediaQuery.viewInsetsOf(context).bottom > 0;
+    if (keyboardOpen != _wasKeyboardOpen) {
+      _wasKeyboardOpen = keyboardOpen;
+      if (_pinnedToBottom && !_userDragging) {
+        _keepMessagesAtBottom();
+      }
+    }
     return Column(
       key: const PageStorageKey('messages'),
       children: [
-        _MessagesCompactHeader(
-          partnerName: _activePartnerName,
-          partnerRole: _activePartnerRole,
-          initials: _chatInitials(_activePartnerName),
-          color: _activeContact == 0 ? _blue : _green,
-          collapsed: keyboardOpen,
-          profileInitial: widget.profileInitial,
-          unreadCount: widget.unreadCount,
-          onToggleContact: () {
-            HapticFeedback.selectionClick();
-            _loadConversation(_activeContact == 0 ? 1 : 0);
-          },
-          onInfo: _openContactInfo,
-          onNotifications: widget.onNotificationsTap,
-          onProfile: widget.onProfileTap,
+        GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: _dismissKeyboard,
+          child: _MessagesCompactHeader(
+            partnerName: _activePartnerName,
+            partnerRole: _activePartnerRole,
+            initials: _chatInitials(_activePartnerName),
+            color: _activeContact == 0 ? _blue : _green,
+            collapsed: keyboardOpen,
+            profileInitial: widget.profileInitial,
+            unreadCount: widget.unreadCount,
+            onToggleContact: () {
+              HapticFeedback.selectionClick();
+              _loadConversation(_activeContact == 0 ? 1 : 0);
+            },
+            onInfo: _openContactInfo,
+            onNotifications: widget.onNotificationsTap,
+            onProfile: widget.onProfileTap,
+          ),
         ),
         Expanded(
-          child: Stack(
-            children: [
+          child: GestureDetector(
+            key: const Key('messages-dismiss-area'),
+            behavior: HitTestBehavior.translucent,
+            onTap: _dismissKeyboard,
+            child: Stack(
+              children: [
               if (_loading)
                 const MessagesSkeletonLoader(key: ValueKey('messages-skeleton'))
               else if (_error != null)
@@ -676,69 +753,105 @@ class _MessagesScreenState extends State<MessagesScreen> {
               else if (_messages.isEmpty)
                 const _MessageEmptyState()
               else
-                CustomScrollView(
-                  key: ValueKey('messages-thread-$_activeContact'),
-                  controller: _messageScrollController,
-                  physics: const BouncingScrollPhysics(
-                    parent: AlwaysScrollableScrollPhysics(),
-                  ),
-                  slivers: [
-                    for (final entry in messageGroups.entries)
-                      SliverMainAxisGroup(
-                        slivers: [
-                          SliverPersistentHeader(
-                            key: ValueKey('message-date-${entry.key}'),
-                            pinned: true,
-                            delegate: _StickyConversationDateDelegate(
-                              title: entry.key,
-                            ),
-                          ),
-                          SliverPadding(
-                            padding: const EdgeInsets.fromLTRB(16, 5, 16, 8),
-                            sliver: SliverList.builder(
-                              itemCount: entry.value.length,
-                              itemBuilder: (context, index) {
-                                final message = entry.value[index];
-                                final prev = index > 0
-                                    ? entry.value[index - 1]
-                                    : null;
-                                final next = index < entry.value.length - 1
-                                    ? entry.value[index + 1]
-                                    : null;
-                                final isFirstInGroup =
-                                    prev == null ||
-                                    prev.fromMe != message.fromMe;
-                                final isLastInGroup =
-                                    next == null ||
-                                    next.fromMe != message.fromMe;
-                                final isLastMine =
-                                    message.fromMe &&
-                                    entry.key == messageGroups.keys.last &&
-                                    index == entry.value.length - 1;
-                                return _SwipeReplyMessageBubble(
-                                  key: ValueKey(
-                                    'chat-message-${message.clientId ?? '${entry.key}-$index'}',
-                                  ),
-                                  message: message,
-                                  isFirstInGroup: isFirstInGroup,
-                                  isLastInGroup: isLastInGroup,
-                                  showDelivered: isLastMine,
-                                  onReply: () => _replyTo(message),
-                                );
-                              },
-                            ),
-                          ),
-                        ],
+                NotificationListener<ScrollNotification>(
+                  onNotification: (notification) {
+                    if (notification is ScrollStartNotification &&
+                        notification.dragDetails != null) {
+                      _userDragging = true;
+                      _pinnedToBottom = false;
+                    } else if (notification is ScrollEndNotification) {
+                      _userDragging = false;
+                      final distance =
+                          notification.metrics.maxScrollExtent -
+                          notification.metrics.pixels;
+                      _pinnedToBottom = distance <= 16;
+                    }
+                    return false;
+                  },
+                  child: NotificationListener<ScrollMetricsNotification>(
+                    onNotification: (notification) {
+                      final viewport = notification.metrics.viewportDimension;
+                      final prevViewport = _lastViewportExtent;
+                      _lastViewportExtent = viewport;
+                      final viewportChanged =
+                          prevViewport != null &&
+                          (viewport - prevViewport).abs() > 1.0;
+                      if (viewportChanged &&
+                          _pinnedToBottom &&
+                          !_userDragging &&
+                          _messageScrollController.hasClients) {
+                        final pos = _messageScrollController.position;
+                        if (pos.maxScrollExtent - pos.pixels > 2) {
+                          _keepMessagesAtBottom();
+                        }
+                      }
+                      return false;
+                    },
+                    child: CustomScrollView(
+                      key: ValueKey('messages-thread-$_activeContact'),
+                      controller: _messageScrollController,
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      physics: const BouncingScrollPhysics(
+                        parent: AlwaysScrollableScrollPhysics(),
                       ),
-                    SliverToBoxAdapter(
-                      child: SizedBox(height: bottomInset + 12),
+                      slivers: [
+                        for (final entry in messageGroups.entries)
+                          SliverMainAxisGroup(
+                            slivers: [
+                              SliverPersistentHeader(
+                                key: ValueKey('message-date-${entry.key}'),
+                                pinned: true,
+                                delegate: _StickyConversationDateDelegate(
+                                  title: entry.key,
+                                ),
+                              ),
+                              SliverPadding(
+                                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                                sliver: SliverList.builder(
+                                  itemCount: entry.value.length,
+                                  itemBuilder: (context, index) {
+                                    final message = entry.value[index];
+                                    final prev = index > 0
+                                        ? entry.value[index - 1]
+                                        : null;
+                                    final next = index < entry.value.length - 1
+                                        ? entry.value[index + 1]
+                                        : null;
+                                    final isFirstInGroup =
+                                        prev == null ||
+                                        prev.fromMe != message.fromMe;
+                                    final isLastInGroup =
+                                        next == null ||
+                                        next.fromMe != message.fromMe;
+                                    final isLastMine =
+                                        message.fromMe &&
+                                        entry.key == messageGroups.keys.last &&
+                                        index == entry.value.length - 1;
+                                    return _SwipeReplyMessageBubble(
+                                      key: ValueKey(
+                                        'chat-message-${message.clientId ?? '${entry.key}-$index'}',
+                                      ),
+                                      message: message,
+                                      isFirstInGroup: isFirstInGroup,
+                                      isLastInGroup: isLastInGroup,
+                                      showDelivered: isLastMine,
+                                      onReply: () => _replyTo(message),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                        const SliverToBoxAdapter(child: SizedBox(height: 6)),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               if (!_loading && _error == null && _messages.isNotEmpty)
                 Positioned(
                   right: 16,
-                  bottom: 12,
+                  bottom: 8,
                   child: AnimatedSlide(
                     offset: _showJumpToLatest
                         ? Offset.zero
@@ -797,15 +910,11 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   ),
                 ),
             ],
+            ),
           ),
         ),
         Padding(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            keyboardOpen ? 4 : 5,
-            16,
-            keyboardOpen ? 8 : 10,
-          ),
+          padding: EdgeInsets.fromLTRB(16, 4, 16, keyboardOpen ? 6 : 8),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

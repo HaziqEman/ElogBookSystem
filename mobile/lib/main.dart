@@ -561,6 +561,12 @@ class _StudentShellState extends State<StudentShell>
     final isClockedIn =
         (_dashboard['attendance'] as JsonMap?)?['check_in'] != null &&
         (_dashboard['attendance'] as JsonMap?)?['check_out'] == null;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final bottomSafeInset = MediaQuery.paddingOf(context).bottom;
+    final dockBottom = math.max(
+      12.0,
+      bottomSafeInset > 0 ? bottomSafeInset - 10.0 : 14.0,
+    );
     final firstName = _firstName(widget.student['name'] as String? ?? '');
     final unreadCount = (stats['unread_messages'] as num? ?? 0).toInt();
     final studentName = widget.student['name'] as String? ?? 'Student';
@@ -579,6 +585,7 @@ class _StudentShellState extends State<StudentShell>
         profileInitial: profileInitial,
         unreadCount: unreadCount,
         studentRole: (widget.student['internship_role'] as String?) ?? '',
+        keyboardOpen: keyboardOpen,
       ),
       CalendarScreen(
         api: widget.api,
@@ -626,7 +633,7 @@ class _StudentShellState extends State<StudentShell>
         onProfileTap: _openProfile,
         profileInitial: profileInitial,
         unreadCount: unreadCount,
-        headerCollapsed: MediaQuery.viewInsetsOf(context).bottom > 0,
+        headerCollapsed: keyboardOpen,
       ),
     ];
     final headerTitle = switch (_selectedTab) {
@@ -647,12 +654,6 @@ class _StudentShellState extends State<StudentShell>
 
     final isFullBleedTab =
         _selectedTab == 0 || _selectedTab == 1 || _selectedTab == 4;
-    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final bottomSafeInset = MediaQuery.paddingOf(context).bottom;
-    final dockBottom = math.max(
-      12.0,
-      bottomSafeInset > 0 ? bottomSafeInset - 10.0 : 14.0,
-    );
     final dockFadeBase = _selectedTab == 1
         ? Colors.white
         : const Color(0xFFF2F2F7);
@@ -749,7 +750,7 @@ class _StudentShellState extends State<StudentShell>
                     ),
                   ),
                 ),
-              if (_selectedTab != 1 && _selectedTab != 4 && !keyboardOpen)
+              if (!keyboardOpen)
                 DailyBriefOverlay(
                   tasks: deadlines,
                   missingDays: missingDays,
@@ -764,7 +765,11 @@ class _StudentShellState extends State<StudentShell>
                       initialWeek: oldestMissingWeek,
                     );
                   },
-                  bottomOffset: dockBottom + 78,
+                  bottomOffset: _selectedTab == 4
+                      ? dockBottom + 134
+                      : _selectedTab == 0
+                      ? dockBottom + 120
+                      : dockBottom + 78,
                 ),
               if (!keyboardOpen)
                 Positioned(

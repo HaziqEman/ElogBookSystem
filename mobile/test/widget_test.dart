@@ -513,6 +513,7 @@ void main() {
     await tester.tap(find.byKey(const Key('dock-logbook')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('logbook-summary-title')), findsOneWidget);
+    expect(find.byKey(const Key('daily-brief')), findsOneWidget);
     expect(find.text('No logbook entries yet'), findsOneWidget);
     expect(
       find.text('Submit a daily entry to start your logbook.'),
@@ -524,10 +525,15 @@ void main() {
     expect(find.text('MONTHLY OVERVIEW'), findsNothing);
     expect(find.textContaining('${DateTime.now().year}'), findsOneWidget);
     expect(find.byTooltip('Notifications'), findsOneWidget);
-    expect(find.byKey(const Key('daily-brief')), findsNothing);
+    expect(find.byKey(const Key('daily-brief')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('dock-attendance')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('daily-brief')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('dock-chat')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('daily-brief')), findsOneWidget);
     expect(api.conversationCalls, 1);
     expect(find.text('ASSIGNED SUPERVISORS'), findsNothing);
     expect(find.text('Messages'), findsWidgets);
@@ -909,7 +915,7 @@ void main() {
   });
 
   testWidgets(
-    'logbook wallet stack focuses day cards on scroll with hysteresis',
+    'logbook cards stay calm on scroll, pop on tap or pill, and open pass pager on second tap',
     (tester) async {
       tester.view.physicalSize = const Size(390, 760);
       tester.view.devicePixelRatio = 1;
@@ -982,15 +988,21 @@ void main() {
       await tester.tap(find.byKey(const Key('dock-logbook')));
       await tester.pumpAndSettle();
 
-      // Initially Today (2026-12-08) is active & expanded
+      // Initially Today (2026-12-08) is active & popped
       expect(find.text('Write entry'), findsOneWidget);
+      expect(find.text('View details'), findsNothing);
 
-      // Drag down through the wallet stack to shift focus toward later days
+      // Scrolling down & back up must NOT change which card is popped
       await tester.drag(find.byType(ListView).first, const Offset(0, -350));
       await tester.pumpAndSettle();
-
-      // Scroll back up to the top so first card (2026-12-07) takes focus
       await tester.drag(find.byType(ListView).first, const Offset(0, 350));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Write entry'), findsOneWidget);
+      expect(find.text('View details'), findsNothing);
+
+      // First tap on collapsed Monday pops it manually
+      await tester.tap(find.byKey(const ValueKey('logbook-day-2026-12-07')));
       await tester.pumpAndSettle();
 
       expect(
@@ -998,6 +1010,11 @@ void main() {
         findsAtLeastNWidgets(1),
       );
       expect(find.text('View details'), findsOneWidget);
+
+      // Second tap on popped Monday opens expanded Pass Pager modal
+      await tester.tap(find.byKey(const ValueKey('logbook-day-2026-12-07')));
+      await tester.pumpAndSettle();
+      expect(find.text('Back'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -1576,7 +1593,7 @@ void main() {
       await tester.tap(find.byKey(const Key('calendar-view-Strip')));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('daily-brief')), findsNothing);
+      expect(find.byKey(const Key('daily-brief')), findsOneWidget);
       expect(find.text('No images for this day'), findsNothing);
       expect(find.byKey(const Key('calendar-daily-schedule')), findsOneWidget);
       expect(find.byKey(const Key('calendar-note-field')), findsNothing);
@@ -2417,24 +2434,181 @@ void main() {
       expect(uuidV4.hasMatch(api.sentClientMessageIds.last), isTrue);
       expect(find.text('Fresh UUID chat message'), findsOneWidget);
 
-      expect(
-        find.byKey(const Key('messages-header-subtitle')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const Key('messages-contact-toggle')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const Key('messages-header-subtitle')), findsOneWidget);
+      expect(find.byKey(const Key('messages-contact-toggle')), findsOneWidget);
       tester.view.viewInsets = const FakeViewPadding(bottom: 336);
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('messages-header-subtitle')), findsNothing);
-      expect(
-        find.byKey(const Key('messages-contact-toggle')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const Key('daily-brief')), findsNothing);
+      expect(find.byKey(const Key('messages-contact-toggle')), findsOneWidget);
       expect(find.byKey(const Key('messages-contact-info')), findsOneWidget);
       expect(find.byKey(const Key('message-input')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'logbook floating day pill bar tracks user working days and jumps to selected day card',
+    (tester) async {
+      tester.view.physicalSize = const Size(430, 932);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final api = _FakeMobileApi()
+        ..plannerResponse = {
+          'start_date': '2026-12-07',
+          'total_weeks': 1,
+          'working_days': [1, 2, 3, 4, 5],
+          'weeks': [
+            {
+              'number': 1,
+              'start': '2026-12-07',
+              'end': '2026-12-13',
+              'required': 5,
+              'done': 1,
+              'missing': 1,
+              'percent': 20,
+              'status': 'current',
+              'is_current': true,
+              'days': [
+                {
+                  'date': '2026-12-07',
+                  'state': 'done',
+                  'extra': false,
+                  'entry_ids': [1],
+                },
+                {
+                  'date': '2026-12-08',
+                  'state': 'today',
+                  'extra': false,
+                  'entry_ids': <int>[],
+                },
+                {
+                  'date': '2026-12-09',
+                  'state': 'missing',
+                  'extra': false,
+                  'entry_ids': <int>[],
+                },
+                {
+                  'date': '2026-12-10',
+                  'state': 'upcoming',
+                  'extra': false,
+                  'entry_ids': <int>[],
+                },
+                {
+                  'date': '2026-12-11',
+                  'state': 'upcoming',
+                  'extra': false,
+                  'entry_ids': <int>[],
+                },
+              ],
+            },
+          ],
+        };
+      api.createdEntries.add({
+        'id': 1,
+        'date': '2026-12-07',
+        'description': 'Implemented REST validation.',
+        'supervisor_status': 'validated',
+        'week': 1,
+        'editable': true,
+        'attachments': <JsonMap>[],
+      });
+
+      await tester.pumpWidget(_appWithShell(api));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('dock-logbook')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('logbook-day-pill-bar')), findsOneWidget);
+      for (final dayKey in [
+        '2026-12-07',
+        '2026-12-08',
+        '2026-12-09',
+        '2026-12-10',
+        '2026-12-11',
+      ]) {
+        expect(
+          find.byKey(ValueKey('logbook-day-pill-$dayKey')),
+          findsOneWidget,
+        );
+      }
+
+      await tester.tap(
+        find.byKey(const ValueKey('logbook-day-pill-2026-12-09')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Add late entry'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('logbook-day-pill-2026-12-08')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Write entry'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'messages keep latest chat visible above keyboard and dismiss keyboard on background tap',
+    (tester) async {
+      tester.view.physicalSize = const Size(428, 926);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetViewInsets);
+
+      final api = _FakeMobileApi();
+      for (var i = 1; i <= 18; i++) {
+        api.conversationMessages.add({
+          'message': 'Message number $i',
+          'sender_type': i.isEven
+              ? r'App\Models\Student'
+              : r'App\Models\Lecturer',
+          'sender_id': i.isEven ? 7 : 1,
+          'created_at': '2026-12-15 09:${i.toString().padLeft(2, '0')}:00',
+        });
+      }
+
+      await tester.pumpWidget(_appWithShell(api));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('dock-chat')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('message-input')));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+      await tester.pumpAndSettle();
+
+      final scrollFinder = find.descendant(
+        of: find.byKey(const Key('messages-thread-0')),
+        matching: find.byType(Scrollable),
+      );
+      final scrollableState = tester.state<ScrollableState>(scrollFinder);
+      expect(
+        scrollableState.position.maxScrollExtent -
+            scrollableState.position.pixels,
+        lessThanOrEqualTo(4),
+      );
+      expect(find.text('Message number 18'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('messages-dismiss-area')));
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      final textField = tester.widget<TextField>(
+        find.byKey(const Key('message-input')),
+      );
+      expect(textField.focusNode?.hasFocus, isFalse);
+
+      final beforeSlowScroll = scrollableState.position.maxScrollExtent;
+      await tester.timedDrag(
+        find.byKey(const Key('messages-thread-0')),
+        const Offset(0, 55),
+        const Duration(milliseconds: 500),
+      );
+      await tester.pumpAndSettle();
+      expect(scrollableState.position.pixels, lessThan(beforeSlowScroll - 25));
       expect(tester.takeException(), isNull);
     },
   );

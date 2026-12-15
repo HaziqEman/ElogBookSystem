@@ -310,7 +310,23 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
                     _fabPos.value.dx.clamp(_dragClampPadding, maxLeft).toDouble(),
                     _fabPos.value.dy.clamp(topMin, maxTop).toDouble(),
                   );
-                  if (clamped != _fabPos.value) _fabPos.value = clamped;
+                  if (clamped != _fabPos.value) {
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (!mounted ||
+                          _dragging.value ||
+                          _springXController.isAnimating ||
+                          _springYController.isAnimating) {
+                        return;
+                      }
+                      final next = Offset(
+                        _fabPos.value.dx
+                            .clamp(_dragClampPadding, maxLeft)
+                            .toDouble(),
+                        _fabPos.value.dy.clamp(topMin, maxTop).toDouble(),
+                      );
+                      if (next != _fabPos.value) _fabPos.value = next;
+                    });
+                  }
                 }
                 final outerRadius = _dockedLeft
                     ? const BorderRadius.horizontal(
@@ -326,11 +342,20 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
                   children: [
                     ValueListenableBuilder<Offset>(
                       valueListenable: _fabPos,
-                      builder: (context, pos, child) => Positioned(
-                        left: 0,
-                        top: 0,
-                        child: Transform.translate(offset: pos, child: child),
-                      ),
+                      builder: (context, pos, child) {
+                        final rendered = Offset(
+                          pos.dx.clamp(_dragClampPadding, maxLeft).toDouble(),
+                          pos.dy.clamp(topMin, maxTop).toDouble(),
+                        );
+                        return Positioned(
+                          left: 0,
+                          top: 0,
+                          child: Transform.translate(
+                            offset: rendered,
+                            child: child,
+                          ),
+                        );
+                      },
                       child: RepaintBoundary(
                         child: GestureDetector(
                           key: const Key('daily-brief-drag-handle'),
