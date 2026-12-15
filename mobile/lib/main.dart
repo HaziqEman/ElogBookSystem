@@ -760,7 +760,10 @@ class _StudentShellState extends State<StudentShell>
         'check_out': null,
       };
     } else if (currentAtt != null) {
-      nextDashboard['attendance'] = {...currentAtt, 'check_out': nowIso};
+      nextDashboard['attendance'] = {
+        ...currentAtt,
+        'check_out': nowIso,
+      };
     }
     setState(() => _dashboard = nextDashboard);
 
