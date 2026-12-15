@@ -1227,8 +1227,17 @@ void main() {
       expect(find.text('Submitted logbook entry · Week 8'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      // Open the persistent Daily Brief popover from the shell FAB.
-      await tester.tap(find.byKey(const Key('daily-brief')));
+      // Move the floating Daily Brief button without opening it.
+      final dailyBriefButton = find.byKey(const Key('daily-brief'));
+      final originalButtonPosition = tester.getCenter(dailyBriefButton);
+      await tester.drag(dailyBriefButton, const Offset(-90, -120));
+      await tester.pumpAndSettle();
+      final movedButtonPosition = tester.getCenter(dailyBriefButton);
+      expect(movedButtonPosition.dx, lessThan(originalButtonPosition.dx));
+      expect(movedButtonPosition.dy, lessThan(originalButtonPosition.dy));
+
+      // Open the persistent Daily Brief popover from the moved button.
+      await tester.tap(dailyBriefButton);
       await tester.pumpAndSettle();
       expect(find.text('YOUR DAILY BRIEF'), findsOneWidget);
       expect(find.text('Tasks to complete'), findsOneWidget);
