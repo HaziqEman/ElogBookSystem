@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
@@ -138,7 +139,8 @@ class StudentShell extends StatefulWidget {
   State<StudentShell> createState() => _StudentShellState();
 }
 
-class _StudentShellState extends State<StudentShell> {
+class _StudentShellState extends State<StudentShell>
+    with WidgetsBindingObserver {
   int _selectedTab = 2;
   int _tabTapEpoch = 0;
   final List<bool> _tabVisited = [false, false, true, false, false];
@@ -152,17 +154,27 @@ class _StudentShellState extends State<StudentShell> {
   JsonMap _dashboard = {};
   JsonMap _attendance = {};
   bool _loading = true;
+  bool _refreshingAttendance = false;
   Object? _loadError;
   final ValueNotifier<int> _calendarSyncVersion = ValueNotifier<int>(0);
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _refresh();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshAttendance());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _calendarSyncVersion.dispose();
     super.dispose();
   }
@@ -347,6 +359,34 @@ class _StudentShellState extends State<StudentShell> {
       _tabTapEpoch++;
       _tabVisited[index] = true;
     });
+    if (index == 3) unawaited(_refreshAttendance());
+  }
+
+  Future<void> _refreshAttendance() async {
+    if (_loading || _refreshingAttendance) return;
+    _refreshingAttendance = true;
+
+    try {
+      final results = await Future.wait<JsonMap>([
+        widget.api.dashboard(),
+        widget.api.attendance(),
+      ]);
+      if (!mounted) return;
+
+      setState(() {
+        _dashboard = results[0];
+        _attendance = results[1];
+      });
+    } catch (_) {
+      if (mounted) {
+        _showRetrySnackBar(
+          'Attendance could not be refreshed. Pull down to try again.',
+          () => unawaited(_refreshAttendance()),
+        );
+      }
+    } finally {
+      _refreshingAttendance = false;
+    }
   }
 
   @override
@@ -546,6 +586,7 @@ class _StudentShellState extends State<StudentShell> {
         clockedIn: isClockedIn,
         onClockChange: _clockChange,
         onOpenLeave: _showDayOff,
+        onRefresh: _refreshAttendance,
       ),
       MessagesScreen(api: widget.api, studentId: widget.student['id'] as int),
     ];
@@ -598,77 +639,77 @@ class _StudentShellState extends State<StudentShell> {
                             ? 0
                             : MediaQuery.paddingOf(context).bottom + 82,
                       ),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: List.generate(pages.length, (index) {
-                        final active = index == _selectedTab;
-                        return Offstage(
-                          offstage: !active,
-                          child: IgnorePointer(
-                            ignoring: !active,
-                            child: TickerMode(
-                              enabled: active,
-                              child: AnimatedOpacity(
-                                opacity: active ? 1 : 0,
-                                duration: const Duration(milliseconds: 200),
-                                curve: Curves.easeOutCubic,
-                                child: AnimatedSlide(
-                                  offset: active
-                                      ? Offset.zero
-                                      : const Offset(0, 0.015),
-                                  duration: const Duration(milliseconds: 220),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: List.generate(pages.length, (index) {
+                          final active = index == _selectedTab;
+                          return Offstage(
+                            offstage: !active,
+                            child: IgnorePointer(
+                              ignoring: !active,
+                              child: TickerMode(
+                                enabled: active,
+                                child: AnimatedOpacity(
+                                  opacity: active ? 1 : 0,
+                                  duration: const Duration(milliseconds: 200),
                                   curve: Curves.easeOutCubic,
-                                  child: _tabVisited[index]
-                                      ? pages[index]
-                                      : const SizedBox.shrink(),
+                                  child: AnimatedSlide(
+                                    offset: active
+                                        ? Offset.zero
+                                        : const Offset(0, 0.015),
+                                    duration: const Duration(milliseconds: 220),
+                                    curve: Curves.easeOutCubic,
+                                    child: _tabVisited[index]
+                                        ? pages[index]
+                                        : const SizedBox.shrink(),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        );
-                      }),
+                          );
+                        }),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (_selectedTab != 1)
+                DailyBriefOverlay(
+                  tasks: deadlines,
+                  missingDays: missingDays,
+                  todayEntryDone: todayEntryDone,
+                  onToggleTask: _taskToggle,
+                  onMarkAllComplete: _markAllTasksComplete,
+                  onOpenLogbook: () => _selectTab(0),
+                  onAddLateEntry: () {
+                    _selectTab(0);
+                    _createEntry(
+                      initialDate: oldestMissingDay?.date,
+                      initialWeek: oldestMissingWeek,
+                    );
+                  },
+                  bottomOffset: MediaQuery.paddingOf(context).bottom + 92,
+                ),
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: MediaQuery.paddingOf(context).bottom + 14,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 396),
+                    child: _FloatingDock(
+                      selectedIndex: _selectedTab,
+                      tapEpoch: _tabTapEpoch,
+                      unreadCount: unreadCount,
+                      onSelect: _selectTab,
                     ),
                   ),
                 ),
-              ],
-            ),
-            if (_selectedTab != 1)
-              DailyBriefOverlay(
-                tasks: deadlines,
-                missingDays: missingDays,
-                todayEntryDone: todayEntryDone,
-                onToggleTask: _taskToggle,
-                onMarkAllComplete: _markAllTasksComplete,
-                onOpenLogbook: () => _selectTab(0),
-                onAddLateEntry: () {
-                  _selectTab(0);
-                  _createEntry(
-                    initialDate: oldestMissingDay?.date,
-                    initialWeek: oldestMissingWeek,
-                  );
-                },
-                bottomOffset: MediaQuery.paddingOf(context).bottom + 92,
               ),
-            Positioned(
-              left: 16,
-              right: 16,
-              bottom: MediaQuery.paddingOf(context).bottom + 14,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 396),
-                  child: _FloatingDock(
-                    selectedIndex: _selectedTab,
-                    tapEpoch: _tabTapEpoch,
-                    unreadCount: unreadCount,
-                    onSelect: _selectTab,
-                  ),
-                ),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
-    ),
     );
   }
 

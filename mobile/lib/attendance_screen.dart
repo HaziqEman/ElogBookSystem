@@ -34,6 +34,7 @@ class AttendanceScreen extends StatefulWidget {
     required this.data,
     required this.clockedIn,
     required this.onClockChange,
+    required this.onRefresh,
     this.onOpenLeave,
     super.key,
   });
@@ -41,8 +42,9 @@ class AttendanceScreen extends StatefulWidget {
   final Map<String, dynamic> data;
   final bool clockedIn;
   final Future<void> Function(bool, {String workMode}) onClockChange;
+  final Future<void> Function() onRefresh;
   final Future<void> Function({DateTime? initialDate, String? initialType})?
-      onOpenLeave;
+  onOpenLeave;
 
   @override
   State<AttendanceScreen> createState() => _AttendanceScreenState();
@@ -183,129 +185,134 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         ? baseMinutes + _elapsed.inMinutes
         : baseMinutes;
 
-    return ListView(
-      key: const PageStorageKey('attendance'),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 132),
-      children: [
-        _AttendanceHeroCard(
-          todayRecord: todayRecord,
-          clockedIn: widget.clockedIn,
-          workMode: _workMode,
-          elapsed: _elapsed,
-          onSelectMode: (mode) => setState(() => _workMode = mode),
-          onOpenLeave: () => _openLeaveSheet(date: DateTime.now(), type: 'MC'),
-          onClockAction: () {
-            final clockingOut = widget.clockedIn;
-            widget.onClockChange(!clockingOut, workMode: _workMode);
-            ScaffoldMessenger.of(context)
-              ..hideCurrentSnackBar()
-              ..showSnackBar(
-                SnackBar(
-                  content: Text(
-                    clockingOut ? 'Saving clock-out…' : 'Saving clock-in…',
+    return RefreshIndicator(
+      onRefresh: widget.onRefresh,
+      color: _blue,
+      child: ListView(
+        key: const PageStorageKey('attendance'),
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 132),
+        children: [
+          _AttendanceHeroCard(
+            todayRecord: todayRecord,
+            clockedIn: widget.clockedIn,
+            workMode: _workMode,
+            elapsed: _elapsed,
+            onSelectMode: (mode) => setState(() => _workMode = mode),
+            onOpenLeave: () => _openLeaveSheet(date: DateTime.now(), type: 'MC'),
+            onClockAction: () {
+              final clockingOut = widget.clockedIn;
+              widget.onClockChange(!clockingOut, workMode: _workMode);
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      clockingOut ? 'Saving clock-out…' : 'Saving clock-in…',
+                    ),
+                    behavior: SnackBarBehavior.floating,
+                    duration: const Duration(seconds: 2),
                   ),
-                  behavior: SnackBarBehavior.floating,
-                  duration: const Duration(seconds: 2),
-                ),
-              );
-          },
-        ),
-        const SizedBox(height: 14),
-        _AttendanceKpiGrid(
-          presentCount: presentCount,
-          totalMinutes: totalMinutes,
-          leaveCount: leaveCount,
-          missedCount: missedCount,
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Attendance log',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: _ink,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            Text(
-              '${filteredRecords.length} ${filteredRecords.length == 1 ? 'record' : 'records'}',
-              style: const TextStyle(
-                color: _mute,
-                fontSize: 11.5,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        SizedBox(
-          height: 34,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: 4,
-            separatorBuilder: (_, _) => const SizedBox(width: 6),
-            itemBuilder: (context, index) {
-              const filters = ['All', 'Present', 'Missed', 'Leave'];
-              final filter = filters[index];
-              return _AttendanceFilterChip(
-                key: Key('attendance-filter-$filter'),
-                label: filter,
-                selected: _filter == filter,
-                onTap: () => setState(() => _filter = filter),
-              );
+                );
             },
           ),
-        ),
-        const SizedBox(height: 10),
-        if (filteredRecords.isEmpty)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-            decoration: BoxDecoration(
-              color: _surfaceLow,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: _line.withValues(alpha: 0.5)),
-            ),
-            child: const Text(
-              'No attendance records for this period.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: _mute, fontSize: 13),
-            ),
-          )
-        else
-          for (var index = 0; index < filteredRecords.length; index++) ...[
-            Builder(
-              builder: (context) {
-                final record = Map<String, dynamic>.from(
-                  filteredRecords[index] as Map,
-                );
-                final dateStr = record['date'] as String? ?? 'Unknown date';
-                final expanded = _expandedDate == dateStr;
-                return _AttendanceRecordCard(
-                  record: record,
-                  expanded: expanded,
-                  onTapMissed: () {
-                    setState(() {
-                      _expandedDate = expanded ? null : dateStr;
-                    });
-                  },
-                  onSubmitCorrection: (type) {
-                    setState(() => _expandedDate = null);
-                    _openLeaveSheet(
-                      date: _parseDate(dateStr) ?? DateTime.now(),
-                      type: type,
-                    );
-                  },
+          const SizedBox(height: 14),
+          _AttendanceKpiGrid(
+            presentCount: presentCount,
+            totalMinutes: totalMinutes,
+            leaveCount: leaveCount,
+            missedCount: missedCount,
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Attendance log',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: _ink,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Text(
+                '${filteredRecords.length} ${filteredRecords.length == 1 ? 'record' : 'records'}',
+                style: const TextStyle(
+                  color: _mute,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 34,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: 4,
+              separatorBuilder: (_, _) => const SizedBox(width: 6),
+              itemBuilder: (context, index) {
+                const filters = ['All', 'Present', 'Missed', 'Leave'];
+                final filter = filters[index];
+                return _AttendanceFilterChip(
+                  key: Key('attendance-filter-$filter'),
+                  label: filter,
+                  selected: _filter == filter,
+                  onTap: () => setState(() => _filter = filter),
                 );
               },
             ),
+          ),
+          const SizedBox(height: 10),
+          if (filteredRecords.isEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+              decoration: BoxDecoration(
+                color: _surfaceLow,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: _line.withValues(alpha: 0.5)),
+              ),
+              child: const Text(
+                'No attendance records for this period.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: _mute, fontSize: 13),
+              ),
+            )
+          else
+            for (var index = 0; index < filteredRecords.length; index++) ...[
+              Builder(
+                builder: (context) {
+                  final record = Map<String, dynamic>.from(
+                    filteredRecords[index] as Map,
+                  );
+                  final dateStr = record['date'] as String? ?? 'Unknown date';
+                  final expanded = _expandedDate == dateStr;
+                  return _AttendanceRecordCard(
+                    record: record,
+                    expanded: expanded,
+                    onTapMissed: () {
+                      setState(() {
+                        _expandedDate = expanded ? null : dateStr;
+                      });
+                    },
+                    onSubmitCorrection: (type) {
+                      setState(() => _expandedDate = null);
+                      _openLeaveSheet(
+                        date: _parseDate(dateStr) ?? DateTime.now(),
+                        type: type,
+                      );
+                    },
+                  );
+                },
+              ),
             if (index != filteredRecords.length - 1) const SizedBox(height: 8),
-          ],
-      ],
+            ],
+        ],
+      ),
     );
   }
 }
