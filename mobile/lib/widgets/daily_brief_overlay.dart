@@ -35,6 +35,7 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay> {
   bool _isOpen = false;
   bool _overdueExpanded = true;
   _DailyBriefFilter _filter = _DailyBriefFilter.all;
+  Offset? _buttonPosition;
 
   int get _remaining =>
       widget.tasks.where((task) => task['done'] != true).length;
@@ -129,86 +130,142 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay> {
             ),
           ),
         ),
-        Positioned(
-          right: 16,
-          bottom: widget.bottomOffset,
-          child: TweenAnimationBuilder<double>(
-            key: ValueKey('daily-brief-pulse-$badgeCount'),
-            tween: Tween<double>(
-              begin: badgeCount > 0 && !_isOpen ? 0.92 : 1,
-              end: 1,
-            ),
-            duration: const Duration(milliseconds: 420),
-            curve: Curves.easeOutBack,
-            builder: (context, scale, child) =>
-                Transform.scale(scale: scale, child: child),
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Material(
-                  color: const Color(0xFF0058BC),
-                  elevation: 8,
-                  shadowColor: const Color(0xFF0058BC).withValues(alpha: 0.35),
-                  shape: ContinuousRectangleBorder(
-                    borderRadius: BorderRadius.circular(30),
-                  ),
-                  child: InkWell(
-                    key: const Key('daily-brief'),
-                    customBorder: ContinuousRectangleBorder(
-                      borderRadius: BorderRadius.circular(30),
-                    ),
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      setState(() => _isOpen = !_isOpen);
-                    },
-                    child: SizedBox(
-                      width: 56,
-                      height: 56,
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 200),
-                        child: Icon(
-                          _isOpen
-                              ? Icons.close_rounded
-                              : Icons.checklist_rounded,
-                          key: ValueKey(_isOpen),
-                          color: Colors.white,
-                          size: 26,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                if (badgeCount > 0 && !_isOpen)
+        Positioned.fill(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              const minPosition = 8.0;
+              final maxLeft = (constraints.maxWidth - 64)
+                  .clamp(minPosition, double.infinity)
+                  .toDouble();
+              final maxTop =
+                  (constraints.maxHeight -
+                          MediaQuery.paddingOf(context).bottom -
+                          64)
+                      .clamp(minPosition, double.infinity)
+                      .toDouble();
+              final initialPosition = Offset(
+                (constraints.maxWidth - 72)
+                    .clamp(minPosition, maxLeft)
+                    .toDouble(),
+                (constraints.maxHeight - widget.bottomOffset - 56)
+                    .clamp(minPosition, maxTop)
+                    .toDouble(),
+              );
+              final buttonPosition = Offset(
+                (_buttonPosition?.dx ?? initialPosition.dx)
+                    .clamp(minPosition, maxLeft)
+                    .toDouble(),
+                (_buttonPosition?.dy ?? initialPosition.dy)
+                    .clamp(minPosition, maxTop)
+                    .toDouble(),
+              );
+
+              return Stack(
+                children: [
                   Positioned(
-                    top: -5,
-                    left: -5,
-                    child: Container(
-                      constraints: const BoxConstraints(
-                        minWidth: 22,
-                        minHeight: 22,
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFBA1A1A),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: Colors.white, width: 2),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        '$badgeCount',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
+                    left: buttonPosition.dx,
+                    top: buttonPosition.dy,
+                    child: GestureDetector(
+                      key: const Key('daily-brief-drag-handle'),
+                      onPanUpdate: (details) {
+                        setState(() {
+                          _buttonPosition = Offset(
+                            (buttonPosition.dx + details.delta.dx)
+                                .clamp(minPosition, maxLeft)
+                                .toDouble(),
+                            (buttonPosition.dy + details.delta.dy)
+                                .clamp(minPosition, maxTop)
+                                .toDouble(),
+                          );
+                        });
+                      },
+                      child: TweenAnimationBuilder<double>(
+                        key: ValueKey('daily-brief-pulse-$badgeCount'),
+                        tween: Tween<double>(
+                          begin: badgeCount > 0 && !_isOpen ? 0.92 : 1,
+                          end: 1,
+                        ),
+                        duration: const Duration(milliseconds: 420),
+                        curve: Curves.easeOutBack,
+                        builder: (context, scale, child) =>
+                            Transform.scale(scale: scale, child: child),
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Material(
+                              color: const Color(0xFF0058BC),
+                              elevation: 8,
+                              shadowColor: const Color(0xFF0058BC)
+                                  .withValues(alpha: 0.35),
+                              shape: ContinuousRectangleBorder(
+                                borderRadius: BorderRadius.circular(30),
+                              ),
+                              child: InkWell(
+                                key: const Key('daily-brief'),
+                                customBorder: ContinuousRectangleBorder(
+                                  borderRadius: BorderRadius.circular(30),
+                                ),
+                                onTap: () {
+                                  HapticFeedback.lightImpact();
+                                  setState(() => _isOpen = !_isOpen);
+                                },
+                                child: SizedBox(
+                                  width: 56,
+                                  height: 56,
+                                  child: AnimatedSwitcher(
+                                    duration: const Duration(milliseconds: 200),
+                                    child: Icon(
+                                      _isOpen
+                                          ? Icons.close_rounded
+                                          : Icons.checklist_rounded,
+                                      key: ValueKey(_isOpen),
+                                      color: Colors.white,
+                                      size: 26,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (badgeCount > 0 && !_isOpen)
+                              Positioned(
+                                top: -5,
+                                left: -5,
+                                child: Container(
+                                  constraints: const BoxConstraints(
+                                    minWidth: 22,
+                                    minHeight: 22,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFBA1A1A),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: Colors.white,
+                                      width: 2,
+                                    ),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    '$badgeCount',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     ),
                   ),
-              ],
-            ),
+                ],
+              );
+            },
           ),
         ),
       ],
