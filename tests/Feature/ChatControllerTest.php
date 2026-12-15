@@ -13,6 +13,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class ChatControllerTest extends TestCase
@@ -40,6 +41,30 @@ class ChatControllerTest extends TestCase
             'message' => 'Hello there.',
         ]);
         Event::assertDispatched(MessageSent::class);
+    }
+
+    public function test_retrying_a_message_with_the_same_client_id_does_not_create_a_duplicate(): void
+    {
+        [$student, , $conversation] = $this->createConversation();
+        Event::fake([MessageSent::class]);
+        $clientMessageId = (string) Str::uuid();
+        $payload = [
+            'message' => 'This message should only be saved once.',
+            'client_message_id' => $clientMessageId,
+        ];
+        $url = '/chat/student/conversations/'.$conversation->conversation_id.'/messages';
+
+        $first = $this->actingAs($student, 'student')
+            ->postJson($url, $payload)
+            ->assertCreated();
+        $messageId = $first->json('message.message_id');
+
+        $this->postJson($url, $payload)
+            ->assertOk()
+            ->assertJsonPath('message.message_id', $messageId);
+
+        $this->assertDatabaseCount('messages', 1);
+        Event::assertDispatchedTimes(MessageSent::class, 1);
     }
 
     public function test_lecturer_can_send_a_dashboard_contact_message_to_an_assigned_student(): void

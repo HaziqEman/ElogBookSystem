@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Student;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Student\StoreStudentTodoRequest;
+use App\Models\CalendarScheduleItem;
 use App\Models\Todo;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
 
 class StudentTodoController extends Controller
@@ -45,6 +47,33 @@ class StudentTodoController extends Controller
         $todo->save();
 
         return $this->reply($request, true, $todo->is_done ? 'Task done.' : 'Task moved back to open.');
+    }
+
+    public function update(StoreStudentTodoRequest $request, $id)
+    {
+        $todo = Todo::where('student_id', $this->student()->student_id)
+            ->where('todo_id', $id)
+            ->firstOrFail();
+
+        if ($todo->isAssigned()) {
+            return $this->reply($request, false, 'This task was assigned by your supervisor, so only they can edit it.', 403);
+        }
+
+        $data = $request->validated();
+        DB::transaction(function () use ($data, $todo): void {
+            $todo->update([
+                'title' => trim($data['title']),
+                'due_date' => $data['due_date'] ?? null,
+            ]);
+            $scheduleUpdate = ['title' => $todo->title];
+            if ($todo->due_date !== null) {
+                $scheduleUpdate['scheduled_date'] = $todo->due_date->toDateString();
+            }
+            CalendarScheduleItem::where('todo_id', $todo->todo_id)
+                ->update($scheduleUpdate);
+        });
+
+        return $this->reply($request, true, 'Task updated.');
     }
 
     public function destroy(Request $request, $id)

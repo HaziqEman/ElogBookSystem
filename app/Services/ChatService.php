@@ -10,6 +10,7 @@ use App\Models\Lecturer;
 use App\Models\Message;
 use App\Models\Student;
 use App\Models\Supervisor;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -32,6 +33,20 @@ class ChatService
     {
         $text = trim((string) $request->input('message', ''));
         $file = $request->file('attachment');
+        $clientMessageId = $request->input('client_message_id');
+
+        if ($clientMessageId) {
+            $existing = Message::query()
+                ->where('conversation_id', $conversation->conversation_id)
+                ->where('sender_type', $participant['type'])
+                ->where('sender_id', $participant['id'])
+                ->where('client_message_id', $clientMessageId)
+                ->first();
+
+            if ($existing) {
+                return response()->json(['message' => $existing->toChatPayload()]);
+            }
+        }
 
         if ($text === '' && ! $file) {
             return response()->json(['message' => 'Type a message or attach a file.'], 422);
@@ -43,6 +58,9 @@ class ChatService
             'message' => $text,
             'type' => 'text',
         ];
+        if ($clientMessageId) {
+            $data['client_message_id'] = $clientMessageId;
+        }
 
         if ($file) {
             try {
@@ -65,7 +83,26 @@ class ChatService
             ];
         }
 
-        $message = $conversation->messages()->create($data);
+        try {
+            $message = $conversation->messages()->create($data);
+        } catch (QueryException $exception) {
+            if (! $clientMessageId) {
+                throw $exception;
+            }
+
+            $existing = Message::query()
+                ->where('conversation_id', $conversation->conversation_id)
+                ->where('sender_type', $participant['type'])
+                ->where('sender_id', $participant['id'])
+                ->where('client_message_id', $clientMessageId)
+                ->first();
+
+            if (! $existing) {
+                throw $exception;
+            }
+
+            return response()->json(['message' => $existing->toChatPayload()]);
+        }
 
         // Only the Cloudinary URL goes through Pusher (10 KB event limit).
         broadcast(new MessageSent($message))->toOthers();

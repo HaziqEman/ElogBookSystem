@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
-use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Support\Carbon;
+use Laravel\Sanctum\HasApiTokens;
 
 /**
  * @property int $student_id
@@ -17,16 +19,18 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $phone_no
  * @property string $course
  * @property string|null $internship_role
- * @property \Illuminate\Support\Carbon|null $internship_start
+ * @property Carbon|null $internship_start
  * @property int|null $internship_weeks
  * @property string|null $working_days
  * @property string|null $working_schedule
  * @property-read int|null $logbooks_count
- * @property-read \Illuminate\Support\Carbon|null $logbooks_max_created_at
+ * @property-read Carbon|null $logbooks_max_created_at
  * @property-read array{key: string, label: string, detail: string|null}|null $internship_state
  */
 class Student extends Authenticatable
 {
+    use HasApiTokens;
+
     protected $primaryKey = 'student_id';
 
     protected $fillable = [

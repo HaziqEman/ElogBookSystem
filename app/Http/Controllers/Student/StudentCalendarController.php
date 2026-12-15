@@ -7,6 +7,8 @@ use App\Models\Attachment;
 use App\Models\Attendance;
 use App\Models\CalendarDailyNote;
 use App\Models\CalendarDailyNoteImage;
+use App\Models\CalendarDayPin;
+use App\Models\CalendarScheduleItem;
 use App\Models\Logbook;
 use App\Models\Todo;
 use App\Services\AttachmentStorage;
@@ -62,6 +64,17 @@ class StudentCalendarController extends Controller
             ->get()
             ->keyBy(fn ($note) => $note->note_date->toDateString());
 
+        $scheduleByDate = CalendarScheduleItem::where('student_id', $student->student_id)
+            ->whereBetween('scheduled_date', [$from, $to])
+            ->with(['todo', 'image'])
+            ->get()
+            ->groupBy(fn ($item) => $item->scheduled_date->toDateString());
+
+        $pinsByDate = CalendarDayPin::where('student_id', $student->student_id)
+            ->whereBetween('pin_date', [$from, $to])
+            ->get()
+            ->keyBy(fn ($pin) => $pin->pin_date->toDateString());
+
         $weeklyDeadlinesByDate = [];
         $planner = new WeekPlanner($student, $today);
 
@@ -94,6 +107,25 @@ class StudentCalendarController extends Controller
                 $dailyNote = $notesByDate->get($key);
                 $dayAttendance = $attendanceByDate->get($key);
                 $weeklyDeadline = $weeklyDeadlinesByDate[$key] ?? null;
+                $daySchedule = $scheduleByDate->get($key, collect())
+                    ->sortBy('start_time')
+                    ->map(fn (CalendarScheduleItem $item) => [
+                        'id' => (int) $item->calendar_schedule_item_id,
+                        'kind' => $item->kind,
+                        'title' => $item->title,
+                        'body' => $item->body ?? '',
+                        'start' => substr($item->start_time, 0, 5),
+                        'end' => substr($item->end_time, 0, 5),
+                        'todo_id' => $item->todo?->todo_id,
+                        'done' => (bool) ($item->todo?->is_done ?? false),
+                        'assigned' => $item->todo?->isAssigned() ?? false,
+                        'image' => $item->image ? [
+                            'id' => (int) $item->image->daily_note_image_id,
+                            'name' => $item->image->file_name,
+                            'url' => $item->image->url,
+                        ] : null,
+                    ])->values()->all();
+                $dayPin = $pinsByDate->get($key);
 
                 $week[] = [
                     'date' => $cursor->copy(),
@@ -151,6 +183,11 @@ class StudentCalendarController extends Controller
                             'url' => $image->url,
                             'name' => $image->file_name,
                         ])->values()->all() ?? [],
+                        'pin' => $dayPin ? [
+                            'type' => $dayPin->type,
+                            'image_id' => $dayPin->daily_note_image_id,
+                        ] : null,
+                        'timeline' => $daySchedule,
                         'weekly_deadline' => $weeklyDeadline,
                     ],
                     'weekly_deadline' => $weeklyDeadline,
@@ -174,6 +211,37 @@ class StudentCalendarController extends Controller
         $nextMonth = $month->copy()->addMonthNoOverflow()->format('Y-m');
         $isCurrentMonth = $month->format('Y-m') === $today->format('Y-m');
         $selectedDate = $this->selectedDate($request, $month, $today);
+
+        if ($request->expectsJson()) {
+            $apiWeeks = collect($weeks)->map(fn (array $week) => array_map(
+                fn (array $day) => [
+                    'date' => $day['payload']['date'],
+                    'in_month' => $day['in_month'],
+                    'is_today' => $day['is_today'],
+                    'logs' => $day['payload']['logs'],
+                    'tasks' => $day['payload']['tasks'],
+                    'attendance' => $day['payload']['attendance'],
+                    'note' => [
+                        'body' => $day['payload']['note'],
+                        'images' => $day['payload']['images'],
+                    ],
+                    'pin' => $day['payload']['pin'],
+                    'timeline' => $day['payload']['timeline'],
+                    'weekly_deadline' => $day['payload']['weekly_deadline'],
+                ],
+                $week
+            ));
+
+            return response()->json([
+                'month' => $month->format('Y-m'),
+                'summary' => [
+                    'entries' => $monthLogs,
+                    'days_present' => $monthPresent,
+                    'open_tasks' => $monthTasks,
+                ],
+                'weeks' => $apiWeeks->values(),
+            ]);
+        }
 
         return view('student.calendar', compact(
             'student',
@@ -204,9 +272,35 @@ class StudentCalendarController extends Controller
 
         $student = Auth::guard('student')->user();
         try {
-            $noteService->save($student, $data, $request->file('images', []));
-        } catch (\Throwable) {
+            $note = $noteService->save($student, $data, $request->file('images', []));
+        } catch (\Throwable $exception) {
+            if ($request->expectsJson()) {
+                Log::error('Mobile calendar daily note save failed: '.$exception->getMessage(), [
+                    'student_id' => $student->student_id,
+                    'note_date' => $data['note_date'],
+                    'exception' => $exception,
+                ]);
+
+                return response()->json([
+                    'message' => 'Your daily note or images could not be saved. Please try again.',
+                ], 500);
+            }
+
             return back()->withInput()->with('error', 'Your daily note or images could not be saved. Please try again.');
+        }
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'note' => [
+                    'date' => $note->note_date->toDateString(),
+                    'body' => $note->body,
+                    'images' => $note->images->map(fn ($image) => [
+                        'id' => (int) $image->daily_note_image_id,
+                        'name' => $image->file_name,
+                        'url' => $image->url,
+                    ])->values(),
+                ],
+            ]);
         }
 
         return redirect($this->calendarUrl($data['note_date']))->with('success', 'Daily note saved.');
