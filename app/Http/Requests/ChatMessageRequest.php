@@ -21,6 +21,7 @@ class ChatMessageRequest extends FormRequest
         return [
             'message' => ['nullable', 'string', 'max:1000'],
             'attachment' => ['nullable', 'file', 'max:'.ChatUploader::MAX_KB, 'mimes:'.ChatUploader::ALLOWED],
+            'client_message_id' => ['nullable', 'uuid'],
             'voice' => ['nullable', 'boolean'],
             'duration' => ['nullable', 'integer', 'min:0', 'max:3600'],
         ];

@@ -18,6 +18,7 @@ class Message extends Model
         'conversation_id',
         'sender_type',
         'sender_id',
+        'client_message_id',
         'message',
         'type',
         'clarification_data',
