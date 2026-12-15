@@ -196,27 +196,49 @@ class MobileApi {
     required int conversationId,
     required String message,
     required String clientMessageId,
+    MobileUpload? attachment,
   }) async {
-    if (!_supportsClientMessageId) {
-      return _request(
+    Future<JsonMap> postJson({required bool includeClientId}) => _request(
+      'POST',
+      'messages/$conversationId/messages',
+      body: {
+        'message': message,
+        if (includeClientId) 'client_message_id': clientMessageId,
+      },
+    );
+
+    Future<JsonMap> postMultipart({required bool includeClientId}) async {
+      final file = attachment!;
+      final request = http.MultipartRequest(
         'POST',
-        'messages/$conversationId/messages',
-        body: {'message': message},
+        _uri('messages/$conversationId/messages'),
+      );
+      request.headers.addAll(_headers());
+      request.fields['message'] = message;
+      if (includeClientId) {
+        request.fields['client_message_id'] = clientMessageId;
+      }
+      request.files.add(
+        http.MultipartFile.fromBytes('attachment', file.bytes, filename: file.name),
+      );
+      return _decode(
+        await http.Response.fromStream(await _client.send(request)),
       );
     }
+
+    Future<JsonMap> dispatch({required bool includeClientId}) =>
+        attachment == null
+        ? postJson(includeClientId: includeClientId)
+        : postMultipart(includeClientId: includeClientId);
+
+    if (!_supportsClientMessageId) {
+      return dispatch(includeClientId: false);
+    }
     try {
-      return await _request(
-        'POST',
-        'messages/$conversationId/messages',
-        body: {'message': message, 'client_message_id': clientMessageId},
-      );
+      return await dispatch(includeClientId: true);
     } on MobileApiException catch (error) {
       if (error.statusCode != null && error.statusCode! >= 500) {
-        final response = await _request(
-          'POST',
-          'messages/$conversationId/messages',
-          body: {'message': message},
-        );
+        final response = await dispatch(includeClientId: false);
         _supportsClientMessageId = false;
         return response;
       }
@@ -227,8 +249,57 @@ class MobileApi {
   Future<JsonMap> markMessagesRead(int conversationId) =>
       _request('POST', 'messages/$conversationId/read');
 
-  Future<JsonMap> clockIn(String workMode) =>
-      _request('POST', 'attendance/clock-in', body: {'work_mode': workMode});
+  Future<JsonMap> notifications() => _request('GET', 'notifications');
+
+  Future<JsonMap> markAllNotificationsRead() =>
+      _request('POST', 'notifications/read-all');
+
+  Future<JsonMap> markNotificationRead(int id) =>
+      _request('POST', 'notifications/$id/read');
+
+  Future<JsonMap> dismissNotification(int id) =>
+      _request('DELETE', 'notifications/$id');
+
+  Future<({Uint8List bytes, String filename})> downloadLogbookPdf() async {
+    final request = http.Request('GET', _uri('logbooks/pdf'));
+    request.headers.addAll({
+      ..._headers(),
+      'Accept': 'application/pdf, application/json',
+    });
+    final response = await http.Response.fromStream(
+      await _client.send(request),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      _decode(response);
+    }
+    final disposition = response.headers['content-disposition'] ?? '';
+    final match = RegExp(
+      r'filename="?([^";\n]+)"?',
+      caseSensitive: false,
+    ).firstMatch(disposition);
+    final filename = (match?.group(1)?.trim().isNotEmpty ?? false)
+        ? match!.group(1)!.trim()
+        : 'logbook-export.pdf';
+    return (bytes: response.bodyBytes, filename: filename);
+  }
+
+  Future<JsonMap> clockIn(
+    String workMode, {
+    String? locationStatus,
+    double? latitude,
+    double? longitude,
+    double? accuracy,
+  }) => _request(
+    'POST',
+    'attendance/clock-in',
+    body: {
+      'work_mode': workMode,
+      'location_status': ?locationStatus,
+      'latitude': ?latitude,
+      'longitude': ?longitude,
+      'accuracy': ?accuracy,
+    },
+  );
 
   Future<JsonMap> clockOut() => _request('POST', 'attendance/clock-out');
 

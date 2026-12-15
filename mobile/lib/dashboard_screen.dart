@@ -2,47 +2,116 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'models/logbook_plan.dart';
+import 'services/clock_in_location.dart';
 
-const _bg = Color(0xFFF2F2F7);
-const _card = Colors.white;
-const _surfaceLow = Color(0xFFF7F7FA);
-const _surfaceContainer = Color(0xFFEDEDF2);
-const _surfaceHighest = Color(0xFFDCDCE2);
-const _ink = Color(0xFF1C1C1E);
-const _mute = Color(0xFF636366);
-const _line = Color(0xFFC6C6C8);
-const _blue = Color(0xFF0058BC);
-const _blueContainer = Color(0xFF0070EB);
-const _green = Color(0xFF006E28);
-const _greenContainer = Color(0xFF6FFB85);
-const _purple = Color(0xFF4C4ACA);
-const _red = Color(0xFFBA1A1A);
-const _redContainer = Color(0xFFFFDAD6);
-const _onRedContainer = Color(0xFF93000A);
-const _amber = Color(0xFF9E4700);
-const _amberContainer = Color(0xFFFFE5CC);
+class _DashboardPalette {
+  const _DashboardPalette({
+    required this.isDark,
+    required this.bg,
+    required this.card,
+    required this.surfaceLow,
+    required this.surfaceContainer,
+    required this.ink,
+    required this.mute,
+    required this.line,
+    required this.cardBorder,
+    required this.blue,
+    required this.blueDeep,
+    required this.blueTint,
+    required this.green,
+    required this.greenTint,
+    required this.purple,
+    required this.red,
+    required this.redContainer,
+    required this.onRedContainer,
+    required this.amber,
+    required this.amberSegment,
+  });
 
-const _depthCard = [
-  BoxShadow(color: Color(0x0D0B1C30), blurRadius: 2, offset: Offset(0, 1)),
-  BoxShadow(
-    color: Color(0x120B1C30),
-    blurRadius: 24,
-    spreadRadius: -6,
-    offset: Offset(0, 10),
-  ),
-];
+  final bool isDark;
+  final Color bg;
+  final Color card;
+  final Color surfaceLow;
+  final Color surfaceContainer;
+  final Color ink;
+  final Color mute;
+  final Color line;
+  final Color cardBorder;
+  final Color blue;
+  final Color blueDeep;
+  final Color blueTint;
+  final Color green;
+  final Color greenTint;
+  final Color purple;
+  final Color red;
+  final Color redContainer;
+  final Color onRedContainer;
+  final Color amber;
+  final Color amberSegment;
 
-const _depthFloat = [
-  BoxShadow(color: Color(0x0F0B1C30), blurRadius: 4, offset: Offset(0, 2)),
-  BoxShadow(
-    color: Color(0x1C0B1C30),
-    blurRadius: 34,
-    spreadRadius: -8,
-    offset: Offset(0, 16),
-  ),
-];
+  List<BoxShadow> get cardShadow => isDark
+      ? const []
+      : const [
+          BoxShadow(
+            color: Color(0x0A0B1C30),
+            blurRadius: 10,
+            offset: Offset(0, 2),
+          ),
+        ];
+
+  static _DashboardPalette of(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (isDark) {
+      return const _DashboardPalette(
+        isDark: true,
+        bg: Color(0xFF000000),
+        card: Color(0xFF1C1C1E),
+        surfaceLow: Color(0xFF2C2C2E),
+        surfaceContainer: Color(0xFF2C2C2E),
+        ink: Color(0xFFFFFFFF),
+        mute: Color(0xFFAEAEB2),
+        line: Color(0xFF38383A),
+        cardBorder: Color(0xFF2C2C2E),
+        blue: Color(0xFF0A84FF),
+        blueDeep: Color(0xFF0058BC),
+        blueTint: Color(0x290A84FF),
+        green: Color(0xFF30D158),
+        greenTint: Color(0x2930D158),
+        purple: Color(0xFF7D7AFF),
+        red: Color(0xFFFF453A),
+        redContainer: Color(0xFF3B1618),
+        onRedContainer: Color(0xFFFFB4AB),
+        amber: Color(0xFFFF9F0A),
+        amberSegment: Color(0xFFFF9F0A),
+      );
+    }
+    return const _DashboardPalette(
+      isDark: false,
+      bg: Color(0xFFF2F2F7),
+      card: Colors.white,
+      surfaceLow: Color(0xFFF7F7FA),
+      surfaceContainer: Color(0xFFE9E9EF),
+      ink: Color(0xFF1C1C1E),
+      mute: Color(0xFF636366),
+      line: Color(0xFFC6C6C8),
+      cardBorder: Color(0xFFE5E5EA),
+      blue: Color(0xFF0058BC),
+      blueDeep: Color(0xFF004799),
+      blueTint: Color(0xFFE5F0FF),
+      green: Color(0xFF006E28),
+      greenTint: Color(0xFFE0F5E6),
+      purple: Color(0xFF4C4ACA),
+      red: Color(0xFFBA1A1A),
+      redContainer: Color(0xFFFFDAD6),
+      onRedContainer: Color(0xFF93000A),
+      amber: Color(0xFF9E4700),
+      amberSegment: Color(0xFFD97706),
+    );
+  }
+}
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({
@@ -62,6 +131,10 @@ class DashboardScreen extends StatefulWidget {
     required this.onLeave,
     this.plan,
     this.onCreateAi,
+    this.onNotificationsTap,
+    this.onProfileTap,
+    this.profileInitial = 'S',
+    this.unreadCount = 0,
     super.key,
   });
 
@@ -81,6 +154,10 @@ class DashboardScreen extends StatefulWidget {
   final VoidCallback onViewAttendance;
   final VoidCallback onLeave;
   final LogbookPlan? plan;
+  final VoidCallback? onNotificationsTap;
+  final VoidCallback? onProfileTap;
+  final String profileInitial;
+  final int unreadCount;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -88,7 +165,6 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   String _workMode = 'Workplace';
-  bool _modeMenuOpen = false;
   bool _showRecentActivities = false;
   Timer? _shiftTimer;
   Duration _elapsed = Duration.zero;
@@ -107,7 +183,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       _syncWorkModeFromAttendance();
     }
     if (oldWidget.clockedIn != widget.clockedIn ||
-        oldWidget.attendance?['check_in'] != widget.attendance?['check_in']) {
+        oldWidget.attendance?['check_in'] != widget.attendance?['check_in'] ||
+        oldWidget.attendance?['check_in_iso'] !=
+            widget.attendance?['check_in_iso']) {
       _syncShiftTimer();
     }
   }
@@ -134,46 +212,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
       return;
     }
 
-    _elapsed = _computeElapsed(widget.attendance?['check_in'] as String?);
+    _elapsed = _computeElapsed();
     _shiftTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() {
-        _elapsed = _computeElapsed(widget.attendance?['check_in'] as String?);
+        _elapsed = _computeElapsed();
       });
     });
   }
 
-  Duration _computeElapsed(String? checkInRaw) {
-    if (checkInRaw == null || checkInRaw.trim().isEmpty) {
-      return _elapsed + const Duration(seconds: 1);
-    }
-    final now = DateTime.now();
-    final parsedFull = DateTime.tryParse(checkInRaw.trim());
-    if (parsedFull != null) {
-      final diff = now.difference(parsedFull);
-      return diff.isNegative ? Duration.zero : diff;
-    }
-
-    final match = RegExp(r'^(\d{1,2}):(\d{2})(?::(\d{2}))?')
-        .firstMatch(checkInRaw.trim());
-    if (match != null) {
-      final hour = int.tryParse(match.group(1) ?? '') ?? 0;
-      final minute = int.tryParse(match.group(2) ?? '') ?? 0;
-      final second = int.tryParse(match.group(3) ?? '') ?? 0;
-      final start = DateTime(
-        now.year,
-        now.month,
-        now.day,
-        hour,
-        minute,
-        second,
-      );
-      final diff = now.difference(start);
-      return diff.isNegative ? Duration.zero : diff;
-    }
-
-    return _elapsed + const Duration(seconds: 1);
-  }
+  Duration _computeElapsed() => computeShiftElapsed(
+    checkInIso: widget.attendance?['check_in_iso'] as String?,
+    checkInRaw: widget.attendance?['check_in'] as String?,
+    currentElapsed: _elapsed,
+  );
 
   LogbookWeek? _currentWeek() {
     final weeks = widget.plan?.weeks ?? const <LogbookWeek>[];
@@ -203,6 +255,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = _DashboardPalette.of(context);
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
     final currentWeek = _currentWeek();
     final currentWeekNumber =
         currentWeek?.number ?? _fallbackWeekNumber(DateTime.now());
@@ -213,266 +267,556 @@ class _DashboardScreenState extends State<DashboardScreen> {
         : (widget.plan?.workingDays.isNotEmpty == true
               ? widget.plan!.workingDays.length
               : 5);
-    final openTasks = (widget.stats['open_tasks'] as num? ?? 0).toInt();
-    final overdueTasks = (widget.stats['overdue_tasks'] as num? ?? 0).toInt();
-    final unreadMessages = (widget.stats['unread_messages'] as num? ?? 0)
-        .toInt();
+    final missingDaysCount =
+        widget.plan?.weeks
+            .expand((week) => week.days)
+            .where((day) => day.state == 'missing')
+            .length ??
+        0;
     final totalEntries = (widget.stats['logbooks'] as num? ?? 0).toInt();
+    final entriesWithFeedback =
+        (widget.stats['entries_with_feedback'] as num? ?? 0).toInt();
     final daysPresent = (widget.stats['days_present'] as num? ?? 0).toInt();
-    final briefRemaining = widget.deadlines
-        .where((task) => task['done'] != true)
-        .length;
+    final daysOff = (widget.stats['days_off'] as num? ?? 0).toInt();
 
-    return Stack(
-      children: [
-        ListView(
-          key: const PageStorageKey('home'),
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 128),
-          children: [
-            _StitchHeroCard(
-              weekNumber: currentWeekNumber,
-              totalWeeks: totalWeeks,
-              loggedDays: loggedDays,
-              requiredDays: requiredDays,
-              todayLogged: _hasTodayEntry(),
-              onWriteEntry: widget.onCreate,
-              onAiDraft: widget.onCreateAi ?? widget.onCreate,
+    final bottomSafe = MediaQuery.paddingOf(context).bottom;
+    final dockBottom = math.max(
+      12.0,
+      bottomSafe > 0 ? bottomSafe - 10.0 : 14.0,
+    );
+
+    return Container(
+      color: p.bg,
+      child: ListView(
+        key: const PageStorageKey('home'),
+        padding: EdgeInsets.only(bottom: dockBottom + 88),
+        children: [
+          _DashboardHeroHeader(
+            palette: p,
+            firstName: _extractFirstName(widget.studentName),
+            weekNumber: currentWeekNumber,
+            totalWeeks: totalWeeks,
+            loggedDays: loggedDays,
+            requiredDays: requiredDays,
+            plan: widget.plan,
+            currentWeek: currentWeek,
+            profileInitial: widget.profileInitial,
+            unreadCount: widget.unreadCount,
+            onNotificationsTap: widget.onNotificationsTap,
+            onProfileTap: widget.onProfileTap,
+            onTapWeekProgress: widget.onViewEntries,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _LogbookFocusCard(
+                  palette: p,
+                  missingDaysCount: missingDaysCount,
+                  todayLogged: _hasTodayEntry(),
+                  onWriteEntry: widget.onCreate,
+                  onAiDraft: widget.onCreateAi ?? widget.onCreate,
+                ),
+                const SizedBox(height: 10),
+                _ShiftCommandCard(
+                  palette: p,
+                  reducedMotion: reducedMotion,
+                  clockedIn: widget.clockedIn,
+                  attendance: widget.attendance,
+                  workMode: _workMode,
+                  elapsed: _elapsed,
+                  onSelectMode: (mode) {
+                    if (_workMode == mode) return;
+                    HapticFeedback.selectionClick();
+                    setState(() => _workMode = mode);
+                  },
+                  onClockAction: () {
+                    widget.onClockChange(
+                      !widget.clockedIn,
+                      workMode: _workMode,
+                    );
+                  },
+                  onOpenLeave: widget.onLeave,
+                ),
+                const SizedBox(height: 10),
+                _DashboardBentoRow(
+                  palette: p,
+                  totalEntries: totalEntries,
+                  entriesWithFeedback: entriesWithFeedback,
+                  daysPresent: daysPresent,
+                  daysOff: daysOff,
+                  onTapEntries: widget.onViewEntries,
+                  onTapAttendance: widget.onViewAttendance,
+                ),
+                const SizedBox(height: 12),
+                _DashboardActivitySection(
+                  palette: p,
+                  reducedMotion: reducedMotion,
+                  showRecentActivities: _showRecentActivities,
+                  deadlines: widget.deadlines,
+                  recentEntries: widget.recentEntries,
+                  onSegmentChanged: (recent) =>
+                      setState(() => _showRecentActivities = recent),
+                  onTaskToggle: widget.onTaskToggle,
+                  onTapDeadline: widget.onViewCalendar,
+                  onTapRecent: widget.onViewEntries,
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-            _StitchShiftCard(
-              clockedIn: widget.clockedIn,
-              attendance: widget.attendance,
-              workMode: _workMode,
-              menuOpen: _modeMenuOpen,
-              elapsed: _elapsed,
-              onToggleMenu: () =>
-                  setState(() => _modeMenuOpen = !_modeMenuOpen),
-              onSelectMode: (mode) => setState(() {
-                _workMode = mode;
-                _modeMenuOpen = false;
-              }),
-              onClockAction: () {
-                setState(() => _modeMenuOpen = false);
-                widget.onClockChange(!widget.clockedIn, workMode: _workMode);
-                ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        widget.clockedIn
-                            ? 'Saving clock-out…'
-                            : 'Saving clock-in…',
-                      ),
-                      behavior: SnackBarBehavior.floating,
-                      duration: const Duration(seconds: 2),
-                    ),
-                  );
-              },
-              onOpenLeave: () {
-                setState(() => _modeMenuOpen = false);
-                widget.onLeave();
-              },
-            ),
-            const SizedBox(height: 14),
-            _StitchMetricsRow(
-              openTasks: openTasks > 0 ? openTasks : briefRemaining,
-              overdueTasks: overdueTasks,
-              unreadMessages: unreadMessages,
-              totalEntries: totalEntries,
-              daysPresent: daysPresent,
-              onTapTasks: () => setState(() => _showRecentActivities = false),
-              onTapMessages: widget.onOpenChat,
-              onTapEntries: widget.onViewEntries,
-              onTapPresent: widget.onViewAttendance,
-            ),
-            const SizedBox(height: 14),
-            _StitchActivitySection(
-              showRecentActivities: _showRecentActivities,
-              deadlines: widget.deadlines,
-              recentEntries: widget.recentEntries,
-              onSegmentChanged: (recent) =>
-                  setState(() => _showRecentActivities = recent),
-              onTaskToggle: widget.onTaskToggle,
-              onTapDeadline: widget.onViewCalendar,
-              onTapRecent: widget.onViewEntries,
-            ),
-          ],
-        ),
-      ],
+          ),
+        ],
+      ),
     );
   }
 }
 
-class _StitchHeroCard extends StatelessWidget {
-  const _StitchHeroCard({
+class _DashboardHeroHeader extends StatelessWidget {
+  const _DashboardHeroHeader({
+    required this.palette,
+    required this.firstName,
     required this.weekNumber,
     required this.totalWeeks,
     required this.loggedDays,
     required this.requiredDays,
-    required this.todayLogged,
-    required this.onWriteEntry,
-    required this.onAiDraft,
+    required this.plan,
+    required this.currentWeek,
+    required this.profileInitial,
+    required this.unreadCount,
+    required this.onTapWeekProgress,
+    this.onNotificationsTap,
+    this.onProfileTap,
   });
 
+  final _DashboardPalette palette;
+  final String firstName;
   final int weekNumber;
   final int totalWeeks;
   final int loggedDays;
   final int requiredDays;
-  final bool todayLogged;
-  final VoidCallback onWriteEntry;
-  final VoidCallback onAiDraft;
+  final LogbookPlan? plan;
+  final LogbookWeek? currentWeek;
+  final String profileInitial;
+  final int unreadCount;
+  final VoidCallback onTapWeekProgress;
+  final VoidCallback? onNotificationsTap;
+  final VoidCallback? onProfileTap;
 
   @override
   Widget build(BuildContext context) {
-    final ringProgress = totalWeeks > 0
-        ? (weekNumber / totalWeeks).clamp(0.0, 1.0)
-        : (requiredDays > 0
-              ? (loggedDays / requiredDays).clamp(0.0, 1.0)
-              : 0.0);
-    final ringLabel = totalWeeks > 0
-        ? '$weekNumber/$totalWeeks'
-        : '$loggedDays/$requiredDays';
+    final p = palette;
+    final topPad = MediaQuery.paddingOf(context).top;
+    final weekLabel = totalWeeks > 0
+        ? 'Week $weekNumber of $totalWeeks'
+        : 'Week $weekNumber';
+    final subtitle = '${_shortTodayDate(DateTime.now())} · $weekLabel';
+    final segments = _buildWeekSegments(p);
 
     return Container(
-      padding: const EdgeInsets.all(15),
+      padding: EdgeInsets.fromLTRB(16, topPad + 16, 16, 16),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [_blue, _blueContainer],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
-        boxShadow: _depthCard,
+        color: p.card,
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(24)),
+        border: Border(bottom: BorderSide(color: p.line.withValues(alpha: 0.6))),
+        boxShadow: p.cardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        'Week $weekNumber · Current week',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
                     Text(
-                      todayLogged
-                          ? "Today's logbook saved!"
-                          : "Today's logbook is open",
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontFamily: 'Jost',
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
-                        height: 1.2,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '$loggedDays of $requiredDays working days logged',
+                      'Hi, $firstName',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.9),
-                        fontSize: 12,
+                        fontFamily: 'Jost',
+                        color: p.ink,
+                        fontSize: 28,
+                        fontWeight: FontWeight.w600,
+                        height: 1.15,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'InstrumentSans',
+                        color: p.mute,
+                        fontSize: 13,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
-              SizedBox(
-                width: 48,
-                height: 48,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    CustomPaint(
-                      size: const Size(48, 48),
-                      painter: _ProgressRingPainter(progress: ringProgress),
-                    ),
-                    Text(
-                      ringLabel,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontFamily: 'SourceCodePro',
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
+              const SizedBox(width: 8),
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Semantics(
+                    label: unreadCount > 0
+                        ? 'Notifications, $unreadCount unread'
+                        : 'Notifications',
+                    button: true,
+                    child: Tooltip(
+                      message: 'Notifications',
+                      child: InkWell(
+                        key: const Key('dashboard-notifications-btn'),
+                        onTap: onNotificationsTap,
+                        customBorder: const CircleBorder(),
+                        child: SizedBox(
+                          width: 44,
+                          height: 44,
+                          child: Center(
+                            child: Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: p.surfaceLow,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: p.line.withValues(alpha: 0.8),
+                                ),
+                              ),
+                              child: Icon(
+                                Icons.notifications_outlined,
+                                size: 20,
+                                color: p.ink,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  ],
+                  ),
+                  if (unreadCount > 0)
+                    Positioned(
+                      top: 0,
+                      right: 0,
+                      child: IgnorePointer(
+                        child: Container(
+                          constraints: const BoxConstraints(
+                            minWidth: 18,
+                            minHeight: 18,
+                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          decoration: BoxDecoration(
+                            color: p.red,
+                            shape: BoxShape.circle,
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            unreadCount > 99 ? '99+' : '$unreadCount',
+                            style: const TextStyle(
+                              fontFamily: 'InstrumentSans',
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(width: 4),
+              Semantics(
+                label: 'Profile',
+                button: true,
+                child: Tooltip(
+                  message: 'Profile',
+                  child: InkWell(
+                    key: const Key('dashboard-profile-btn'),
+                    onTap: onProfileTap,
+                    customBorder: const CircleBorder(),
+                    child: SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Center(
+                        child: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: p.blue,
+                            shape: BoxShape.circle,
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            profileInitial,
+                            style: const TextStyle(
+                              fontFamily: 'InstrumentSans',
+                              color: Colors.white,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          InkWell(
-            onTap: onWriteEntry,
-            borderRadius: BorderRadius.circular(12),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const _SnapshotPreviewTile(
-                  icon: Icons.schedule_rounded,
-                  accent: Color(0xFF6FFB85),
-                ),
-                const SizedBox(width: 6),
-                const _SnapshotPreviewTile(
-                  icon: Icons.calendar_month_rounded,
-                  accent: Color(0xFFADC6FF),
-                ),
-                const SizedBox(width: 6),
-                const _SnapshotPreviewTile(
-                  icon: Icons.menu_book_rounded,
-                  accent: Color(0xFFC2C1FF),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0x59001435),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Text(
-                    '3 ready',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
+          const SizedBox(height: 16),
+          Semantics(
+            label:
+                'Week $weekNumber progress, $loggedDays of $requiredDays days logged',
+            button: true,
+            child: InkWell(
+              key: const Key('dashboard-week-pulse'),
+              onTap: onTapWeekProgress,
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            'Week $weekNumber progress',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: 'InstrumentSans',
+                              color: p.mute,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '$loggedDays / $requiredDays logged',
+                          style: TextStyle(
+                            fontFamily: 'InstrumentSans',
+                            color: p.ink,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        for (var i = 0; i < segments.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 6),
+                          Expanded(
+                            child: Column(
+                              children: [
+                                Container(
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    color: segments[i].color,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                ),
+                                const SizedBox(height: 5),
+                                Text(
+                                  segments[i].label,
+                                  style: TextStyle(
+                                    fontFamily: 'InstrumentSans',
+                                    color: segments[i].isToday ? p.ink : p.mute,
+                                    fontSize: 12,
+                                    fontWeight: segments[i].isToday
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    decoration: segments[i].isToday
+                                        ? TextDecoration.underline
+                                        : null,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                SizedBox(
+                                  height: 4,
+                                  child: segments[i].state == 'done'
+                                      ? Container(
+                                          width: 4,
+                                          height: 4,
+                                          decoration: BoxDecoration(
+                                            color: p.green,
+                                            shape: BoxShape.circle,
+                                          ),
+                                        )
+                                      : segments[i].state == 'missing'
+                                      ? Container(
+                                          width: 8,
+                                          height: 3,
+                                          decoration: BoxDecoration(
+                                            color: p.red,
+                                            borderRadius: BorderRadius.circular(
+                                              2,
+                                            ),
+                                          ),
+                                        )
+                                      : null,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
-          const SizedBox(height: 12),
+        ],
+      ),
+    );
+  }
+
+  List<({String label, Color color, bool isToday, String state})>
+  _buildWeekSegments(_DashboardPalette p) {
+    const dayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    final workingDays = plan?.workingDays.toSet() ?? const <int>{1, 2, 3, 4, 5};
+    final activeWeek = currentWeek;
+    if (activeWeek != null) {
+      final plannedDays = activeWeek.days
+          .where((day) => day.extra || workingDays.contains(day.date.weekday))
+          .toList();
+      if (plannedDays.isNotEmpty) {
+        return [
+          for (final day in plannedDays)
+            (
+              label: dayLetters[day.date.weekday - 1],
+              color: switch (day.state) {
+                'done' => p.green,
+                'today' => p.amberSegment,
+                'missing' => p.red,
+                'dayoff' => p.purple,
+                _ => p.cardBorder,
+              },
+              isToday: day.state == 'today',
+              state: day.state,
+            ),
+        ];
+      }
+    }
+
+    final fallbackDays = workingDays.isEmpty
+        ? [1, 2, 3, 4, 5]
+        : (workingDays.toList()..sort());
+    final todayWeekday = DateTime.now().weekday;
+    return [
+      for (var i = 0; i < fallbackDays.length; i++)
+        (
+          label: dayLetters[fallbackDays[i] - 1],
+          color: i < loggedDays
+              ? p.green
+              : fallbackDays[i] == todayWeekday
+              ? p.amberSegment
+              : p.cardBorder,
+          isToday: fallbackDays[i] == todayWeekday,
+          state: i < loggedDays
+              ? 'done'
+              : (fallbackDays[i] == todayWeekday ? 'today' : 'upcoming'),
+        ),
+    ];
+  }
+}
+
+class _LogbookFocusCard extends StatelessWidget {
+  const _LogbookFocusCard({
+    required this.palette,
+    required this.missingDaysCount,
+    required this.todayLogged,
+    required this.onWriteEntry,
+    required this.onAiDraft,
+  });
+
+  final _DashboardPalette palette;
+  final int missingDaysCount;
+  final bool todayLogged;
+  final VoidCallback onWriteEntry;
+  final VoidCallback onAiDraft;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final subLine = missingDaysCount > 0
+        ? '$missingDaysCount past ${missingDaysCount == 1 ? 'day' : 'days'} missing'
+        : (todayLogged
+              ? 'All caught up for today'
+              : 'Record your work and attach evidence');
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [p.blue, p.blueDeep],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: p.cardShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.18),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              todayLogged ? 'Logged today' : 'Action needed',
+              style: const TextStyle(
+                fontFamily: 'InstrumentSans',
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            todayLogged ? "Today's logbook saved!" : "Today's logbook is open",
+            style: const TextStyle(
+              color: Colors.white,
+              fontFamily: 'Jost',
+              fontSize: 21,
+              fontWeight: FontWeight.w600,
+              height: 1.2,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            subLine,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontFamily: 'InstrumentSans',
+              color: Colors.white,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 14),
           Row(
             children: [
               Expanded(
                 child: FilledButton.icon(
                   key: const Key('dashboard-new-entry'),
                   onPressed: onWriteEntry,
-                  icon: const Icon(Icons.edit_note_rounded, size: 18),
+                  icon: const Icon(Icons.edit_note_rounded, size: 19),
                   label: const Text(
                     'Write entry',
                     maxLines: 1,
@@ -480,15 +824,19 @@ class _StitchHeroCard extends StatelessWidget {
                   ),
                   style: FilledButton.styleFrom(
                     backgroundColor: Colors.white,
-                    foregroundColor: _blue,
+                    foregroundColor: const Color(0xFF004799),
                     elevation: 0,
-                    minimumSize: const Size(0, 42),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(12),
                     ),
                     textStyle: const TextStyle(
-                      fontSize: 13,
+                      fontFamily: 'InstrumentSans',
+                      fontSize: 15,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -501,21 +849,25 @@ class _StitchHeroCard extends StatelessWidget {
                   onPressed: onAiDraft,
                   icon: const Icon(Icons.auto_awesome_rounded, size: 18),
                   label: const Text(
-                    'AI Draft',
+                    'AI draft',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0x59001435),
+                    backgroundColor: const Color(0x52001435),
                     foregroundColor: Colors.white,
                     elevation: 0,
-                    minimumSize: const Size(0, 42),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(12),
                     ),
                     textStyle: const TextStyle(
-                      fontSize: 13,
+                      fontFamily: 'InstrumentSans',
+                      fontSize: 15,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -529,90 +881,32 @@ class _StitchHeroCard extends StatelessWidget {
   }
 }
 
-class _SnapshotPreviewTile extends StatelessWidget {
-  const _SnapshotPreviewTile({required this.icon, required this.accent});
-
-  final IconData icon;
-  final Color accent;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 36,
-      height: 36,
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.16),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
-      ),
-      child: Icon(icon, size: 17, color: accent),
-    );
-  }
-}
-
-class _ProgressRingPainter extends CustomPainter {
-  const _ProgressRingPainter({required this.progress});
-
-  final double progress;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const strokeWidth = 4.0;
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = (math.min(size.width, size.height) - strokeWidth) / 2;
-
-    final trackPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.22)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth;
-    canvas.drawCircle(center, radius, trackPaint);
-
-    final arcPaint = Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..strokeCap = StrokeCap.round;
-
-    final sweep = (progress.clamp(0.05, 1.0)) * 2 * math.pi;
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      -math.pi / 2,
-      sweep,
-      false,
-      arcPaint,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _ProgressRingPainter oldDelegate) =>
-      oldDelegate.progress != progress;
-}
-
-class _StitchShiftCard extends StatelessWidget {
-  const _StitchShiftCard({
+class _ShiftCommandCard extends StatelessWidget {
+  const _ShiftCommandCard({
+    required this.palette,
+    required this.reducedMotion,
     required this.clockedIn,
     required this.attendance,
     required this.workMode,
-    required this.menuOpen,
     required this.elapsed,
-    required this.onToggleMenu,
     required this.onSelectMode,
     required this.onClockAction,
     required this.onOpenLeave,
   });
 
+  final _DashboardPalette palette;
+  final bool reducedMotion;
   final bool clockedIn;
   final Map<String, dynamic>? attendance;
   final String workMode;
-  final bool menuOpen;
   final Duration elapsed;
-  final VoidCallback onToggleMenu;
   final ValueChanged<String> onSelectMode;
   final VoidCallback onClockAction;
   final VoidCallback onOpenLeave;
 
   @override
   Widget build(BuildContext context) {
+    final p = palette;
     final statusRaw = (attendance?['status'] as String? ?? '').toLowerCase();
     final dayOffType = (attendance?['day_off_type'] as String? ?? '').trim();
     final isDayOff =
@@ -620,6 +914,7 @@ class _StitchShiftCard extends StatelessWidget {
 
     if (isDayOff) {
       return _DayOffShiftCard(
+        palette: p,
         dayOffType: dayOffType.isEmpty ? 'Leave' : dayOffType,
         note: attendance?['note'] as String?,
         onEditDayOff: onOpenLeave,
@@ -636,38 +931,50 @@ class _StitchShiftCard extends StatelessWidget {
               : 'Clocked in · Shift active')
         : (checkOut != null && checkOut.isNotEmpty
               ? 'Shift completed${worked != null && worked.isNotEmpty ? ' · $worked' : ''}'
-              : 'Not clocked in · Malaysia time');
+              : 'Not clocked in · MYT');
 
     final timerText = clockedIn ? _formatDuration(elapsed) : '00:00:00';
     final isWfh = workMode.toLowerCase() == 'home';
+    final hasShiftRecord = clockedIn || (checkOut != null && checkOut.isNotEmpty);
+    final effectiveMode =
+        hasShiftRecord &&
+            (attendance?['work_mode'] as String? ?? '').trim().isNotEmpty
+        ? (attendance!['work_mode'] as String).trim()
+        : workMode;
+    final effectiveIsWfh = effectiveMode.toLowerCase() == 'home';
+    final locationShared =
+        !effectiveIsWfh &&
+        hasShiftRecord &&
+        attendance?['location_status'] == 'shared';
+    final locationText = describeAttendanceLocation(
+      attendance,
+      workMode: workMode,
+      clockedIn: hasShiftRecord,
+    );
 
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 240),
-      padding: const EdgeInsets.all(15),
+      duration: reducedMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 240),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: clockedIn ? null : _card,
-        gradient: clockedIn
-            ? const LinearGradient(
-                colors: [_green, _blue],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              )
-            : null,
-        borderRadius: BorderRadius.circular(24),
+        color: p.card,
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(
           color: clockedIn
-              ? Colors.white.withValues(alpha: 0.25)
-              : _line.withValues(alpha: 0.65),
+              ? p.green.withValues(alpha: 0.45)
+              : p.cardBorder,
+          width: clockedIn ? 1.5 : 1.0,
         ),
-        boxShadow: _depthCard,
+        boxShadow: p.cardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              _ShiftStatusDot(active: clockedIn),
-              const SizedBox(width: 8),
+              _ShiftStatusDot(palette: p, active: clockedIn),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -675,20 +982,20 @@ class _StitchShiftCard extends StatelessWidget {
                     Text(
                       "Today's shift",
                       style: TextStyle(
-                        color: clockedIn ? Colors.white : _ink,
-                        fontSize: 15,
+                        fontFamily: 'Jost',
+                        color: p.ink,
+                        fontSize: 17,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     Text(
                       subtitle,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: clockedIn
-                            ? Colors.white.withValues(alpha: 0.9)
-                            : _mute,
-                        fontSize: 12,
+                        fontFamily: 'InstrumentSans',
+                        color: clockedIn ? p.green : p.mute,
+                        fontSize: 13,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -699,190 +1006,252 @@ class _StitchShiftCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
-                  vertical: 4,
+                  vertical: 5,
                 ),
                 decoration: BoxDecoration(
-                  color: clockedIn
-                      ? Colors.white.withValues(alpha: 0.2)
-                      : _surfaceLow,
+                  color: clockedIn ? p.greenTint : p.surfaceLow,
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
                   timerText,
                   style: TextStyle(
-                    color: clockedIn ? Colors.white : _ink,
-                    fontFamily: 'SourceCodePro',
-                    fontSize: 13,
+                    color: clockedIn ? p.green : p.ink,
+                    fontFamily: 'InstrumentSans',
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 11),
-          Material(
-            color: clockedIn
-                ? Colors.black.withValues(alpha: 0.16)
-                : _surfaceLow,
-            borderRadius: BorderRadius.circular(14),
-            child: InkWell(
-              key: const Key('shift-mode-dropdown'),
-              onTap: onToggleMenu,
-              borderRadius: BorderRadius.circular(14),
-              child: Container(
-                height: 42,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: clockedIn
-                        ? Colors.white.withValues(alpha: 0.2)
-                        : _line.withValues(alpha: 0.5),
-                  ),
-                ),
-                child: Row(
+          const SizedBox(height: 12),
+          Container(
+            key: const Key('shift-mode-dropdown'),
+            constraints: const BoxConstraints(minHeight: 42),
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: p.bg,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final segmentWidth = constraints.maxWidth / 2;
+                return Stack(
                   children: [
-                    Container(
-                      width: 24,
-                      height: 24,
-                      decoration: BoxDecoration(
-                        color: clockedIn
-                            ? Colors.white.withValues(alpha: 0.2)
-                            : _surfaceContainer,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(
-                        isWfh ? Icons.home_rounded : Icons.apartment_rounded,
-                        size: 15,
-                        color: clockedIn ? Colors.white : _blue,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        isWfh ? 'WFH' : 'Workplace',
-                        style: TextStyle(
-                          color: clockedIn ? Colors.white : _ink,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
+                    AnimatedPositioned(
+                      duration: reducedMotion
+                          ? Duration.zero
+                          : const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      left: isWfh ? segmentWidth : 0,
+                      top: 0,
+                      bottom: 0,
+                      width: segmentWidth,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: p.card,
+                          borderRadius: BorderRadius.circular(9),
+                          boxShadow: p.isDark
+                              ? const []
+                              : const [
+                                  BoxShadow(
+                                    color: Color(0x140B1C30),
+                                    blurRadius: 4,
+                                    offset: Offset(0, 1),
+                                  ),
+                                ],
                         ),
                       ),
                     ),
-                    Icon(
-                      menuOpen
-                          ? Icons.keyboard_arrow_up_rounded
-                          : Icons.keyboard_arrow_down_rounded,
-                      size: 20,
-                      color: clockedIn
-                          ? Colors.white.withValues(alpha: 0.85)
-                          : _mute,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          if (menuOpen) ...[
-            const SizedBox(height: 6),
-            Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: _card,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: _line.withValues(alpha: 0.65)),
-                boxShadow: _depthFloat,
-              ),
-              child: Column(
-                children: [
-                  _ModeOptionRow(
-                    icon: Icons.apartment_rounded,
-                    label: 'Workplace',
-                    selected: !isWfh,
-                    onTap: () => onSelectMode('Workplace'),
-                  ),
-                  const SizedBox(height: 4),
-                  _ModeOptionRow(
-                    icon: Icons.home_rounded,
-                    label: 'WFH',
-                    selected: isWfh,
-                    onTap: () => onSelectMode('Home'),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Divider(
-                      height: 1,
-                      color: _line.withValues(alpha: 0.4),
-                    ),
-                  ),
-                  Material(
-                    color: _redContainer.withValues(alpha: 0.35),
-                    borderRadius: BorderRadius.circular(10),
-                    child: InkWell(
-                      key: const Key('mark-day-off'),
-                      onTap: onOpenLeave,
-                      borderRadius: BorderRadius.circular(10),
-                      child: const SizedBox(
-                        height: 36,
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 10),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.event_busy_rounded,
-                                size: 16,
-                                color: _red,
-                              ),
-                              SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'MC / Leave',
-                                  style: TextStyle(
-                                    color: _onRedContainer,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w500,
-                                  ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => onSelectMode('Workplace'),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 38),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 8,
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      Icons.apartment_rounded,
+                                      size: 16,
+                                      color: !isWfh ? p.blue : p.mute,
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Flexible(
+                                      child: Text(
+                                        'Workplace',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontFamily: 'InstrumentSans',
+                                          color: !isWfh ? p.ink : p.mute,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                              Icon(
-                                Icons.chevron_right_rounded,
-                                size: 18,
-                                color: _red,
-                              ),
-                            ],
+                            ),
                           ),
                         ),
-                      ),
+                        Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => onSelectMode('Home'),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 38),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 8,
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      Icons.home_rounded,
+                                      size: 16,
+                                      color: isWfh ? p.blue : p.mute,
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Flexible(
+                                      child: Text(
+                                        'WFH',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontFamily: 'InstrumentSans',
+                                          color: isWfh ? p.ink : p.mute,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            key: const Key('dashboard-shift-location'),
+            children: [
+              Icon(
+                effectiveIsWfh
+                    ? Icons.lock_outline_rounded
+                    : Icons.location_on_outlined,
+                size: 16,
+                color: locationShared ? p.green : p.mute,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  locationText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: 'InstrumentSans',
+                    color: locationShared ? p.ink : p.mute,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                flex: 5,
+                child: FilledButton.icon(
+                  key: const Key('clock-action'),
+                  onPressed: onClockAction,
+                  icon: Icon(
+                    clockedIn ? Icons.logout_rounded : Icons.login_rounded,
+                    size: 18,
+                  ),
+                  label: Text(
+                    clockedIn ? 'Clock out' : 'Clock in',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: clockedIn
+                        ? p.redContainer
+                        : (p.isDark ? p.blue : p.green),
+                    foregroundColor: clockedIn
+                        ? p.onRedContainer
+                        : Colors.white,
+                    elevation: 0,
+                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    textStyle: const TextStyle(
+                      fontFamily: 'InstrumentSans',
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                ],
-              ),
-            ),
-          ],
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              key: const Key('clock-action'),
-              onPressed: onClockAction,
-              icon: Icon(
-                clockedIn ? Icons.logout_rounded : Icons.login_rounded,
-                size: 19,
-              ),
-              label: Text(clockedIn ? 'Clock out' : 'Clock in now'),
-              style: FilledButton.styleFrom(
-                backgroundColor: clockedIn ? Colors.white : _green,
-                foregroundColor: clockedIn ? _red : Colors.white,
-                elevation: 0,
-                minimumSize: const Size.fromHeight(46),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                textStyle: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
                 ),
               ),
-            ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 4,
+                child: FilledButton.icon(
+                  key: const Key('mark-day-off'),
+                  onPressed: onOpenLeave,
+                  icon: const Icon(Icons.event_busy_rounded, size: 16),
+                  label: const Text(
+                    'MC / leave',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: p.redContainer.withValues(alpha: 0.72),
+                    foregroundColor: p.onRedContainer,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 10,
+                    ),
+                    minimumSize: const Size(0, 44),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    textStyle: const TextStyle(
+                      fontFamily: 'InstrumentSans',
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -891,16 +1260,17 @@ class _StitchShiftCard extends StatelessWidget {
 }
 
 class _ShiftStatusDot extends StatelessWidget {
-  const _ShiftStatusDot({required this.active});
+  const _ShiftStatusDot({required this.palette, required this.active});
 
+  final _DashboardPalette palette;
   final bool active;
 
   @override
   Widget build(BuildContext context) {
-    final dotColor = active ? Colors.white : _amber;
+    final dotColor = active ? palette.green : palette.amber;
     return Container(
-      width: 20,
-      height: 20,
+      width: 22,
+      height: 22,
       decoration: BoxDecoration(
         color: dotColor.withValues(alpha: 0.18),
         shape: BoxShape.circle,
@@ -915,64 +1285,16 @@ class _ShiftStatusDot extends StatelessWidget {
   }
 }
 
-class _ModeOptionRow extends StatelessWidget {
-  const _ModeOptionRow({
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: selected ? _surfaceContainer : Colors.transparent,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: SizedBox(
-          height: 36,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Row(
-              children: [
-                Icon(icon, size: 16, color: selected ? _blue : _ink),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      color: selected ? _blue : _ink,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-                if (selected)
-                  const Icon(Icons.check_rounded, size: 16, color: _blue),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _DayOffShiftCard extends StatelessWidget {
   const _DayOffShiftCard({
+    required this.palette,
     required this.dayOffType,
     required this.note,
     required this.onEditDayOff,
     required this.onClockInInstead,
   });
 
+  final _DashboardPalette palette;
   final String dayOffType;
   final String? note;
   final VoidCallback onEditDayOff;
@@ -980,14 +1302,15 @@ class _DayOffShiftCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = palette;
     final lower = dayOffType.toLowerCase();
     final isMc = lower.contains('mc') || lower.contains('medical');
     final isHoliday = lower.contains('holiday');
     final gradientColors = isMc
-        ? const [Color(0xFFBA1A1A), Color(0xFF93000A)]
+        ? const [Color(0xFFBA1A1A), Color(0xFF8C0E0E)]
         : isHoliday
-        ? const [_green, _blue]
-        : const [_blue, _blueContainer];
+        ? [p.green, p.blue]
+        : [p.blue, p.blueDeep];
     final icon = isMc
         ? Icons.medical_services_rounded
         : isHoliday
@@ -999,27 +1322,27 @@ class _DayOffShiftCard extends StatelessWidget {
         ? 'Public holiday today'
         : 'You are on leave';
     final editColor = isMc
-        ? _red
+        ? const Color(0xFFBA1A1A)
         : isHoliday
-        ? _green
-        : _blue;
+        ? const Color(0xFF006E28)
+        : const Color(0xFF004799);
 
     return Container(
-      padding: const EdgeInsets.all(15),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: gradientColors,
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: _depthCard,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: p.cardShadow,
       ),
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: Colors.white.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(14),
           border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
         ),
         child: Column(
@@ -1045,17 +1368,19 @@ class _DayOffShiftCard extends StatelessWidget {
                       Text(
                         title,
                         style: const TextStyle(
+                          fontFamily: 'Jost',
                           color: Colors.white,
-                          fontSize: 15,
+                          fontSize: 17,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       const SizedBox(height: 2),
-                      Text(
+                      const Text(
                         'No need to clock in today.',
                         style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.85),
-                          fontSize: 12,
+                          fontFamily: 'InstrumentSans',
+                          color: Colors.white,
+                          fontSize: 13,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -1072,7 +1397,7 @@ class _DayOffShiftCard extends StatelessWidget {
                   vertical: 5,
                 ),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.15),
+                  color: Colors.white.withValues(alpha: 0.16),
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
@@ -1080,8 +1405,9 @@ class _DayOffShiftCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
+                    fontFamily: 'InstrumentSans',
                     color: Colors.white,
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -1098,9 +1424,14 @@ class _DayOffShiftCard extends StatelessWidget {
                       backgroundColor: Colors.white,
                       foregroundColor: editColor,
                       elevation: 0,
-                      minimumSize: const Size(0, 40),
+                      minimumSize: const Size(0, 44),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(999),
+                      ),
+                      textStyle: const TextStyle(
+                        fontFamily: 'InstrumentSans',
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                     child: const Text(
@@ -1118,12 +1449,17 @@ class _DayOffShiftCard extends StatelessWidget {
                     style: OutlinedButton.styleFrom(
                       foregroundColor: Colors.white,
                       side: BorderSide(
-                        color: Colors.white.withValues(alpha: 0.3),
+                        color: Colors.white.withValues(alpha: 0.35),
                       ),
-                      backgroundColor: Colors.white.withValues(alpha: 0.15),
-                      minimumSize: const Size(0, 40),
+                      backgroundColor: Colors.white.withValues(alpha: 0.16),
+                      minimumSize: const Size(0, 44),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(999),
+                      ),
+                      textStyle: const TextStyle(
+                        fontFamily: 'InstrumentSans',
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                     child: const Text(
@@ -1142,79 +1478,61 @@ class _DayOffShiftCard extends StatelessWidget {
   }
 }
 
-class _StitchMetricsRow extends StatelessWidget {
-  const _StitchMetricsRow({
-    required this.openTasks,
-    required this.overdueTasks,
-    required this.unreadMessages,
+class _DashboardBentoRow extends StatelessWidget {
+  const _DashboardBentoRow({
+    required this.palette,
     required this.totalEntries,
+    required this.entriesWithFeedback,
     required this.daysPresent,
-    required this.onTapTasks,
-    required this.onTapMessages,
+    required this.daysOff,
     required this.onTapEntries,
-    required this.onTapPresent,
+    required this.onTapAttendance,
   });
 
-  final int openTasks;
-  final int overdueTasks;
-  final int unreadMessages;
+  final _DashboardPalette palette;
   final int totalEntries;
+  final int entriesWithFeedback;
   final int daysPresent;
-  final VoidCallback onTapTasks;
-  final VoidCallback onTapMessages;
+  final int daysOff;
   final VoidCallback onTapEntries;
-  final VoidCallback onTapPresent;
+  final VoidCallback onTapAttendance;
 
   @override
   Widget build(BuildContext context) {
+    final p = palette;
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
-          child: _MetricIconTile(
-            icon: Icons.checklist_rounded,
-            gradientColors: const [Color(0xFFFFE5CC), Color(0xFFFFD1A6)],
-            iconColor: _amber,
-            value: '$openTasks',
-            label: 'Open task',
-            badge: overdueTasks > 0 ? '$overdueTasks!' : null,
-            badgeColor: _red,
-            onTap: onTapTasks,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _MetricIconTile(
-            icon: Icons.mark_chat_unread_rounded,
-            gradientColors: const [Color(0xFFE5F0FF), Color(0xFFD0E3FF)],
-            iconColor: _blue,
-            value: '$unreadMessages',
-            label: 'Messages',
-            badge: unreadMessages > 0 ? '$unreadMessages new' : null,
-            badgeColor: _blue,
-            onTap: onTapMessages,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _MetricIconTile(
+          child: _BentoStatCard(
+            key: const Key('dashboard-bento-entries'),
+            palette: p,
             icon: Icons.menu_book_rounded,
-            gradientColors: const [Color(0xFFECEBFF), Color(0xFFDAD8FF)],
-            iconColor: _purple,
+            iconBg: p.blueTint,
+            iconColor: p.blue,
             value: '$totalEntries',
-            label: 'Entries',
+            unit: totalEntries == 1 ? 'entry' : 'entries',
+            caption: entriesWithFeedback > 0
+                ? '$entriesWithFeedback reviewed'
+                : 'Logbook total',
+            captionColor: p.blue,
             onTap: onTapEntries,
           ),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 12),
         Expanded(
-          child: _MetricIconTile(
+          child: _BentoStatCard(
+            key: const Key('dashboard-bento-attendance'),
+            palette: p,
             icon: Icons.verified_rounded,
-            gradientColors: const [Color(0xFFDFF6EE), Color(0xFFBDF0D8)],
-            iconColor: _green,
-            value: '$daysPresent ${daysPresent == 1 ? 'day' : 'days'}',
-            label: 'Present',
-            onTap: onTapPresent,
+            iconBg: p.greenTint,
+            iconColor: p.green,
+            value: '$daysPresent',
+            unit: daysPresent == 1 ? 'day' : 'days',
+            caption: daysOff > 0
+                ? 'Present · $daysOff off'
+                : 'Present this month',
+            captionColor: p.green,
+            onTap: onTapAttendance,
           ),
         ),
       ],
@@ -1222,123 +1540,126 @@ class _StitchMetricsRow extends StatelessWidget {
   }
 }
 
-class _MetricIconTile extends StatelessWidget {
-  const _MetricIconTile({
+class _BentoStatCard extends StatelessWidget {
+  const _BentoStatCard({
+    required this.palette,
     required this.icon,
-    required this.gradientColors,
+    required this.iconBg,
     required this.iconColor,
     required this.value,
-    required this.label,
+    required this.unit,
+    required this.caption,
+    required this.captionColor,
     required this.onTap,
-    this.badge,
-    this.badgeColor,
+    super.key,
   });
 
+  final _DashboardPalette palette;
   final IconData icon;
-  final List<Color> gradientColors;
+  final Color iconBg;
   final Color iconColor;
   final String value;
-  final String label;
+  final String unit;
+  final String caption;
+  final Color captionColor;
   final VoidCallback onTap;
-  final String? badge;
-  final Color? badgeColor;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
-      child: Column(
-        children: [
-          SizedBox(
-            width: 64,
-            height: 64,
-            child: Stack(
-              clipBehavior: Clip.none,
+    final p = palette;
+    return Container(
+      decoration: BoxDecoration(
+        color: p.card,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: p.cardBorder),
+        boxShadow: p.cardShadow,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(20),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 64,
-                  height: 64,
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: _line.withValues(alpha: 0.6)),
-                    boxShadow: _depthCard,
-                  ),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: gradientColors,
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(icon, size: 26, color: iconColor),
-                  ),
-                ),
-                if (badge != null)
-                  Positioned(
-                    top: -6,
-                    right: -6,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
+                Row(
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
                       decoration: BoxDecoration(
-                        color: badgeColor ?? _blue,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: _bg, width: 2),
+                        color: iconBg,
+                        borderRadius: BorderRadius.circular(10),
                       ),
+                      child: Icon(icon, size: 18, color: iconColor),
+                    ),
+                    const Spacer(),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 20,
+                      color: p.mute,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Text(
+                      value,
+                      style: TextStyle(
+                        fontFamily: 'Jost',
+                        color: p.ink,
+                        fontSize: 24,
+                        fontWeight: FontWeight.w700,
+                        height: 1.0,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(
                       child: Text(
-                        badge!,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
+                        unit,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'InstrumentSans',
+                          color: p.mute,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  caption,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: 'InstrumentSans',
+                    color: captionColor,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
                   ),
+                ),
               ],
             ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: _ink,
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              height: 1.15,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: _mute,
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              height: 1.15,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
 }
 
-class _StitchActivitySection extends StatelessWidget {
-  const _StitchActivitySection({
+class _DashboardActivitySection extends StatelessWidget {
+  const _DashboardActivitySection({
+    required this.palette,
+    required this.reducedMotion,
     required this.showRecentActivities,
     required this.deadlines,
     required this.recentEntries,
@@ -1348,6 +1669,8 @@ class _StitchActivitySection extends StatelessWidget {
     required this.onTapRecent,
   });
 
+  final _DashboardPalette palette;
+  final bool reducedMotion;
   final bool showRecentActivities;
   final List<Map<String, dynamic>> deadlines;
   final List<Map<String, dynamic>> recentEntries;
@@ -1358,47 +1681,84 @@ class _StitchActivitySection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = palette;
     return Column(
       children: [
-        Container(
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(
-            color: _surfaceLow,
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: _SegmentButton(
-                  key: const Key('tab-deadlines'),
-                  label: 'Deadlines (${deadlines.length})',
-                  selected: !showRecentActivities,
-                  onTap: () => onSegmentChanged(false),
+        Row(
+          children: [
+            Expanded(
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 42),
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: p.surfaceContainer,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _SegmentButton(
+                        key: const Key('tab-deadlines'),
+                        palette: p,
+                        label: 'Deadlines (${deadlines.length})',
+                        selected: !showRecentActivities,
+                        onTap: () => onSegmentChanged(false),
+                      ),
+                    ),
+                    const SizedBox(width: 3),
+                    Expanded(
+                      child: _SegmentButton(
+                        key: const Key('tab-recent-activity'),
+                        palette: p,
+                        label: 'Recent activity',
+                        selected: showRecentActivities,
+                        onTap: () => onSegmentChanged(true),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: _SegmentButton(
-                  key: const Key('tab-recent-activity'),
-                  label: 'Recent activity',
-                  selected: showRecentActivities,
-                  onTap: () => onSegmentChanged(true),
+            ),
+            const SizedBox(width: 6),
+            InkWell(
+              key: const Key('dashboard-see-all'),
+              onTap: showRecentActivities ? onTapRecent : onTapDeadline,
+              borderRadius: BorderRadius.circular(10),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Center(
+                    child: Text(
+                      'See all',
+                      style: TextStyle(
+                        fontFamily: 'InstrumentSans',
+                        color: p.blue,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         AnimatedSwitcher(
-          duration: const Duration(milliseconds: 200),
+          duration: reducedMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 200),
           child: showRecentActivities
               ? _RecentPanel(
                   key: const ValueKey('recent-activities'),
+                  palette: p,
                   entries: recentEntries,
                   onTap: onTapRecent,
                 )
               : _DeadlinesPanel(
                   key: const ValueKey('deadlines'),
+                  palette: p,
                   tasks: deadlines,
                   onToggle: onTaskToggle,
                   onTapRow: onTapDeadline,
@@ -1411,37 +1771,44 @@ class _StitchActivitySection extends StatelessWidget {
 
 class _SegmentButton extends StatelessWidget {
   const _SegmentButton({
+    required this.palette,
     required this.label,
     required this.selected,
     required this.onTap,
     super.key,
   });
 
+  final _DashboardPalette palette;
   final String label;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final p = palette;
     return Material(
-      color: selected ? _card : Colors.transparent,
-      borderRadius: BorderRadius.circular(10),
-      elevation: selected ? 1 : 0,
+      color: selected ? p.card : Colors.transparent,
+      borderRadius: BorderRadius.circular(9),
+      elevation: selected && !p.isDark ? 1 : 0,
       shadowColor: const Color(0x140B1C30),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: SizedBox(
-          height: 36,
+        borderRadius: BorderRadius.circular(9),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 38),
           child: Center(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: selected ? _ink : _mute,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: 'InstrumentSans',
+                  color: selected ? p.ink : p.mute,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ),
@@ -1453,36 +1820,43 @@ class _SegmentButton extends StatelessWidget {
 
 class _DeadlinesPanel extends StatelessWidget {
   const _DeadlinesPanel({
+    required this.palette,
     required this.tasks,
     required this.onToggle,
     required this.onTapRow,
     super.key,
   });
 
+  final _DashboardPalette palette;
   final List<Map<String, dynamic>> tasks;
   final Future<void> Function(int) onToggle;
   final VoidCallback onTapRow;
 
   @override
   Widget build(BuildContext context) {
+    final p = palette;
     return Container(
       decoration: BoxDecoration(
-        color: _card,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: _line.withValues(alpha: 0.7)),
-        boxShadow: _depthCard,
+        color: p.card,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: p.cardBorder),
+        boxShadow: p.cardShadow,
       ),
       child: tasks.isEmpty
-          ? const Padding(
-              padding: EdgeInsets.all(16),
+          ? Padding(
+              padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
-                  Icon(Icons.task_alt_rounded, color: _green, size: 20),
-                  SizedBox(width: 10),
+                  Icon(Icons.task_alt_rounded, color: p.green, size: 22),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       'No open deadlines right now.',
-                      style: TextStyle(color: _mute, fontSize: 13),
+                      style: TextStyle(
+                        fontFamily: 'InstrumentSans',
+                        color: p.mute,
+                        fontSize: 14,
+                      ),
                     ),
                   ),
                 ],
@@ -1492,6 +1866,7 @@ class _DeadlinesPanel extends StatelessWidget {
               children: [
                 for (var i = 0; i < tasks.length; i++)
                   _DeadlineItemRow(
+                    palette: p,
                     task: tasks[i],
                     divider: i != tasks.length - 1,
                     onToggle: onToggle,
@@ -1505,12 +1880,14 @@ class _DeadlinesPanel extends StatelessWidget {
 
 class _DeadlineItemRow extends StatelessWidget {
   const _DeadlineItemRow({
+    required this.palette,
     required this.task,
     required this.divider,
     required this.onToggle,
     required this.onTap,
   });
 
+  final _DashboardPalette palette;
   final Map<String, dynamic> task;
   final bool divider;
   final Future<void> Function(int) onToggle;
@@ -1518,12 +1895,13 @@ class _DeadlineItemRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = palette;
     final isDone = task['done'] == true;
     final isOverdue = task['overdue'] == true;
     final title = task['title'] as String? ?? 'Task';
     final dueDate = task['due_date'] as String?;
     final subtitle = dueDate != null && dueDate.isNotEmpty
-        ? (isOverdue ? '$dueDate · Overdue' : dueDate)
+        ? dueDate
         : ((task['assigned'] as bool? ?? false)
               ? 'Assigned by your supervisor'
               : 'No due date');
@@ -1532,30 +1910,29 @@ class _DeadlineItemRow extends StatelessWidget {
       onTap: onTap,
       borderRadius: divider
           ? BorderRadius.zero
-          : const BorderRadius.vertical(bottom: Radius.circular(22)),
+          : const BorderRadius.vertical(bottom: Radius.circular(20)),
       child: Container(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
         decoration: BoxDecoration(
           border: divider
-              ? Border(bottom: BorderSide(color: _line.withValues(alpha: 0.5)))
+              ? Border(bottom: BorderSide(color: p.line.withValues(alpha: 0.45)))
               : null,
         ),
         child: Row(
           children: [
             Container(
-              width: 40,
-              height: 40,
+              width: 38,
+              height: 38,
               decoration: BoxDecoration(
                 color: isOverdue
-                    ? _redContainer.withValues(alpha: 0.55)
-                    : const Color(0xFFEAF2FF),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: _line.withValues(alpha: 0.5)),
+                    ? p.redContainer.withValues(alpha: 0.72)
+                    : p.blueTint,
+                borderRadius: BorderRadius.circular(11),
               ),
               child: Icon(
                 isOverdue ? Icons.warning_amber_rounded : Icons.event_rounded,
-                size: 20,
-                color: isOverdue ? _red : _blue,
+                size: 19,
+                color: isOverdue ? p.red : p.blue,
               ),
             ),
             const SizedBox(width: 10),
@@ -1565,11 +1942,12 @@ class _DeadlineItemRow extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: isDone ? _mute : _ink,
-                      fontSize: 14,
+                      fontFamily: 'InstrumentSans',
+                      color: isDone ? p.mute : p.ink,
+                      fontSize: 15,
                       fontWeight: FontWeight.w600,
                       decoration: isDone ? TextDecoration.lineThrough : null,
                     ),
@@ -1580,36 +1958,68 @@ class _DeadlineItemRow extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: isOverdue ? _red : _blue,
-                      fontSize: 12,
+                      fontFamily: 'InstrumentSans',
+                      color: isOverdue ? p.red : p.mute,
+                      fontSize: 13,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            InkWell(
-              onTap: () {
-                final id = task['id'];
-                if (id is int) onToggle(id);
-              },
-              customBorder: const CircleBorder(),
-              child: Container(
-                width: 26,
-                height: 26,
+            if (isOverdue && !isDone) ...[
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: isDone ? _green : Colors.transparent,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: isDone ? _green : _line,
-                    width: 1.8,
+                  color: p.redContainer,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  'Overdue',
+                  style: TextStyle(
+                    fontFamily: 'InstrumentSans',
+                    color: p.onRedContainer,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                child: Icon(
-                  Icons.check_rounded,
-                  size: 16,
-                  color: isDone ? Colors.white : Colors.transparent,
+              ),
+            ],
+            const SizedBox(width: 2),
+            Semantics(
+              label: isDone ? 'Mark $title incomplete' : 'Mark $title complete',
+              button: true,
+              checked: isDone,
+              child: InkWell(
+                key: ValueKey('deadline-toggle-${task['id']}'),
+                onTap: () {
+                  final id = task['id'];
+                  if (id is int) onToggle(id);
+                },
+                customBorder: const CircleBorder(),
+                child: SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: Center(
+                    child: Container(
+                      width: 24,
+                      height: 24,
+                      decoration: BoxDecoration(
+                        color: isDone ? p.green : Colors.transparent,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: isDone ? p.green : p.line,
+                          width: 1.8,
+                        ),
+                      ),
+                      child: Icon(
+                        Icons.check_rounded,
+                        size: 15,
+                        color: isDone ? Colors.white : Colors.transparent,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -1621,31 +2031,42 @@ class _DeadlineItemRow extends StatelessWidget {
 }
 
 class _RecentPanel extends StatelessWidget {
-  const _RecentPanel({required this.entries, required this.onTap, super.key});
+  const _RecentPanel({
+    required this.palette,
+    required this.entries,
+    required this.onTap,
+    super.key,
+  });
 
+  final _DashboardPalette palette;
   final List<Map<String, dynamic>> entries;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final p = palette;
     return Container(
       decoration: BoxDecoration(
-        color: _card,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: _line.withValues(alpha: 0.7)),
-        boxShadow: _depthCard,
+        color: p.card,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: p.cardBorder),
+        boxShadow: p.cardShadow,
       ),
       child: entries.isEmpty
-          ? const Padding(
-              padding: EdgeInsets.all(16),
+          ? Padding(
+              padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
-                  Icon(Icons.menu_book_outlined, color: _mute, size: 20),
-                  SizedBox(width: 10),
+                  Icon(Icons.menu_book_outlined, color: p.mute, size: 22),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       'No logbook entries yet.',
-                      style: TextStyle(color: _mute, fontSize: 13),
+                      style: TextStyle(
+                        fontFamily: 'InstrumentSans',
+                        color: p.mute,
+                        fontSize: 14,
+                      ),
                     ),
                   ),
                 ],
@@ -1657,12 +2078,15 @@ class _RecentPanel extends StatelessWidget {
                   InkWell(
                     onTap: onTap,
                     child: Container(
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
                       decoration: BoxDecoration(
                         border: i != entries.length - 1
                             ? Border(
                                 bottom: BorderSide(
-                                  color: _line.withValues(alpha: 0.5),
+                                  color: p.line.withValues(alpha: 0.45),
                                 ),
                               )
                             : null,
@@ -1670,19 +2094,16 @@ class _RecentPanel extends StatelessWidget {
                       child: Row(
                         children: [
                           Container(
-                            width: 40,
-                            height: 40,
+                            width: 38,
+                            height: 38,
                             decoration: BoxDecoration(
-                              color: const Color(0xFFDFF6EE),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: _line.withValues(alpha: 0.5),
-                              ),
+                              color: p.greenTint,
+                              borderRadius: BorderRadius.circular(11),
                             ),
-                            child: const Icon(
+                            child: Icon(
                               Icons.menu_book_rounded,
-                              size: 20,
-                              color: _green,
+                              size: 19,
+                              color: p.green,
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -1692,11 +2113,12 @@ class _RecentPanel extends StatelessWidget {
                               children: [
                                 Text(
                                   'Submitted logbook entry · Week ${entries[i]['week'] ?? ''}',
-                                  maxLines: 1,
+                                  maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: _ink,
-                                    fontSize: 14,
+                                  style: TextStyle(
+                                    fontFamily: 'InstrumentSans',
+                                    color: p.ink,
+                                    fontSize: 15,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
@@ -1705,19 +2127,20 @@ class _RecentPanel extends StatelessWidget {
                                   entries[i]['date'] as String? ?? '',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: _mute,
-                                    fontSize: 12,
+                                  style: TextStyle(
+                                    fontFamily: 'InstrumentSans',
+                                    color: p.mute,
+                                    fontSize: 13,
                                     fontWeight: FontWeight.w500,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          const Icon(
+                          Icon(
                             Icons.chevron_right_rounded,
                             size: 20,
-                            color: _mute,
+                            color: p.mute,
                           ),
                         ],
                       ),
@@ -1729,456 +2152,29 @@ class _RecentPanel extends StatelessWidget {
   }
 }
 
-class _StitchDailyBriefSheet extends StatefulWidget {
-  const _StitchDailyBriefSheet({
-    required this.tasks,
-    required this.onToggle,
-    required this.onOpenLogbook,
-    required this.onOpenCalendar,
-  });
-
-  final List<Map<String, dynamic>> tasks;
-  final Future<void> Function(int) onToggle;
-  final VoidCallback onOpenLogbook;
-  final VoidCallback onOpenCalendar;
-
-  @override
-  State<_StitchDailyBriefSheet> createState() => _StitchDailyBriefSheetState();
+String _extractFirstName(String fullName) {
+  final parts = fullName.trim().split(RegExp(r'\s+'));
+  if (parts.isEmpty || parts.first.isEmpty) return 'Student';
+  return parts.first;
 }
 
-class _StitchDailyBriefSheetState extends State<_StitchDailyBriefSheet> {
-  String _filter = 'all';
-
-  @override
-  Widget build(BuildContext context) {
-    final total = widget.tasks.length;
-    final doneCount = widget.tasks.where((t) => t['done'] == true).length;
-    final remaining = total - doneCount;
-    final overdueCount = widget.tasks
-        .where((t) => t['done'] != true && t['overdue'] == true)
-        .length;
-    final progress = total == 0 ? 1.0 : doneCount / total;
-
-    final filtered = widget.tasks.where((task) {
-      return switch (_filter) {
-        'overdue' => task['done'] != true && task['overdue'] == true,
-        'done' => task['done'] == true,
-        _ => true,
-      };
-    }).toList();
-
-    return FractionallySizedBox(
-      heightFactor: 0.78,
-      child: Container(
-        decoration: const BoxDecoration(
-          color: _card,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            children: [
-              Container(
-                padding: const EdgeInsets.fromLTRB(16, 16, 12, 16),
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [_blue, _blueContainer],
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                  ),
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-                ),
-                child: Row(
-                  children: [
-                    Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(
-                            Icons.checklist_rounded,
-                            color: Colors.white,
-                            size: 20,
-                          ),
-                        ),
-                        if (remaining > 0)
-                          Positioned(
-                            top: -4,
-                            right: -4,
-                            child: Container(
-                              constraints: const BoxConstraints(
-                                minWidth: 18,
-                                minHeight: 18,
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                              ),
-                              decoration: const BoxDecoration(
-                                color: _red,
-                                shape: BoxShape.circle,
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(
-                                '$remaining',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'YOUR DAILY BRIEF',
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.8),
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 0.7,
-                            ),
-                          ),
-                          const Text(
-                            'Tasks to complete',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 17,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          Text(
-                            remaining == 0
-                                ? 'All caught up · 0 remaining'
-                                : '$remaining remaining · $overdueCount overdue',
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.88),
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        '$doneCount / $total done',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    IconButton(
-                      tooltip: 'Close daily brief',
-                      onPressed: () => Navigator.pop(context),
-                      style: IconButton.styleFrom(
-                        backgroundColor: Colors.white.withValues(alpha: 0.16),
-                        foregroundColor: Colors.white,
-                        fixedSize: const Size(32, 32),
-                      ),
-                      icon: const Icon(Icons.close_rounded, size: 18),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-                decoration: BoxDecoration(
-                  color: _surfaceLow,
-                  border: Border(
-                    bottom: BorderSide(color: _line.withValues(alpha: 0.5)),
-                  ),
-                ),
-                child: Column(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(999),
-                      child: LinearProgressIndicator(
-                        value: progress,
-                        minHeight: 6,
-                        backgroundColor: _surfaceHighest,
-                        valueColor: const AlwaysStoppedAnimation<Color>(_green),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          _BriefFilterChip(
-                            label: 'All ($total)',
-                            selected: _filter == 'all',
-                            onTap: () => setState(() => _filter = 'all'),
-                          ),
-                          const SizedBox(width: 6),
-                          _BriefFilterChip(
-                            label: 'Overdue ($overdueCount)',
-                            selected: _filter == 'overdue',
-                            onTap: () => setState(() => _filter = 'overdue'),
-                          ),
-                          const SizedBox(width: 6),
-                          _BriefFilterChip(
-                            label: 'Completed ($doneCount)',
-                            selected: _filter == 'done',
-                            onTap: () => setState(() => _filter = 'done'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: filtered.isEmpty
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 42,
-                                height: 42,
-                                decoration: BoxDecoration(
-                                  color: _greenContainer.withValues(alpha: 0.5),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(
-                                  Icons.task_alt_rounded,
-                                  color: _green,
-                                  size: 22,
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              const Text(
-                                'All daily tasks completed',
-                                style: TextStyle(
-                                  color: _ink,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              const Text(
-                                'You’re caught up for today.',
-                                style: TextStyle(color: _mute, fontSize: 13),
-                              ),
-                            ],
-                          ),
-                        ),
-                      )
-                    : ListView.separated(
-                        padding: const EdgeInsets.all(12),
-                        itemCount: filtered.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (context, index) {
-                          final task = filtered[index];
-                          final isDone = task['done'] == true;
-                          final isOverdue = task['overdue'] == true;
-                          return Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: isDone ? _surfaceLow : Colors.white,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: isOverdue && !isDone
-                                    ? _red.withValues(alpha: 0.35)
-                                    : _line.withValues(alpha: 0.6),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                InkWell(
-                                  onTap: () {
-                                    final id = task['id'];
-                                    if (id is int) widget.onToggle(id);
-                                  },
-                                  customBorder: const CircleBorder(),
-                                  child: Container(
-                                    width: 24,
-                                    height: 24,
-                                    decoration: BoxDecoration(
-                                      color: isDone
-                                          ? _green
-                                          : Colors.transparent,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: isDone ? _green : _line,
-                                        width: 1.8,
-                                      ),
-                                    ),
-                                    child: Icon(
-                                      Icons.check_rounded,
-                                      size: 15,
-                                      color: isDone
-                                          ? Colors.white
-                                          : Colors.transparent,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        task['title'] as String? ?? 'Task',
-                                        style: TextStyle(
-                                          color: isDone ? _mute : _ink,
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w600,
-                                          decoration: isDone
-                                              ? TextDecoration.lineThrough
-                                              : null,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        (task['due_date'] as String?) ??
-                                            'No due date',
-                                        style: TextStyle(
-                                          color: isOverdue && !isDone
-                                              ? _red
-                                              : _mute,
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                if (isOverdue && !isDone)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: _amberContainer,
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: const Text(
-                                      'Overdue',
-                                      style: TextStyle(
-                                        color: _amber,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  color: _surfaceLow,
-                  border: Border(
-                    top: BorderSide(color: _line.withValues(alpha: 0.5)),
-                  ),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Flexible(
-                      child: TextButton(
-                        onPressed: widget.onOpenCalendar,
-                        child: const Text(
-                          'View Calendar',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: TextButton.icon(
-                        onPressed: widget.onOpenLogbook,
-                        icon: const Icon(Icons.arrow_forward_rounded, size: 16),
-                        label: const Text(
-                          'Open Logbook',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _BriefFilterChip extends StatelessWidget {
-  const _BriefFilterChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: selected ? _blue : Colors.white,
-      borderRadius: BorderRadius.circular(999),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(999),
-            border: selected
-                ? null
-                : Border.all(color: _line.withValues(alpha: 0.65)),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: selected ? Colors.white : _mute,
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+String _shortTodayDate(DateTime date) {
+  const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  return '${weekdays[date.weekday - 1]}, ${date.day} ${months[date.month - 1]}';
 }
 
 String _dateKey(DateTime date) =>

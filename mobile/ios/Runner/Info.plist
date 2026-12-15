@@ -28,6 +28,10 @@
 	<true/>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose photos to attach to your logbook entries and calendar notes.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Take photos to share in messages, logbook entries, and calendar notes.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Your location is captured once when you clock in on-site so your supervisors can verify today's workplace attendance. It is not collected when working from home.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -2179,6 +2179,10 @@ class _SelectedDayInspectorCard extends StatelessWidget {
               '${attendance['in'] != null ? ' · Clock in ${attendance['in']}' : ''}'
               '${attendance['out'] != null ? ' · Out ${attendance['out']}' : ''}';
 
+    final rawNote = dayInfo['note'];
+    final existingNoteBody = rawNote is Map
+        ? (rawNote['body'] as String? ?? '').trim()
+        : (rawNote as String? ?? '').trim();
     final stripNotes =
         (dayInfo['timeline'] as List<dynamic>? ?? const [])
             .whereType<Map>()
@@ -2274,6 +2278,7 @@ class _SelectedDayInspectorCard extends StatelessWidget {
             key: ValueKey('calendar-timeline-${_dateKey(date)}'),
             api: api,
             date: date,
+            noteBody: existingNoteBody,
             items: dayInfo['timeline'] as List<dynamic>? ?? const [],
             images: images,
             onReload: onReload,
@@ -3207,6 +3212,7 @@ class _CalendarTimelineSection extends StatefulWidget {
   const _CalendarTimelineSection({
     required this.api,
     required this.date,
+    this.noteBody = '',
     required this.items,
     required this.images,
     required this.onReload,
@@ -3216,6 +3222,7 @@ class _CalendarTimelineSection extends StatefulWidget {
 
   final MobileApi api;
   final DateTime date;
+  final String noteBody;
   final List<dynamic> items;
   final List<_CalImageItem> images;
   final Future<void> Function() onReload;
@@ -3232,6 +3239,7 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
   List<JsonMap> _optimisticItems = [];
   bool _composerOpen = false;
   bool _saving = false;
+  bool _uploadingImage = false;
   int? _editingId;
   int? _selectedImageId;
   String _kind = 'note';
@@ -3353,29 +3361,82 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
     });
   }
 
+  Future<void> _uploadNewImage(ImageSource source) async {
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: source,
+        imageQuality: 85,
+      );
+      if (picked == null || !mounted) return;
+      if (await picked.length() > 10 * 1024 * 1024) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${picked.name} is larger than 10 MB.')),
+        );
+        return;
+      }
+      setState(() => _uploadingImage = true);
+      final response = await widget.api.saveCalendarNote(
+        date: _dateKey(widget.date),
+        body: widget.noteBody,
+        images: [picked],
+      );
+      int? uploadedId;
+      final note = response['note'];
+      if (note is Map && note['images'] is List) {
+        final rawImages = note['images'] as List;
+        if (rawImages.isNotEmpty && rawImages.last is Map) {
+          uploadedId = ((rawImages.last as Map)['id'] as num?)?.toInt();
+        }
+      }
+      await widget.onReload();
+      if (!mounted) return;
+      setState(() {
+        _uploadingImage = false;
+        if (uploadedId != null) {
+          _selectedImageId = uploadedId;
+        } else {
+          final refreshed = widget.images.where((img) => img.id != null).toList();
+          if (refreshed.isNotEmpty) _selectedImageId = refreshed.last.id;
+        }
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _uploadingImage = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not upload image: $error')),
+      );
+    }
+  }
+
   Future<void> _pickImage() async {
     final available = widget.images.where((image) => image.id != null).toList();
-    if (available.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Upload and save an image for this day first.'),
-        ),
-      );
-      return;
-    }
-
-    final selectedId = await showModalBottomSheet<int>(
+    final action = await showModalBottomSheet<({String kind, int? imageId})>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(
         child: ListView(
+          key: const Key('calendar-schedule-image-sheet'),
           shrinkWrap: true,
           children: [
             ListTile(
-              leading: const Icon(Icons.hide_image_outlined),
-              title: const Text('Remove image'),
-              onTap: () => Navigator.pop(context, 0),
+              key: const Key('calendar-schedule-pick-gallery'),
+              leading: const Icon(Icons.photo_library_outlined, color: _blue),
+              title: const Text('Choose from photos'),
+              onTap: () => Navigator.pop(context, (kind: 'gallery', imageId: null)),
             ),
+            ListTile(
+              key: const Key('calendar-schedule-pick-camera'),
+              leading: const Icon(Icons.photo_camera_outlined, color: _blue),
+              title: const Text('Take photo'),
+              onTap: () => Navigator.pop(context, (kind: 'camera', imageId: null)),
+            ),
+            if (_selectedImageId != null)
+              ListTile(
+                leading: const Icon(Icons.hide_image_outlined),
+                title: const Text('Remove image'),
+                onTap: () => Navigator.pop(context, (kind: 'remove', imageId: 0)),
+              ),
             for (final image in available)
               ListTile(
                 leading: SizedBox(
@@ -3391,14 +3452,22 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
                   ),
                 ),
                 title: Text(image.name, maxLines: 1),
-                onTap: () => Navigator.pop(context, image.id),
+                onTap: () =>
+                    Navigator.pop(context, (kind: 'select', imageId: image.id)),
               ),
           ],
         ),
       ),
     );
-    if (selectedId != null && mounted) {
-      setState(() => _selectedImageId = selectedId == 0 ? null : selectedId);
+    if (action == null || !mounted) return;
+    if (action.kind == 'gallery') {
+      await _uploadNewImage(ImageSource.gallery);
+    } else if (action.kind == 'camera') {
+      await _uploadNewImage(ImageSource.camera);
+    } else if (action.kind == 'remove') {
+      setState(() => _selectedImageId = null);
+    } else if (action.kind == 'select' && action.imageId != null) {
+      setState(() => _selectedImageId = action.imageId);
     }
   }
 
@@ -4076,7 +4145,7 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
             controller: _titleController,
             maxLength: 150,
             decoration: InputDecoration(
-              hintText: 'Wireframing and review',
+              hintText: 'Title',
               hintStyle: TextStyle(color: _mute.withValues(alpha: 0.7)),
               counterText: '',
               filled: true,
@@ -4156,7 +4225,7 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
             children: [
               FilledButton.tonalIcon(
                 key: const Key('calendar-schedule-image'),
-                onPressed: _saving ? null : _pickImage,
+                onPressed: (_saving || _uploadingImage) ? null : _pickImage,
                 style: FilledButton.styleFrom(
                   backgroundColor: Colors.white,
                   foregroundColor: _blue,
@@ -4167,10 +4236,22 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
                   minimumSize: Size.zero,
                   shape: const StadiumBorder(),
                 ),
-                icon: const Icon(Icons.add_photo_alternate_outlined, size: 16),
-                label: const Text(
-                  'Image',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                icon: _uploadingImage
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: _blue,
+                        ),
+                      )
+                    : const Icon(Icons.add_photo_alternate_outlined, size: 16),
+                label: Text(
+                  _uploadingImage ? 'Uploading…' : 'Image',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
               if (attachedImage.isNotEmpty) ...[

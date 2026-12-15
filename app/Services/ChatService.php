@@ -75,7 +75,7 @@ class ChatService
                 return response()->json(['message' => 'Upload failed. Please try again.'], 502);
             }
 
-            $data += [
+            $data = array_merge($data, [
                 'type' => $upload['type'],
                 'attachment_url' => $upload['url'],
                 'attachment_public_id' => $upload['public_id'],
@@ -84,7 +84,7 @@ class ChatService
                 'attachment_mime' => $upload['mime'],
                 'attachment_size' => $upload['size'],
                 'attachment_duration' => $upload['type'] === 'audio' ? (int) $request->input('duration', 0) : null,
-            ];
+            ]);
         }
 
         try {

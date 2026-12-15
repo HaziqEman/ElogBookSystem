@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
 import '../models/logbook_plan.dart';
+import 'apple_physics.dart';
 
 enum _DailyBriefFilter { all, overdue, logbook, history }
 
@@ -38,23 +41,32 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
   static const _edgeInset = 12.0;
   static const _dragClampPadding = 8.0;
   static const _topSafeMargin = 76.0;
-  static const _springDesc = SpringDescription(
-    mass: 1.0,
-    stiffness: 320.0,
-    damping: 26.0,
+  static final SpringDescription _gentleSpring = appleSpring(
+    response: 0.34,
+    dampingRatio: 1.0,
   );
-  static const _springTolerance = Tolerance(distance: 0.5, velocity: 1.0);
+  static final SpringDescription _flickSpring = appleSpring(
+    response: 0.36,
+    dampingRatio: 0.82,
+  );
 
   bool _isOpen = false;
   bool _dockedLeft = true;
   bool _overdueExpanded = true;
   bool _fabInitialized = false;
+  bool _cardInitialized = false;
+  bool _cardDragging = false;
   _DailyBriefFilter _filter = _DailyBriefFilter.all;
   final ValueNotifier<Offset> _fabPos = ValueNotifier<Offset>(Offset.zero);
+  final ValueNotifier<Offset> _cardPos = ValueNotifier<Offset>(Offset.zero);
+  final ValueNotifier<bool> _pressed = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _dragging = ValueNotifier<bool>(false);
+  Offset _rawFabPos = Offset.zero;
+  Offset _rawCardPos = Offset.zero;
   late final AnimationController _springXController;
   late final AnimationController _springYController;
-  Offset? _cardPosition;
+  late final AnimationController _cardSpringX;
+  late final AnimationController _cardSpringY;
 
   @override
   void initState() {
@@ -63,17 +75,29 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
       ..addListener(_syncFromSprings);
     _springYController = AnimationController.unbounded(vsync: this)
       ..addListener(_syncFromSprings);
+    _cardSpringX = AnimationController.unbounded(vsync: this)
+      ..addListener(_syncCardFromSprings);
+    _cardSpringY = AnimationController.unbounded(vsync: this)
+      ..addListener(_syncCardFromSprings);
   }
 
   void _syncFromSprings() {
     _fabPos.value = Offset(_springXController.value, _springYController.value);
   }
 
+  void _syncCardFromSprings() {
+    _cardPos.value = Offset(_cardSpringX.value, _cardSpringY.value);
+  }
+
   @override
   void dispose() {
     _springXController.dispose();
     _springYController.dispose();
+    _cardSpringX.dispose();
+    _cardSpringY.dispose();
     _fabPos.dispose();
+    _cardPos.dispose();
+    _pressed.dispose();
     _dragging.dispose();
     super.dispose();
   }
@@ -99,6 +123,8 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
 
   void _open(Size screenSize, double cardHeight, double topSafeMargin) {
     HapticFeedback.lightImpact();
+    _cardSpringX.stop();
+    _cardSpringY.stop();
     final maxTop = (screenSize.height - cardHeight - widget.bottomOffset)
         .clamp(topSafeMargin, screenSize.height)
         .toDouble();
@@ -109,10 +135,17 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
         .clamp(topSafeMargin, maxTop)
         .toDouble();
 
-    setState(() {
-      _cardPosition = Offset(14, cardTop);
-      _isOpen = true;
-    });
+    _cardPos.value = Offset(14, cardTop);
+    _rawCardPos = _cardPos.value;
+    _cardInitialized = true;
+    setState(() => _isOpen = true);
+  }
+
+  void _startCardDrag() {
+    _cardSpringX.stop();
+    _cardSpringY.stop();
+    _cardDragging = true;
+    _rawCardPos = _cardPos.value;
   }
 
   void _moveCard(
@@ -122,7 +155,6 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
     double cardHeight,
     double topSafeMargin,
   ) {
-    final currentPosition = _cardPosition ?? Offset(14, topSafeMargin);
     final maxLeft = (screenSize.width - cardWidth - _dragClampPadding)
         .clamp(_dragClampPadding, screenSize.width)
         .toDouble();
@@ -130,14 +162,82 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
         .clamp(topSafeMargin, screenSize.height)
         .toDouble();
 
-    setState(() {
-      _cardPosition = Offset(
-        (currentPosition.dx + delta.dx)
-            .clamp(_dragClampPadding, maxLeft)
-            .toDouble(),
-        (currentPosition.dy + delta.dy).clamp(topSafeMargin, maxTop).toDouble(),
-      );
-    });
+    _rawCardPos += delta;
+    _cardPos.value = Offset(
+      appleRubberbandClamp(
+        _rawCardPos.dx,
+        _dragClampPadding,
+        maxLeft,
+        screenSize.width * 0.4,
+      ),
+      appleRubberbandClamp(
+        _rawCardPos.dy,
+        topSafeMargin,
+        maxTop,
+        screenSize.height * 0.35,
+      ),
+    );
+  }
+
+  void _endCardDrag(
+    Size screenSize,
+    double cardWidth,
+    double cardHeight,
+    double topSafeMargin, {
+    required bool reducedMotion,
+    Velocity velocity = Velocity.zero,
+  }) {
+    _cardDragging = false;
+    final maxLeft = (screenSize.width - cardWidth - _dragClampPadding)
+        .clamp(_dragClampPadding, screenSize.width)
+        .toDouble();
+    final maxTop = (screenSize.height - cardHeight - widget.bottomOffset)
+        .clamp(topSafeMargin, screenSize.height)
+        .toDouble();
+
+    final current = _cardPos.value;
+    final vx = velocity.pixelsPerSecond.dx.clamp(-1600.0, 1600.0);
+    final vy = velocity.pixelsPerSecond.dy.clamp(-1600.0, 1600.0);
+    final speed = math.sqrt(vx * vx + vy * vy);
+    final projectedX = speed > 450.0
+        ? current.dx + appleProject(vx, decelerationRate: 0.990)
+        : current.dx;
+    final projectedY = speed > 450.0
+        ? current.dy + appleProject(vy, decelerationRate: 0.990)
+        : current.dy;
+    final targetX = projectedX.clamp(_dragClampPadding, maxLeft).toDouble();
+    final targetY = projectedY.clamp(topSafeMargin, maxTop).toDouble();
+
+    if (reducedMotion ||
+        ((current.dx - targetX).abs() < 0.5 &&
+            (current.dy - targetY).abs() < 0.5 &&
+            speed < 120.0)) {
+      _cardSpringX.stop();
+      _cardSpringY.stop();
+      _cardPos.value = Offset(targetX, targetY);
+      return;
+    }
+
+    _cardSpringX.value = current.dx;
+    _cardSpringY.value = current.dy;
+    _cardSpringX.animateWith(
+      SpringSimulation(
+        _gentleSpring,
+        current.dx,
+        targetX,
+        speed > 450.0 ? vx : 0.0,
+        tolerance: appleSpringTolerance,
+      ),
+    );
+    _cardSpringY.animateWith(
+      SpringSimulation(
+        _gentleSpring,
+        current.dy,
+        targetY,
+        speed > 450.0 ? vy : 0.0,
+        tolerance: appleSpringTolerance,
+      ),
+    );
   }
 
   void _snapWithSpring({
@@ -145,42 +245,56 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
     required double maxLeft,
     required double topMin,
     required double maxTop,
+    required bool reducedMotion,
     Velocity velocity = Velocity.zero,
   }) {
     _dragging.value = false;
     final current = _fabPos.value;
-    final vx = velocity.pixelsPerSecond.dx.clamp(-1800.0, 1800.0);
-    final vy = velocity.pixelsPerSecond.dy.clamp(-1800.0, 1800.0);
-    final projectedX = current.dx + vx * 0.14;
+    final vx = velocity.pixelsPerSecond.dx.clamp(-2000.0, 2000.0);
+    final vy = velocity.pixelsPerSecond.dy.clamp(-2000.0, 2000.0);
+    final projectedX =
+        current.dx + appleProject(vx, decelerationRate: 0.994);
+    final projectedY =
+        current.dy + appleProject(vy, decelerationRate: 0.994);
     final dockLeft = (projectedX + _fabSize / 2) < maxWidth / 2;
     final targetX = (dockLeft ? _edgeInset : maxWidth - _fabSize - _edgeInset)
         .clamp(_dragClampPadding, maxLeft)
         .toDouble();
-    final targetY = (current.dy + vy * 0.16).clamp(topMin, maxTop).toDouble();
+    final targetY = projectedY.clamp(topMin, maxTop).toDouble();
 
     if (_dockedLeft != dockLeft) {
       setState(() => _dockedLeft = dockLeft);
     }
     HapticFeedback.lightImpact();
 
+    if (reducedMotion) {
+      _springXController.stop();
+      _springYController.stop();
+      _fabPos.value = Offset(targetX, targetY);
+      return;
+    }
+
+    final speed = math.sqrt(vx * vx + vy * vy);
+    final spring = speed >= 350.0 ? _flickSpring : _gentleSpring;
+
     _springXController.value = current.dx;
     _springYController.value = current.dy;
     _springXController.animateWith(
       SpringSimulation(
-        _springDesc,
+        spring,
         current.dx,
         targetX,
         vx,
-        tolerance: _springTolerance,
+        tolerance: appleSpringTolerance,
       ),
     );
     _springYController.animateWith(
       SpringSimulation(
-        _springDesc,
+        spring,
         current.dy,
         targetY,
         vy,
-        tolerance: _springTolerance,
+        tolerance: appleSpringTolerance,
       ),
     );
   }
@@ -188,6 +302,7 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.sizeOf(context);
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
     final topSafeMargin = _effectiveTopMargin(context);
     final todayEntryPending = widget.todayEntryDone == false ? 1 : 0;
     final badgeCount =
@@ -197,12 +312,12 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
       560.0,
     );
     final cardWidth = (media.width - 28).clamp(280.0, 390.0).toDouble();
-    final cardTop =
-        _cardPosition?.dy ??
-        (media.height - maxCardHeight - widget.bottomOffset)
-            .clamp(topSafeMargin, media.height)
-            .toDouble();
-    final cardLeft = _cardPosition?.dx ?? 14.0;
+    final fallbackCardTop = (media.height - maxCardHeight - widget.bottomOffset)
+        .clamp(topSafeMargin, media.height)
+        .toDouble();
+    final cardOrigin = _dockedLeft
+        ? Alignment.bottomLeft
+        : Alignment.bottomRight;
 
     return Stack(
       children: [
@@ -215,59 +330,104 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
               child: ColoredBox(color: Colors.black.withValues(alpha: 0.22)),
             ),
           ),
-        Positioned(
-          left: cardLeft,
-          top: cardTop,
-          width: cardWidth,
-          child: Offstage(
-            offstage: !_isOpen,
-            child: IgnorePointer(
-              ignoring: !_isOpen,
-              child: AnimatedOpacity(
-                duration: const Duration(milliseconds: 180),
-                curve: Curves.easeOutCubic,
-                opacity: _isOpen ? 1 : 0,
-                child: AnimatedScale(
-                  duration: const Duration(milliseconds: 240),
-                  curve: _isOpen ? Curves.easeOutBack : Curves.easeInCubic,
-                  alignment: Alignment.topLeft,
-                  scale: _isOpen ? 1 : 0.9,
-                  child: SizedBox(
-                    width: cardWidth,
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(maxHeight: maxCardHeight),
-                      child: _DailyBriefCard(
-                        tasks: widget.tasks,
-                        missingDays: widget.missingDays,
-                        todayEntryDone: widget.todayEntryDone,
-                        remaining: _remaining,
-                        overdue: _overdue,
-                        completed: _completed,
-                        filter: _filter,
-                        overdueExpanded: _overdueExpanded,
-                        onSelectFilter: (filter) =>
-                            setState(() => _filter = filter),
-                        onToggleOverdue: () => setState(
-                          () => _overdueExpanded = !_overdueExpanded,
+        ValueListenableBuilder<Offset>(
+          valueListenable: _cardPos,
+          builder: (context, cardPos, child) {
+            final maxLeft = (media.width - cardWidth - _dragClampPadding)
+                .clamp(_dragClampPadding, media.width)
+                .toDouble();
+            final maxTop =
+                (media.height - maxCardHeight - widget.bottomOffset)
+                    .clamp(topSafeMargin, media.height)
+                    .toDouble();
+            final isCardMotion =
+                _cardDragging ||
+                _cardSpringX.isAnimating ||
+                _cardSpringY.isAnimating;
+            final offset = !_cardInitialized
+                ? Offset(14.0, fallbackCardTop)
+                : isCardMotion
+                ? cardPos
+                : Offset(
+                    cardPos.dx.clamp(_dragClampPadding, maxLeft).toDouble(),
+                    cardPos.dy.clamp(topSafeMargin, maxTop).toDouble(),
+                  );
+            return Positioned(
+              left: 0,
+              top: 0,
+              width: cardWidth,
+              child: Transform.translate(offset: offset, child: child),
+            );
+          },
+          child: RepaintBoundary(
+            child: Offstage(
+              offstage: !_isOpen,
+              child: IgnorePointer(
+                ignoring: !_isOpen,
+                child: AnimatedOpacity(
+                  duration: Duration(milliseconds: reducedMotion ? 120 : 180),
+                  curve: Curves.easeOutCubic,
+                  opacity: _isOpen ? 1 : 0,
+                  child: AnimatedScale(
+                    duration: Duration(milliseconds: reducedMotion ? 120 : 240),
+                    curve: reducedMotion
+                        ? Curves.linear
+                        : (_isOpen ? Curves.easeOutBack : Curves.easeInCubic),
+                    alignment: cardOrigin,
+                    scale: reducedMotion ? 1.0 : (_isOpen ? 1.0 : 0.9),
+                    child: SizedBox(
+                      width: cardWidth,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxHeight: maxCardHeight),
+                        child: _DailyBriefCard(
+                          tasks: widget.tasks,
+                          missingDays: widget.missingDays,
+                          todayEntryDone: widget.todayEntryDone,
+                          remaining: _remaining,
+                          overdue: _overdue,
+                          completed: _completed,
+                          filter: _filter,
+                          overdueExpanded: _overdueExpanded,
+                          onSelectFilter: (filter) =>
+                              setState(() => _filter = filter),
+                          onToggleOverdue: () => setState(
+                            () => _overdueExpanded = !_overdueExpanded,
+                          ),
+                          onDragCardStart: _startCardDrag,
+                          onDragCardUpdate: (delta) => _moveCard(
+                            delta,
+                            media,
+                            cardWidth,
+                            maxCardHeight,
+                            topSafeMargin,
+                          ),
+                          onDragCardEnd: (velocity) => _endCardDrag(
+                            media,
+                            cardWidth,
+                            maxCardHeight,
+                            topSafeMargin,
+                            reducedMotion: reducedMotion,
+                            velocity: velocity,
+                          ),
+                          onDragCardCancel: () => _endCardDrag(
+                            media,
+                            cardWidth,
+                            maxCardHeight,
+                            topSafeMargin,
+                            reducedMotion: reducedMotion,
+                          ),
+                          onClose: _close,
+                          onToggleTask: widget.onToggleTask,
+                          onMarkAllComplete: widget.onMarkAllComplete,
+                          onOpenLogbook: () {
+                            _close();
+                            widget.onOpenLogbook();
+                          },
+                          onAddLateEntry: () {
+                            _close();
+                            widget.onAddLateEntry();
+                          },
                         ),
-                        onDragCard: (delta) => _moveCard(
-                          delta,
-                          media,
-                          cardWidth,
-                          maxCardHeight,
-                          topSafeMargin,
-                        ),
-                        onClose: _close,
-                        onToggleTask: widget.onToggleTask,
-                        onMarkAllComplete: widget.onMarkAllComplete,
-                        onOpenLogbook: () {
-                          _close();
-                          widget.onOpenLogbook();
-                        },
-                        onAddLateEntry: () {
-                          _close();
-                          widget.onAddLateEntry();
-                        },
                       ),
                     ),
                   ),
@@ -343,10 +503,18 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
                     ValueListenableBuilder<Offset>(
                       valueListenable: _fabPos,
                       builder: (context, pos, child) {
-                        final rendered = Offset(
-                          pos.dx.clamp(_dragClampPadding, maxLeft).toDouble(),
-                          pos.dy.clamp(topMin, maxTop).toDouble(),
-                        );
+                        final isActiveMotion =
+                            _dragging.value ||
+                            _springXController.isAnimating ||
+                            _springYController.isAnimating;
+                        final rendered = isActiveMotion
+                            ? pos
+                            : Offset(
+                                pos.dx
+                                    .clamp(_dragClampPadding, maxLeft)
+                                    .toDouble(),
+                                pos.dy.clamp(topMin, maxTop).toDouble(),
+                              );
                         return Positioned(
                           left: 0,
                           top: 0,
@@ -360,43 +528,65 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
                         child: GestureDetector(
                           key: const Key('daily-brief-drag-handle'),
                           behavior: HitTestBehavior.opaque,
+                          onPanDown: (_) => _pressed.value = true,
                           onPanStart: (_) {
                             _springXController.stop();
                             _springYController.stop();
+                            _pressed.value = false;
                             _dragging.value = true;
+                            _rawFabPos = _fabPos.value;
                             HapticFeedback.selectionClick();
                           },
                           onPanUpdate: (details) {
-                            final cur = _fabPos.value;
+                            _rawFabPos += details.delta;
                             _fabPos.value = Offset(
-                              (cur.dx + details.delta.dx)
-                                  .clamp(_dragClampPadding, maxLeft)
-                                  .toDouble(),
-                              (cur.dy + details.delta.dy)
-                                  .clamp(topMin, maxTop)
-                                  .toDouble(),
+                              appleRubberbandClamp(
+                                _rawFabPos.dx,
+                                _dragClampPadding,
+                                maxLeft,
+                                constraints.maxWidth * 0.45,
+                              ),
+                              appleRubberbandClamp(
+                                _rawFabPos.dy,
+                                topMin,
+                                maxTop,
+                                constraints.maxHeight * 0.35,
+                              ),
                             );
                           },
-                          onPanEnd: (details) => _snapWithSpring(
-                            maxWidth: constraints.maxWidth,
-                            maxLeft: maxLeft,
-                            topMin: topMin,
-                            maxTop: maxTop,
-                            velocity: details.velocity,
-                          ),
-                          onPanCancel: () => _snapWithSpring(
-                            maxWidth: constraints.maxWidth,
-                            maxLeft: maxLeft,
-                            topMin: topMin,
-                            maxTop: maxTop,
-                          ),
+                          onPanEnd: (details) {
+                            _pressed.value = false;
+                            _snapWithSpring(
+                              maxWidth: constraints.maxWidth,
+                              maxLeft: maxLeft,
+                              topMin: topMin,
+                              maxTop: maxTop,
+                              reducedMotion: reducedMotion,
+                              velocity: details.velocity,
+                            );
+                          },
+                          onPanCancel: () {
+                            _pressed.value = false;
+                            if (!_dragging.value) return;
+                            _snapWithSpring(
+                              maxWidth: constraints.maxWidth,
+                              maxLeft: maxLeft,
+                              topMin: topMin,
+                              maxTop: maxTop,
+                              reducedMotion: reducedMotion,
+                            );
+                          },
                           child: TweenAnimationBuilder<double>(
                             key: ValueKey('daily-brief-pulse-$badgeCount'),
                             tween: Tween<double>(
-                              begin: badgeCount > 0 && !_isOpen ? 0.92 : 1,
+                              begin: badgeCount > 0 && !_isOpen && !reducedMotion
+                                  ? 0.92
+                                  : 1,
                               end: 1,
                             ),
-                            duration: const Duration(milliseconds: 420),
+                            duration: Duration(
+                              milliseconds: reducedMotion ? 0 : 420,
+                            ),
                             curve: Curves.easeOutBack,
                             builder: (context, scale, child) =>
                                 Transform.scale(scale: scale, child: child),
@@ -404,6 +594,7 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
                               badgeCount: badgeCount,
                               outerRadius: outerRadius,
                               topSafeMargin: topSafeMargin,
+                              reducedMotion: reducedMotion,
                             ),
                           ),
                         ),
@@ -422,40 +613,52 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
     required int badgeCount,
     required BorderRadius outerRadius,
     required double topSafeMargin,
+    required bool reducedMotion,
   }) {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        ValueListenableBuilder<bool>(
-          valueListenable: _dragging,
-          builder: (context, isDragging, child) => AnimatedScale(
-            scale: isDragging ? 1.07 : 1.0,
-            duration: const Duration(milliseconds: 140),
-            curve: Curves.easeOutCubic,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              width: _fabSize,
-              height: _fabSize,
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: outerRadius,
-                border: Border.all(
-                  color: const Color(0xFFC6C6C8).withValues(alpha: 0.6),
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(
-                      alpha: isDragging ? 0.22 : 0.12,
-                    ),
-                    blurRadius: isDragging ? 20 : 12,
-                    offset: Offset(0, isDragging ? 8 : 4),
-                  ),
-                ],
+        ListenableBuilder(
+          listenable: Listenable.merge([_pressed, _dragging]),
+          builder: (context, child) {
+            final isDragging = _dragging.value;
+            final isPressed = _pressed.value;
+            final targetScale = reducedMotion
+                ? 1.0
+                : (isDragging ? 1.06 : (isPressed ? 0.94 : 1.0));
+            return AnimatedScale(
+              scale: targetScale,
+              duration: Duration(
+                milliseconds: reducedMotion ? 0 : (isPressed ? 90 : 140),
               ),
-              child: child,
-            ),
-          ),
+              curve: Curves.easeOutCubic,
+              child: AnimatedContainer(
+                duration: Duration(milliseconds: reducedMotion ? 0 : 160),
+                width: _fabSize,
+                height: _fabSize,
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: outerRadius,
+                  border: Border.all(
+                    color: const Color(0xFFC6C6C8).withValues(alpha: 0.6),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(
+                        alpha: isDragging
+                            ? 0.22
+                            : (isPressed ? 0.08 : 0.12),
+                      ),
+                      blurRadius: isDragging ? 20 : (isPressed ? 8 : 12),
+                      offset: Offset(0, isDragging ? 8 : (isPressed ? 2 : 4)),
+                    ),
+                  ],
+                ),
+                child: child,
+              ),
+            );
+          },
           child: Material(
             color: const Color(0xFF0058BC),
             borderRadius: BorderRadius.circular(10),
@@ -464,13 +667,18 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
               customBorder: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
               ),
-              onTap: () => _open(
-                MediaQuery.sizeOf(context),
-                (MediaQuery.sizeOf(context).height - widget.bottomOffset - 100)
-                    .clamp(320.0, 560.0)
-                    .toDouble(),
-                topSafeMargin,
-              ),
+              onTap: () {
+                _pressed.value = false;
+                _open(
+                  MediaQuery.sizeOf(context),
+                  (MediaQuery.sizeOf(context).height -
+                          widget.bottomOffset -
+                          100)
+                      .clamp(320.0, 560.0)
+                      .toDouble(),
+                  topSafeMargin,
+                );
+              },
               child: const Center(
                 child: Icon(
                   Icons.checklist_rounded,
@@ -523,7 +731,10 @@ class _DailyBriefCard extends StatelessWidget {
     required this.overdueExpanded,
     required this.onSelectFilter,
     required this.onToggleOverdue,
-    required this.onDragCard,
+    required this.onDragCardStart,
+    required this.onDragCardUpdate,
+    required this.onDragCardEnd,
+    required this.onDragCardCancel,
     required this.onClose,
     required this.onToggleTask,
     required this.onMarkAllComplete,
@@ -541,7 +752,10 @@ class _DailyBriefCard extends StatelessWidget {
   final bool overdueExpanded;
   final ValueChanged<_DailyBriefFilter> onSelectFilter;
   final VoidCallback onToggleOverdue;
-  final ValueChanged<Offset> onDragCard;
+  final VoidCallback onDragCardStart;
+  final ValueChanged<Offset> onDragCardUpdate;
+  final ValueChanged<Velocity> onDragCardEnd;
+  final VoidCallback onDragCardCancel;
   final VoidCallback onClose;
   final Future<void> Function(int) onToggleTask;
   final Future<void> Function(List<int>) onMarkAllComplete;
@@ -611,7 +825,10 @@ class _DailyBriefCard extends StatelessWidget {
             overdue: overdue,
             completed: completed,
             total: total,
-            onDragCard: onDragCard,
+            onDragCardStart: onDragCardStart,
+            onDragCardUpdate: onDragCardUpdate,
+            onDragCardEnd: onDragCardEnd,
+            onDragCardCancel: onDragCardCancel,
             onClose: onClose,
           ),
           Padding(
@@ -775,7 +992,10 @@ class _DailyBriefHeader extends StatelessWidget {
     required this.overdue,
     required this.completed,
     required this.total,
-    required this.onDragCard,
+    required this.onDragCardStart,
+    required this.onDragCardUpdate,
+    required this.onDragCardEnd,
+    required this.onDragCardCancel,
     required this.onClose,
   });
 
@@ -783,14 +1003,20 @@ class _DailyBriefHeader extends StatelessWidget {
   final int overdue;
   final int completed;
   final int total;
-  final ValueChanged<Offset> onDragCard;
+  final VoidCallback onDragCardStart;
+  final ValueChanged<Offset> onDragCardUpdate;
+  final ValueChanged<Velocity> onDragCardEnd;
+  final VoidCallback onDragCardCancel;
   final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
       key: const Key('daily-brief-card-drag-handle'),
-      onPanUpdate: (details) => onDragCard(details.delta),
+      onPanStart: (_) => onDragCardStart(),
+      onPanUpdate: (details) => onDragCardUpdate(details.delta),
+      onPanEnd: (details) => onDragCardEnd(details.velocity),
+      onPanCancel: onDragCardCancel,
       child: Container(
         padding: const EdgeInsets.fromLTRB(16, 14, 10, 16),
         decoration: const BoxDecoration(

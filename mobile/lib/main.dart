@@ -13,6 +13,7 @@ import 'dashboard_skeleton_loader.dart';
 import 'models/logbook_entry.dart';
 import 'models/logbook_plan.dart';
 import 'screens.dart';
+import 'services/clock_in_location.dart';
 import 'splash_screen.dart';
 import 'widgets/daily_brief_overlay.dart';
 
@@ -128,12 +129,14 @@ class StudentShell extends StatefulWidget {
     required this.api,
     required this.student,
     required this.onSignOut,
+    this.locationDetector,
     super.key,
   });
 
   final MobileApi api;
   final JsonMap student;
   final Future<void> Function() onSignOut;
+  final ClockInLocationDetector? locationDetector;
 
   @override
   State<StudentShell> createState() => _StudentShellState();
@@ -299,7 +302,13 @@ class _StudentShellState extends State<StudentShell>
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => const _NotificationsSheet(),
+    builder: (_) => _NotificationsSheet(
+      api: widget.api,
+      onNavigateTab: (index) {
+        Navigator.pop(context);
+        _selectTab(index);
+      },
+    ),
   );
 
   Future<void> _showDayOff({DateTime? initialDate, String? initialType}) async {
@@ -558,9 +567,17 @@ class _StudentShellState extends State<StudentShell>
               )
               .firstOrNull
               ?.number;
-    final isClockedIn =
-        (_dashboard['attendance'] as JsonMap?)?['check_in'] != null &&
-        (_dashboard['attendance'] as JsonMap?)?['check_out'] == null;
+    final todayAtt = _effectiveTodayAttendance();
+    final hasCheckIn =
+        (todayAtt?['check_in'] as String? ?? '').trim().isNotEmpty ||
+        (todayAtt?['check_in_iso'] as String? ?? '').trim().isNotEmpty;
+    final hasCheckOut =
+        (todayAtt?['check_out'] as String? ?? '').trim().isNotEmpty ||
+        (todayAtt?['check_out_iso'] as String? ?? '').trim().isNotEmpty;
+    final isClockedIn = hasCheckIn && !hasCheckOut;
+    final attendanceForScreen = todayAtt == null
+        ? _attendance
+        : {..._attendance, 'today': todayAtt};
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final bottomSafeInset = MediaQuery.paddingOf(context).bottom;
     final dockBottom = math.max(
@@ -606,7 +623,7 @@ class _StudentShellState extends State<StudentShell>
         onOpenChat: () => _selectTab(4),
         studentName: (widget.student['name'] as String?) ?? '',
         stats: stats,
-        attendance: _dashboard['attendance'] as JsonMap?,
+        attendance: todayAtt,
         deadlines: deadlines,
         recentEntries: (_dashboard['recent_entries'] as List<dynamic>)
             .map((entry) => Map<String, dynamic>.from(entry as Map))
@@ -617,9 +634,13 @@ class _StudentShellState extends State<StudentShell>
         onViewAttendance: () => _selectTab(3),
         onLeave: _showDayOff,
         plan: _logbookPlan,
+        onNotificationsTap: _openNotifications,
+        onProfileTap: _openProfile,
+        profileInitial: profileInitial,
+        unreadCount: unreadCount,
       ),
       AttendanceScreen(
-        data: _attendance,
+        data: attendanceForScreen,
         clockedIn: isClockedIn,
         onClockChange: _clockChange,
         onWeekChange: _changeAttendanceWeek,
@@ -653,7 +674,10 @@ class _StudentShellState extends State<StudentShell>
     };
 
     final isFullBleedTab =
-        _selectedTab == 0 || _selectedTab == 1 || _selectedTab == 4;
+        _selectedTab == 0 ||
+        _selectedTab == 1 ||
+        _selectedTab == 2 ||
+        _selectedTab == 4;
     final dockFadeBase = _selectedTab == 1
         ? Colors.white
         : const Color(0xFFF2F2F7);
@@ -689,6 +713,7 @@ class _StudentShellState extends State<StudentShell>
                       padding: EdgeInsets.only(
                         bottom: (_selectedTab == 0 ||
                                 _selectedTab == 1 ||
+                                _selectedTab == 2 ||
                                 keyboardOpen)
                             ? 0
                             : dockBottom + 68,
@@ -808,6 +833,35 @@ class _StudentShellState extends State<StudentShell>
       );
   }
 
+  JsonMap? _effectiveTodayAttendance() {
+    final dashRaw = _dashboard['attendance'];
+    final dashAtt = dashRaw is Map ? Map<String, dynamic>.from(dashRaw) : null;
+    final attRaw = _attendance['today'];
+    final attToday = attRaw is Map ? Map<String, dynamic>.from(attRaw) : null;
+
+    bool hasCheckIn(JsonMap? m) =>
+        (m?['check_in'] as String? ?? '').trim().isNotEmpty ||
+        (m?['check_in_iso'] as String? ?? '').trim().isNotEmpty;
+    bool hasCheckOut(JsonMap? m) =>
+        (m?['check_out'] as String? ?? '').trim().isNotEmpty ||
+        (m?['check_out_iso'] as String? ?? '').trim().isNotEmpty;
+
+    if (dashAtt == null) return attToday;
+    if (attToday == null) return dashAtt;
+
+    final merged = <String, dynamic>{...dashAtt, ...attToday};
+    if (hasCheckIn(dashAtt) && !hasCheckIn(attToday)) {
+      merged['check_in'] = dashAtt['check_in'];
+      merged['check_in_iso'] = dashAtt['check_in_iso'];
+      merged['work_mode'] ??= dashAtt['work_mode'];
+    }
+    if (hasCheckOut(dashAtt) && !hasCheckOut(attToday)) {
+      merged['check_out'] = dashAtt['check_out'];
+      merged['check_out_iso'] = dashAtt['check_out_iso'];
+    }
+    return merged;
+  }
+
   JsonMap _cloneDashboardSnapshot() {
     final next = Map<String, dynamic>.from(_dashboard);
     if (_dashboard['attendance'] is Map) {
@@ -831,27 +885,95 @@ class _StudentShellState extends State<StudentShell>
     final prevDashboard = _dashboard;
     final prevAttendance = _attendance;
     final nextDashboard = _cloneDashboardSnapshot();
+    final nextAttendance = Map<String, dynamic>.from(_attendance);
     final currentAtt = nextDashboard['attendance'] as JsonMap?;
-    final nowIso = DateTime.now().toIso8601String();
+    final currentToday = _attendance['today'] is Map
+        ? Map<String, dynamic>.from(_attendance['today'] as Map)
+        : currentAtt;
+    final now = DateTime.now();
+    final nowIso = now.toIso8601String();
+    final nowHhMm =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    final isHome =
+        workMode.toLowerCase() == 'home' || workMode.toLowerCase() == 'wfh';
+
     if (clockIn) {
-      nextDashboard['attendance'] = {
+      final optimistic = {
         ...?currentAtt,
         'status': 'present',
         'work_mode': workMode,
-        'check_in': nowIso,
+        'check_in': nowHhMm,
+        'check_in_iso': nowIso,
         'check_out': null,
+        'check_out_iso': null,
+        'location_status': isHome ? 'unavailable' : 'detecting',
+        'location_name': null,
+        'latitude': null,
+        'longitude': null,
       };
-    } else if (currentAtt != null) {
-      nextDashboard['attendance'] = {
-        ...currentAtt,
-        'check_out': nowIso,
-      };
+      nextDashboard['attendance'] = optimistic;
+      nextAttendance['today'] = Map<String, dynamic>.from(optimistic);
+    } else {
+      if (currentAtt != null) {
+        nextDashboard['attendance'] = {
+          ...currentAtt,
+          'check_out': nowHhMm,
+          'check_out_iso': nowIso,
+        };
+      }
+      if (currentToday != null) {
+        nextAttendance['today'] = {
+          ...currentToday,
+          'check_out': nowHhMm,
+          'check_out_iso': nowIso,
+        };
+      }
     }
-    setState(() => _dashboard = nextDashboard);
+    setState(() {
+      _dashboard = nextDashboard;
+      _attendance = nextAttendance;
+    });
 
     try {
       if (clockIn) {
-        await widget.api.clockIn(workMode);
+        if (isHome) {
+          await widget.api.clockIn(workMode, locationStatus: 'unavailable');
+        } else {
+          final loc =
+              await (widget.locationDetector ?? detectClockInLocation)();
+          if (mounted) {
+            final withLocationDashboard = _cloneDashboardSnapshot();
+            final dashAtt = withLocationDashboard['attendance'] as JsonMap?;
+            if (dashAtt != null) {
+              dashAtt['location_status'] = loc.status;
+              dashAtt['latitude'] = loc.latitude;
+              dashAtt['longitude'] = loc.longitude;
+            }
+            final withLocationAttendance = Map<String, dynamic>.from(
+              _attendance,
+            );
+            if (withLocationAttendance['today'] is Map) {
+              final attToday = Map<String, dynamic>.from(
+                withLocationAttendance['today'] as Map,
+              );
+              attToday['location_status'] = loc.status;
+              attToday['latitude'] = loc.latitude;
+              attToday['longitude'] = loc.longitude;
+              withLocationAttendance['today'] = attToday;
+            }
+            setState(() {
+              _dashboard = withLocationDashboard;
+              if (_attendance.isNotEmpty) _attendance = withLocationAttendance;
+            });
+          }
+          await widget.api.clockIn(
+            workMode,
+            locationStatus: loc.status,
+            latitude: loc.latitude,
+            longitude: loc.longitude,
+            accuracy: loc.accuracy,
+          );
+        }
       } else {
         await widget.api.clockOut();
       }
@@ -1535,7 +1657,10 @@ class _PrototypeHeader extends StatelessWidget {
 }
 
 class _NotificationsSheet extends StatefulWidget {
-  const _NotificationsSheet();
+  const _NotificationsSheet({this.api, this.onNavigateTab});
+
+  final MobileApi? api;
+  final ValueChanged<int>? onNavigateTab;
 
   @override
   State<_NotificationsSheet> createState() => _NotificationsSheetState();
@@ -1543,94 +1668,468 @@ class _NotificationsSheet extends StatefulWidget {
 
 class _NotificationsSheetState extends State<_NotificationsSheet> {
   String _filter = 'All';
+  bool _loading = true;
+  List<JsonMap> _items = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final api = widget.api;
+    if (api == null) {
+      setState(() => _loading = false);
+      return;
+    }
+    try {
+      final data = await api.notifications();
+      if (!mounted) return;
+      final raw = data['items'] as List<dynamic>? ?? const [];
+      setState(() {
+        _items = raw
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+    }
+  }
+
+  List<JsonMap> get _filteredItems => _items.where((item) {
+    return switch (_filter) {
+      'Unread' => item['unread'] == true,
+      'Messages' => item['category'] == 'messages',
+      'Entries' =>
+        item['category'] == 'entries' || item['category'] == 'reminders',
+      _ => true,
+    };
+  }).toList();
+
+  Future<void> _markAllRead() async {
+    setState(() {
+      _items = _items.map((item) => {...item, 'unread': false}).toList();
+    });
+    try {
+      await widget.api?.markAllNotificationsRead();
+    } catch (_) {}
+  }
+
+  Future<void> _tapItem(JsonMap item) async {
+    final id = item['id'];
+    if (item['unread'] == true) {
+      setState(() {
+        _items = _items
+            .map((e) => e['id'] == id ? {...e, 'unread': false} : e)
+            .toList();
+      });
+      if (id is int) {
+        unawaited(
+          widget.api
+              ?.markNotificationRead(id)
+              .catchError((_) => <String, dynamic>{}),
+        );
+      }
+    }
+    final category = item['category'] as String? ?? '';
+    final url = (item['url'] as String? ?? '').toLowerCase();
+    final targetTab = category == 'messages' || url.contains('message')
+        ? 4
+        : url.contains('attendance')
+        ? 3
+        : url.contains('calendar')
+        ? 1
+        : 0;
+    widget.onNavigateTab?.call(targetTab);
+  }
+
+  Future<void> _dismissItem(JsonMap item) async {
+    final id = item['id'];
+    setState(() {
+      _items = _items.where((e) => e['id'] != id).toList();
+    });
+    if (id is int) {
+      unawaited(
+        widget.api
+            ?.dismissNotification(id)
+            .catchError((_) => <String, dynamic>{}),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final hasUnread = _items.any((item) => item['unread'] == true);
+    final filtered = _filteredItems;
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    const filters = ['All', 'Unread', 'Messages', 'Entries'];
+    final activeIdx = filters.indexOf(_filter).clamp(0, filters.length - 1);
+
     return FractionallySizedBox(
-      heightFactor: 0.82,
+      heightFactor: 0.84,
       child: Container(
+        key: const Key('notifications-sheet'),
         decoration: const BoxDecoration(
           color: Color(0xFFF2F2F7),
-          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
+        clipBehavior: Clip.antiAlias,
         child: Column(
           children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 36,
+              height: 5,
+              decoration: BoxDecoration(
+                color: const Color(0xFFC6C6C8),
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 16, 12),
+              padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
               child: Row(
                 children: [
-                  const CircleAvatar(
-                    backgroundColor: Colors.white,
-                    foregroundColor: Color(0xFF0058BC),
-                    child: Icon(Icons.notifications_rounded),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
+                  const Expanded(
                     child: Text(
                       'Notifications',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    tooltip: 'Close notifications',
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ],
-              ),
-            ),
-            SizedBox(
-              height: 42,
-              child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                scrollDirection: Axis.horizontal,
-                children: [
-                  for (final filter in ['All', 'Unread', 'Messages', 'Entries'])
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(filter),
-                        selected: _filter == filter,
-                        onSelected: (_) => setState(() => _filter = filter),
+                      style: TextStyle(
+                        fontFamily: 'Jost',
+                        color: Color(0xFF1C1C1E),
+                        fontSize: 22,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.2,
                       ),
                     ),
-                ],
-              ),
-            ),
-            const Expanded(
-              child: Center(
-                child: Padding(
-                  padding: EdgeInsets.all(28),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.notifications_none_rounded,
-                        color: Color(0xFF636366),
-                        size: 38,
+                  ),
+                  if (hasUnread)
+                    TextButton(
+                      key: const Key('notifications-mark-all-read'),
+                      onPressed: _markAllRead,
+                      style: TextButton.styleFrom(
+                        foregroundColor: const Color(0xFF0058BC),
+                        minimumSize: const Size(44, 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
                       ),
-                      SizedBox(height: 10),
-                      Text(
-                        'You’re all caught up',
+                      child: const Text(
+                        'Mark all read',
                         style: TextStyle(
-                          color: Color(0xFF1C1C1E),
-                          fontSize: 17,
+                          fontFamily: 'InstrumentSans',
+                          fontSize: 13.5,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      SizedBox(height: 4),
-                      Text(
-                        'There are no notifications to show.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Color(0xFF636366),
-                          fontSize: 14,
+                    ),
+                  InkWell(
+                    key: const Key('notifications-close'),
+                    onTap: () => Navigator.pop(context),
+                    customBorder: const CircleBorder(),
+                    child: const SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Center(
+                        child: CircleAvatar(
+                          radius: 16,
+                          backgroundColor: Color(0xFFE5E5EA),
+                          child: Icon(
+                            Icons.close_rounded,
+                            size: 18,
+                            color: Color(0xFF1C1C1E),
+                          ),
                         ),
                       ),
-                    ],
+                    ),
                   ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE5E5EA),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final segWidth = constraints.maxWidth / filters.length;
+                    return Stack(
+                      children: [
+                        AnimatedPositioned(
+                          duration: reducedMotion
+                              ? Duration.zero
+                              : const Duration(milliseconds: 220),
+                          curve: Curves.easeOutCubic,
+                          left: activeIdx * segWidth,
+                          top: 0,
+                          bottom: 0,
+                          width: segWidth,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(9),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x140B1C30),
+                                  blurRadius: 4,
+                                  offset: Offset(0, 1),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            for (final f in filters)
+                              Expanded(
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => setState(() => _filter = f),
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      minHeight: 36,
+                                    ),
+                                    child: Center(
+                                      child: Text(
+                                        f,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontFamily: 'InstrumentSans',
+                                          color: _filter == f
+                                              ? const Color(0xFF1C1C1E)
+                                              : const Color(0xFF636366),
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: _loading
+                  ? const Center(
+                      child: SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.4,
+                          color: Color(0xFF0058BC),
+                        ),
+                      ),
+                    )
+                  : filtered.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(28),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 56,
+                              height: 56,
+                              decoration: const BoxDecoration(
+                                color: Colors.white,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.notifications_none_rounded,
+                                color: Color(0xFF0058BC),
+                                size: 26,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            const Text(
+                              'You’re all caught up',
+                              style: TextStyle(
+                                fontFamily: 'Jost',
+                                color: Color(0xFF1C1C1E),
+                                fontSize: 18,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              _filter == 'Unread'
+                                  ? 'No unread notifications right now.'
+                                  : 'There are no notifications to show.',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontFamily: 'InstrumentSans',
+                                color: Color(0xFF636366),
+                                fontSize: 14,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (context, index) {
+                        final item = filtered[index];
+                        final unread = item['unread'] == true;
+                        final category = item['category'] as String? ?? '';
+                        final (icon, iconColor, iconBg) = switch (category) {
+                          'messages' => (
+                            Icons.chat_bubble_outline_rounded,
+                            const Color(0xFF0058BC),
+                            const Color(0xFFE5F0FF),
+                          ),
+                          'reminders' => (
+                            Icons.schedule_rounded,
+                            const Color(0xFF9E4700),
+                            const Color(0xFFFFF4E5),
+                          ),
+                          _ => (
+                            Icons.menu_book_rounded,
+                            const Color(0xFF006E28),
+                            const Color(0xFFE0F5E6),
+                          ),
+                        };
+                        return Dismissible(
+                          key: ValueKey('notif-${item['id']}'),
+                          direction: DismissDirection.endToStart,
+                          onDismissed: (_) => _dismissItem(item),
+                          background: Container(
+                            alignment: Alignment.centerRight,
+                            padding: const EdgeInsets.only(right: 20),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFBA1A1A),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: const Icon(
+                              Icons.delete_outline_rounded,
+                              color: Colors.white,
+                            ),
+                          ),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: unread
+                                    ? const Color(0x400058BC)
+                                    : const Color(0xFFE5E5EA),
+                              ),
+                            ),
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(20),
+                                onTap: () => _tapItem(item),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(14),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Container(
+                                        width: 40,
+                                        height: 40,
+                                        decoration: BoxDecoration(
+                                          color: iconBg,
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          icon,
+                                          size: 20,
+                                          color: iconColor,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Text(
+                                                    item['title'] as String? ??
+                                                        item['label']
+                                                            as String? ??
+                                                        'Notification',
+                                                    maxLines: 2,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontFamily:
+                                                          'InstrumentSans',
+                                                      color: const Color(
+                                                        0xFF1C1C1E,
+                                                      ),
+                                                      fontSize: 15,
+                                                      fontWeight: unread
+                                                          ? FontWeight.w700
+                                                          : FontWeight.w600,
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (unread) ...[
+                                                  const SizedBox(width: 8),
+                                                  Container(
+                                                    width: 8,
+                                                    height: 8,
+                                                    decoration:
+                                                        const BoxDecoration(
+                                                          color: Color(
+                                                            0xFF0058BC,
+                                                          ),
+                                                          shape:
+                                                              BoxShape.circle,
+                                                        ),
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                            if ((item['body'] as String? ?? '')
+                                                .trim()
+                                                .isNotEmpty) ...[
+                                              const SizedBox(height: 3),
+                                              Text(
+                                                item['body'] as String,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontFamily: 'InstrumentSans',
+                                                  color: Color(0xFF636366),
+                                                  fontSize: 13,
+                                                  height: 1.35,
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
             ),
           ],
         ),

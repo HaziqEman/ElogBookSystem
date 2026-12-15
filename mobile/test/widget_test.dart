@@ -8,8 +8,13 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'package:elogbook_mobile/data/mobile_api.dart';
+import 'package:elogbook_mobile/dashboard_screen.dart';
 import 'package:elogbook_mobile/main.dart';
 import 'package:elogbook_mobile/app_scroll_behavior.dart';
+import 'package:elogbook_mobile/services/clock_in_location.dart';
+import 'package:elogbook_mobile/services/pdf_exporter.dart';
+import 'package:elogbook_mobile/widgets/apple_physics.dart';
+import 'package:elogbook_mobile/widgets/whatsapp_media_preview.dart';
 
 void main() {
   test(
@@ -415,6 +420,17 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Hi, Alya'), findsOneWidget);
+      final dashboardTitle = tester.widget<Text>(find.text('Hi, Alya'));
+      expect(dashboardTitle.style?.fontFamily, 'Jost');
+      expect(dashboardTitle.style?.fontSize, 28);
+      expect(dashboardTitle.style?.fontWeight, FontWeight.w600);
+      expect(find.byKey(const Key('dashboard-week-pulse')), findsOneWidget);
+      expect(find.byKey(const Key('dashboard-bento-entries')), findsOneWidget);
+      expect(
+        find.byKey(const Key('dashboard-bento-attendance')),
+        findsOneWidget,
+      );
+      expect(find.text('3 ready'), findsNothing);
       expect(find.text("Today's logbook is open"), findsOneWidget);
       expect(find.byKey(const Key('dashboard-new-entry')), findsOneWidget);
       expect(find.byKey(const Key('dashboard-ai-draft')), findsOneWidget);
@@ -1985,8 +2001,8 @@ void main() {
 
       final clockCompleter = Completer<JsonMap>();
       api.pendingClockIn = clockCompleter;
-      await tester.ensureVisible(find.text('Clock in now'));
-      await tester.tap(find.text('Clock in now'));
+      await tester.ensureVisible(find.text('Clock in'));
+      await tester.tap(find.text('Clock in'));
       await tester.pump();
 
       expect(find.text('Clock out'), findsOneWidget);
@@ -2612,10 +2628,630 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  test('apple physics helpers match WWDC projection and rubberband curves', () {
+    expect(appleProject(0), 0);
+    expect(appleProject(1000, decelerationRate: 0.994), closeTo(165.67, 0.1));
+
+    expect(appleRubberband(0, 200), 0);
+    final r1 = appleRubberband(40, 200);
+    final r2 = appleRubberband(160, 200);
+    expect(r1, greaterThan(0));
+    expect(r2, greaterThan(r1));
+    expect(r2, lessThan(200 * 0.55));
+    expect(appleRubberbandInverse(r1, 200), closeTo(40, 0.1));
+
+    final critical = appleSpring(response: 0.34, dampingRatio: 1.0);
+    expect(critical.mass, 1.0);
+    expect(critical.stiffness, closeTo(341.5, 0.5));
+    expect(critical.damping, closeTo(36.96, 0.2));
+  });
+
+  testWidgets(
+    'daily brief button supports mid-flight spring interruption, boundary rubber-band return, and reduced motion',
+    (tester) async {
+      tester.view.physicalSize = const Size(428, 926);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(_appWithShell(_FakeMobileApi()));
+      await tester.pumpAndSettle();
+
+      final handle = find.byKey(const Key('daily-brief-drag-handle'));
+      expect(handle, findsOneWidget);
+
+      // Start fling right, then interrupt mid-flight after 80ms and drag left.
+      await tester.fling(handle, const Offset(320, -80), 1100);
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.drag(handle, const Offset(-320, 40));
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(handle).dx, lessThan(120));
+
+      // Drag hard past top boundary to engage rubber-band, then settle back in bounds.
+      await tester.drag(handle, const Offset(0, -1000));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(handle).dy, greaterThanOrEqualTo(75));
+
+      // Reduced motion disables spring overshoot and snaps cleanly.
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await tester.pumpAndSettle();
+      await tester.drag(handle, const Offset(320, 0));
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(handle).dx, greaterThan(300));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'dashboard enforces 44pt iOS touch targets, survives 1.6x text scaling, and supports dark theme',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      Widget buildSubject({required ThemeData theme, double textScale = 1.0}) =>
+          MaterialApp(
+            theme: theme,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(textScale)),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: DashboardScreen(
+                onCreate: () {},
+                onViewEntries: () {},
+                onViewCalendar: () {},
+                onOpenChat: () {},
+                studentName: 'Alya Hassan',
+                stats: const {
+                  'logbooks': 12,
+                  'entries_with_feedback': 4,
+                  'days_present': 18,
+                  'days_off': 1,
+                },
+                attendance: const {'status': 'not_clocked_in'},
+                deadlines: const [
+                  {
+                    'id': 41,
+                    'title': 'Submit Week 9 supervisor review form',
+                    'due_date': '2026-12-10',
+                    'done': false,
+                    'overdue': true,
+                  },
+                ],
+                recentEntries: const [],
+                clockedIn: false,
+                onClockChange: (_, {workMode = 'Workplace'}) async {},
+                onTaskToggle: (_) async {},
+                onViewAttendance: () {},
+                onLeave: () {},
+                profileInitial: 'A',
+                unreadCount: 3,
+              ),
+            ),
+          );
+
+      await tester.pumpWidget(buildSubject(theme: ThemeData.light()));
+      await tester.pumpAndSettle();
+
+      final notifSize = tester.getSize(
+        find.byKey(const Key('dashboard-notifications-btn')),
+      );
+      expect(notifSize.width, greaterThanOrEqualTo(44));
+      expect(notifSize.height, greaterThanOrEqualTo(44));
+
+      final profileSize = tester.getSize(
+        find.byKey(const Key('dashboard-profile-btn')),
+      );
+      expect(profileSize.width, greaterThanOrEqualTo(44));
+      expect(profileSize.height, greaterThanOrEqualTo(44));
+
+      final writeEntrySize = tester.getSize(
+        find.byKey(const Key('dashboard-new-entry')),
+      );
+      expect(writeEntrySize.height, greaterThanOrEqualTo(44));
+
+      final clockInSize = tester.getSize(find.byKey(const Key('clock-action')));
+      expect(clockInSize.height, greaterThanOrEqualTo(44));
+
+      final deadlineToggleSize = tester.getSize(
+        find.byKey(const ValueKey('deadline-toggle-41')),
+      );
+      expect(deadlineToggleSize.width, greaterThanOrEqualTo(44));
+      expect(deadlineToggleSize.height, greaterThanOrEqualTo(44));
+
+      await tester.pumpWidget(
+        buildSubject(theme: ThemeData.dark(), textScale: 1.6),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Hi, Alya'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'clock-in detects GPS location on-site, skips location for WFH, and still clocks in if denied',
+    (tester) async {
+      tester.view.physicalSize = const Size(430, 932);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      // 1. On-site (Workplace) captures and sends coordinates + displays place name.
+      var detectorCalls = 0;
+      final onSiteApi = _FakeMobileApi();
+      await tester.pumpWidget(
+        _appWithShell(
+          onSiteApi,
+          locationDetector: () async {
+            detectorCalls++;
+            return const ClockInLocation(
+              status: 'shared',
+              latitude: 3.1162,
+              longitude: 101.6664,
+              accuracy: 18,
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('On-site · detects location on clock-in'),
+        findsOneWidget,
+      );
+
+      await tester.ensureVisible(find.byKey(const Key('clock-action')));
+      await tester.tap(find.byKey(const Key('clock-action')));
+      await tester.pumpAndSettle();
+
+      expect(detectorCalls, 1);
+      expect(onSiteApi.lastClockIn, {
+        'work_mode': 'Workplace',
+        'location_status': 'shared',
+        'latitude': 3.1162,
+        'longitude': 101.6664,
+        'accuracy': 18.0,
+      });
+      expect(find.text('Menara TM, Kuala Lumpur'), findsOneWidget);
+
+      // 2. WFH (Home) never invokes locationDetector and sends location_status: unavailable.
+      var wfhDetectorCalls = 0;
+      final wfhApi = _FakeMobileApi();
+      await tester.pumpWidget(
+        _appWithShell(
+          wfhApi,
+          shellKey: const ValueKey('wfh-shell'),
+          locationDetector: () async {
+            wfhDetectorCalls++;
+            return const ClockInLocation(
+              status: 'shared',
+              latitude: 3.1162,
+              longitude: 101.6664,
+              accuracy: 10,
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('WFH'));
+      await tester.pumpAndSettle();
+      expect(find.text('Remote · WFH'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('clock-action')));
+      await tester.tap(find.byKey(const Key('clock-action')));
+      await tester.pumpAndSettle();
+
+      expect(wfhDetectorCalls, 0);
+      expect(wfhApi.lastClockIn, {
+        'work_mode': 'Home',
+        'location_status': 'unavailable',
+        'latitude': null,
+        'longitude': null,
+        'accuracy': null,
+      });
+      expect(
+        find.text('Work from home · location not collected'),
+        findsOneWidget,
+      );
+
+      // 3. Denied permission still allows clock-in and shows denied status.
+      final deniedApi = _FakeMobileApi();
+      await tester.pumpWidget(
+        _appWithShell(
+          deniedApi,
+          shellKey: const ValueKey('denied-shell'),
+          locationDetector: () async => const ClockInLocation(status: 'denied'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('clock-action')));
+      await tester.tap(find.byKey(const Key('clock-action')));
+      await tester.pumpAndSettle();
+
+      expect(deniedApi.lastClockIn?['location_status'], 'denied');
+      expect(
+        find.text('Location not shared (permission denied)'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'fixes attendance shift sync, calendar Title/image picker, messages attachments, notifications redesign, and PDF export',
+    (tester) async {
+      tester.view.physicalSize = const Size(430, 932);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      // 1. Attendance active shift sync & live elapsed timer from check_in_iso.
+      final api = _FakeMobileApi()
+        ..attendanceResponse = {
+          'today': {
+            'date': DateTime.now().toIso8601String().substring(0, 10),
+            'status': 'Present',
+            'work_mode': 'Workplace',
+            'check_in': '00:05',
+            'check_in_iso': DateTime.now()
+                .subtract(const Duration(minutes: 25, seconds: 10))
+                .toIso8601String(),
+            'check_out': null,
+            'location_status': 'shared',
+            'location_name': 'Menara TM, Kuala Lumpur',
+          },
+          'summary': {
+            'month_present': 6,
+            'month_leave': 0,
+            'month_missing': 0,
+            'month_minutes': 0,
+          },
+          'records': <JsonMap>[],
+        }
+        ..notificationsOverride = [
+          {
+            'id': 91,
+            'type': 'message',
+            'category': 'messages',
+            'label': 'Message',
+            'title': 'New reply from Dr. Aina',
+            'body': 'Please check your Week 10 PDF.',
+            'url': '/student/messages',
+            'unread': true,
+          },
+        ]
+        ..conversationMessages.add({
+          'message': '',
+          'type': 'file',
+          'attachment': {
+            'url': 'https://example.test/wireframe.pdf',
+            'name': 'wireframe.pdf',
+            'mime': 'application/pdf',
+          },
+          'sender_type': r'App\Models\Student',
+          'sender_id': 7,
+          'created_at': DateTime.now().toIso8601String(),
+        });
+
+      await tester.pumpWidget(_appWithShell(api));
+      await tester.pumpAndSettle();
+
+      // Dashboard reads synced attendance['today'] and shows Clock out + non-zero timer.
+      expect(find.text('Clock out'), findsOneWidget);
+      expect(find.text('00:00:00'), findsNothing);
+
+      // Attendance screen shows Shift active + Clock out + live timer.
+      await tester.tap(find.byKey(const Key('dock-attendance')));
+      await tester.pumpAndSettle();
+      expect(find.text('Shift active'), findsOneWidget);
+      expect(find.text('Not clocked in'), findsNothing);
+
+      // 2. Notifications sheet uses segmented bar and real notifications.
+      await tester.tap(find.byKey(const Key('dock-home')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('dashboard-notifications-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('notifications-sheet')), findsOneWidget);
+      expect(find.text('New reply from Dr. Aina'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('notifications-mark-all-read')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('notifications-close')));
+      await tester.pumpAndSettle();
+
+      // 3. Calendar Strip composer uses Title hint and opens direct image picker sheet.
+      await tester.tap(find.byKey(const Key('dock-calendar')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('calendar-view-Strip')));
+      await tester.tap(find.byKey(const Key('calendar-view-Strip')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('calendar-schedule-add')),
+      );
+      await tester.tap(find.byKey(const Key('calendar-schedule-add')));
+      await tester.pumpAndSettle();
+      expect(find.text('Title'), findsOneWidget);
+      expect(find.text('Wireframing and review'), findsNothing);
+      await tester.ensureVisible(
+        find.byKey(const Key('calendar-schedule-image')),
+      );
+      await tester.tap(find.byKey(const Key('calendar-schedule-image')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('calendar-schedule-image-sheet')),
+        findsOneWidget,
+      );
+      expect(find.text('Choose from photos'), findsOneWidget);
+      expect(find.text('Take photo'), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      // 4. Messages renders attachment without "Message unavailable" and + opens picker sheet.
+      await tester.tap(find.byKey(const Key('dock-chat')));
+      await tester.pumpAndSettle();
+      expect(find.text('wireframe.pdf'), findsOneWidget);
+      expect(find.text('Message unavailable'), findsNothing);
+      await tester.tap(find.byKey(const Key('message-attachments')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('messages-attachment-sheet')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('message-attach-camera')), findsOneWidget);
+      expect(find.byKey(const Key('message-attach-gallery')), findsOneWidget);
+      expect(find.byKey(const Key('message-attach-file')), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      // 5. Logbook Export triggers downloadLogbookPdf instead of "not available".
+      String? exportedFilename;
+      Uint8List? exportedBytes;
+      pdfExporterOverride = (bytes, filename) async {
+        exportedBytes = bytes;
+        exportedFilename = filename;
+      };
+      addTearDown(() => pdfExporterOverride = null);
+      await tester.tap(find.byKey(const Key('dock-logbook')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('logbook-export-pdf')));
+      await tester.tap(find.byKey(const Key('logbook-export-pdf')));
+      await tester.pumpAndSettle();
+      expect(api.exportPdfCalls, 1);
+      expect(exportedFilename, 'logbook-export.pdf');
+      expect(exportedBytes, isNotNull);
+      expect(
+        find.text('PDF export is not available in the mobile app yet.'),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'messages WhatsApp attachment tray, multi-photo preview, add-more, caption, collage grid, and lightbox',
+    (tester) async {
+      final png = Uint8List.fromList([
+        137,
+        80,
+        78,
+        71,
+        13,
+        10,
+        26,
+        10,
+        0,
+        0,
+        0,
+        13,
+        73,
+        72,
+        68,
+        82,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        8,
+        6,
+        0,
+        0,
+        0,
+        31,
+        21,
+        196,
+        137,
+        0,
+        0,
+        0,
+        13,
+        73,
+        68,
+        65,
+        84,
+        120,
+        156,
+        99,
+        248,
+        255,
+        255,
+        63,
+        0,
+        5,
+        254,
+        2,
+        254,
+        167,
+        53,
+        129,
+        132,
+        0,
+        0,
+        0,
+        0,
+        73,
+        69,
+        78,
+        68,
+        174,
+        66,
+        96,
+        130,
+      ]);
+      ChatMediaPicker.testOverride = _TestChatMediaPicker(
+        multiPhotos: [
+          StagedChatMedia(name: 'site_1.png', bytes: png, isImage: true),
+          StagedChatMedia(name: 'site_2.png', bytes: png, isImage: true),
+        ],
+        cameraPhoto: StagedChatMedia(
+          name: 'cam_3.png',
+          bytes: png,
+          isImage: true,
+        ),
+        documents: [
+          StagedChatMedia(
+            name: 'notes.txt',
+            bytes: Uint8List.fromList(utf8.encode('Hello supervisor log notes')),
+            isImage: false,
+          ),
+        ],
+      );
+      addTearDown(() => ChatMediaPicker.testOverride = null);
+
+      final api = _FakeMobileApi()
+        ..conversationMessages.add({
+          'message': 'Photo from server with legacy type',
+          'type': 'text',
+          'attachment': {
+            'url': 'https://example.test/chat/legacy.png',
+            'name': 'legacy.png',
+            'mime': 'image/png',
+          },
+          'sender_type': r'App\Models\Student',
+          'sender_id': 7,
+          'created_at': DateTime.now().toIso8601String(),
+        });
+      await tester.pumpWidget(_appWithShell(api));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('dock-chat')));
+      await tester.pumpAndSettle();
+
+      // Server attachment with type=='text' and .png filename renders as image, NOT file card.
+      expect(find.byKey(const Key('chat-document-card')), findsNothing);
+      expect(find.text('Photo from server with legacy type'), findsOneWidget);
+
+      // Composer shows + attachment button and quick camera icon.
+      expect(find.byKey(const Key('message-quick-camera')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('message-attachments')));
+      await tester.pumpAndSettle();
+
+      // Inline WhatsApp-style tray shows Photos, Camera, and Document.
+      expect(
+        find.byKey(const Key('messages-attachment-sheet')),
+        findsOneWidget,
+      );
+      expect(find.text('Photos'), findsOneWidget);
+      expect(find.text('Camera'), findsOneWidget);
+      expect(find.text('Document'), findsOneWidget);
+
+      // Pick multi photos -> opens full-screen WhatsApp preview with 2 items.
+      await tester.tap(find.byKey(const Key('message-attach-gallery')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('whatsapp-media-preview')), findsOneWidget);
+      expect(find.byKey(const Key('media-preview-thumb-0')), findsOneWidget);
+      expect(find.byKey(const Key('media-preview-thumb-1')), findsOneWidget);
+
+      // Add another photo from camera inside preview (+ button -> Take another photo).
+      await tester.tap(find.byKey(const Key('media-preview-add-more')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('media-preview-add-sheet')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('media-preview-more-camera')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('media-preview-thumb-2')), findsOneWidget);
+      expect(find.text('3 / 3'), findsOneWidget);
+
+      // Tap active thumbnail to remove 3rd item -> back to 2 photos.
+      await tester.tap(find.byKey(const Key('media-preview-thumb-2')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('media-preview-thumb-2')), findsNothing);
+      expect(find.text('2 / 2'), findsOneWidget);
+
+      // Caption TextField must not inherit white fill from global InputDecorationTheme.
+      final captionField = tester.widget<TextField>(
+        find.byKey(const Key('media-preview-caption')),
+      );
+      expect(captionField.decoration?.filled, isFalse);
+      expect(captionField.style?.color, Colors.white);
+
+      // Type a caption on the active photo and tap Send.
+      await tester.enterText(
+        find.byKey(const Key('media-preview-caption')),
+        'Testing deployment today',
+      );
+      await tester.tap(find.byKey(const Key('media-preview-send')));
+      await tester.pumpAndSettle();
+
+      // Preview closed, 2 attachments uploaded, chat renders grouped collage + caption.
+      expect(find.byKey(const Key('whatsapp-media-preview')), findsNothing);
+      expect(api.sentMessages.length, 2);
+      expect(api.sentMessages[0].attachmentName, 'site_1.png');
+      expect(api.sentMessages[1].attachmentName, 'site_2.png');
+      expect(api.sentMessages[1].message, 'Testing deployment today');
+      expect(find.byKey(const Key('chat-photo-album')), findsOneWidget);
+      expect(find.text('Testing deployment today'), findsOneWidget);
+
+      // Tapping a collage tile opens the full-screen swipeable lightbox with share button.
+      await tester.tap(find.byKey(const Key('chat-album-tile-0')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chat-photo-lightbox')), findsOneWidget);
+      expect(find.byKey(const Key('lightbox-share')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('lightbox-close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chat-photo-lightbox')), findsNothing);
+
+      // Send a document and tap the rendered WhatsApp document card to open preview.
+      await tester.tap(find.byKey(const Key('message-attachments')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('message-attach-file')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('whatsapp-media-preview')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('media-preview-send')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('chat-document-card')), findsOneWidget);
+      expect(find.text('notes.txt'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('chat-document-card')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chat-document-viewer')), findsOneWidget);
+      expect(find.text('Hello supervisor log notes'), findsOneWidget);
+      expect(find.byKey(const Key('chat-document-share')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
-Widget _appWithShell(_FakeMobileApi api) => MaterialApp(
-  home: StudentShell(api: api, student: api.student, onSignOut: () async {}),
+Widget _appWithShell(
+  _FakeMobileApi api, {
+  Key? shellKey,
+  ClockInLocationDetector? locationDetector,
+}) => MaterialApp(
+  home: StudentShell(
+    key: shellKey,
+    api: api,
+    student: api.student,
+    locationDetector: locationDetector,
+    onSignOut: () async {},
+  ),
 );
 
 Finder _calendarScrollable() => find
@@ -2682,6 +3318,7 @@ class _FakeMobileApi extends MobileApi {
   final List<JsonMap> conversationMessages = [];
   final List<String> sentClientMessageIds = [];
   int conversationCalls = 0;
+  int exportPdfCalls = 0;
   int taskToggleCalls = 0;
   int aiHelpCalls = 0;
   String? lastAiRole;
@@ -2690,6 +3327,8 @@ class _FakeMobileApi extends MobileApi {
   String? dashboardError;
   bool calendarWithNote = false;
   JsonMap? attendanceOverride;
+  JsonMap? lastClockIn;
+  List<JsonMap> notificationsOverride = [];
   List<JsonMap> deadlinesOverride = [];
   List<JsonMap> recentEntriesOverride = [];
   JsonMap plannerResponse = {
@@ -2705,6 +3344,7 @@ class _FakeMobileApi extends MobileApi {
   };
   int attendanceCalls = 0;
   final List<String> attendanceWeeks = [];
+  final List<({String message, String? attachmentName})> sentMessages = [];
 
   @override
   Future<JsonMap?> restoreSession() async => null;
@@ -2717,6 +3357,40 @@ class _FakeMobileApi extends MobileApi {
   }) async {
     signInCalls++;
     return student;
+  }
+
+  @override
+  Future<JsonMap> clockIn(
+    String workMode, {
+    String? locationStatus,
+    double? latitude,
+    double? longitude,
+    double? accuracy,
+  }) async {
+    lastClockIn = {
+      'work_mode': workMode,
+      'location_status': locationStatus,
+      'latitude': latitude,
+      'longitude': longitude,
+      'accuracy': accuracy,
+    };
+    final isHome = workMode.toLowerCase() == 'home';
+    attendanceOverride = {
+      'status': 'present',
+      'work_mode': workMode,
+      'check_in': DateTime.now().toIso8601String(),
+      'check_out': null,
+      'location_status': isHome
+          ? 'unavailable'
+          : (locationStatus ?? 'unavailable'),
+      'location_name': !isHome && locationStatus == 'shared'
+          ? 'Menara TM, Kuala Lumpur'
+          : null,
+      'latitude': isHome ? null : latitude,
+      'longitude': isHome ? null : longitude,
+      'location_accuracy': isHome ? null : accuracy?.round(),
+    };
+    return {'ok': true};
   }
 
   @override
@@ -2939,6 +3613,7 @@ class _FakeMobileApi extends MobileApi {
     required int conversationId,
     required String message,
     required String clientMessageId,
+    MobileUpload? attachment,
   }) async {
     final uuidRegex = RegExp(
       r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
@@ -2950,8 +3625,19 @@ class _FakeMobileApi extends MobileApi {
       );
     }
     sentClientMessageIds.add(clientMessageId);
+    sentMessages.add((message: message, attachmentName: attachment?.name));
     final created = {
       'message': message,
+      if (attachment != null)
+        'type': ChatMediaPicker.isImageFilename(attachment.name)
+            ? 'image'
+            : 'file',
+      if (attachment != null)
+        'attachment': {
+          'url': 'https://example.test/chat/${attachment.name}',
+          'name': attachment.name,
+          'mime': 'application/octet-stream',
+        },
       'sender_type': r'App\Models\Student',
       'sender_id': 7,
       'created_at': DateTime.now().toIso8601String(),
@@ -2962,6 +3648,45 @@ class _FakeMobileApi extends MobileApi {
 
   @override
   Future<JsonMap> markMessagesRead(int conversationId) async => {};
+
+  @override
+  Future<JsonMap> notifications() async => {
+    'items': notificationsOverride,
+    'unread_count': notificationsOverride
+        .where((n) => n['unread'] == true)
+        .length,
+  };
+
+  @override
+  Future<JsonMap> markAllNotificationsRead() async {
+    for (final n in notificationsOverride) {
+      n['unread'] = false;
+    }
+    return {'message': 'ok'};
+  }
+
+  @override
+  Future<JsonMap> markNotificationRead(int id) async {
+    for (final n in notificationsOverride) {
+      if (n['id'] == id) n['unread'] = false;
+    }
+    return {'message': 'ok'};
+  }
+
+  @override
+  Future<JsonMap> dismissNotification(int id) async {
+    notificationsOverride.removeWhere((n) => n['id'] == id);
+    return {'message': 'ok'};
+  }
+
+  @override
+  Future<({Uint8List bytes, String filename})> downloadLogbookPdf() async {
+    exportPdfCalls++;
+    return (
+      bytes: Uint8List.fromList('%PDF-1.4\n%fake\n'.codeUnits),
+      filename: 'logbook-export.pdf',
+    );
+  }
 
   @override
   Future<JsonMap> aiHelp({
@@ -3054,7 +3779,13 @@ class _OptimisticFakeMobileApi extends _FakeMobileApi {
   }
 
   @override
-  Future<JsonMap> clockIn(String workMode) async {
+  Future<JsonMap> clockIn(
+    String workMode, {
+    String? locationStatus,
+    double? latitude,
+    double? longitude,
+    double? accuracy,
+  }) async {
     final completer = pendingClockIn;
     if (completer != null) {
       pendingClockIn = null;
@@ -3079,4 +3810,41 @@ class _MemoryCredentialStore implements MobileCredentialStore {
   Future<void> write(String key, String value) async {
     _values[key] = value;
   }
+}
+
+class _TestChatMediaPicker extends ChatMediaPicker {
+  const _TestChatMediaPicker({
+    this.multiPhotos = const [],
+    this.cameraPhoto,
+    this.documents = const [],
+  });
+
+  final List<StagedChatMedia> multiPhotos;
+  final StagedChatMedia? cameraPhoto;
+  final List<StagedChatMedia> documents;
+
+  @override
+  Future<List<StagedChatMedia>> pickMultiPhotos() async => multiPhotos
+      .map(
+        (m) =>
+            StagedChatMedia(name: m.name, bytes: m.bytes, isImage: m.isImage),
+      )
+      .toList();
+
+  @override
+  Future<StagedChatMedia?> capturePhoto() async => cameraPhoto == null
+      ? null
+      : StagedChatMedia(
+          name: cameraPhoto!.name,
+          bytes: cameraPhoto!.bytes,
+          isImage: cameraPhoto!.isImage,
+        );
+
+  @override
+  Future<List<StagedChatMedia>> pickDocuments() async => documents
+      .map(
+        (m) =>
+            StagedChatMedia(name: m.name, bytes: m.bytes, isImage: m.isImage),
+      )
+      .toList();
 }

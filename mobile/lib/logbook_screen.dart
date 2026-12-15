@@ -11,6 +11,7 @@ import 'logbook_attachment_viewer.dart';
 import 'models/logbook_entry.dart';
 import 'models/logbook_plan.dart';
 import 'screens.dart';
+import 'services/pdf_exporter.dart';
 
 const _bg = Color(0xFFF2F2F7);
 const _card = Colors.white;
@@ -113,6 +114,7 @@ class _LogbookScreenState extends State<LogbookScreen> {
   bool _isEditingSchedule = false;
   String? _expandedCardKey;
   bool _savingSchedule = false;
+  bool _exportingPdf = false;
 
   @override
   void initState() {
@@ -333,6 +335,27 @@ class _LogbookScreenState extends State<LogbookScreen> {
         curve: Curves.easeOutCubic,
       );
     });
+  }
+
+  Future<void> _exportLogbookPdf() async {
+    if (_exportingPdf) return;
+    setState(() => _exportingPdf = true);
+    try {
+      final result = await widget.api.downloadLogbookPdf();
+      await shareOrDownloadPdf(result.bytes, result.filename);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Could not export PDF: $error'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _exportingPdf = false);
+    }
   }
 
   Future<void> _saveSchedule() async {
@@ -655,6 +678,8 @@ class _LogbookScreenState extends State<LogbookScreen> {
             effectiveStateForDay: _effectiveDayState,
             profileInitial: widget.profileInitial,
             unreadCount: widget.unreadCount,
+            exportingPdf: _exportingPdf,
+            onExportPdf: _exportLogbookPdf,
             onNotificationsTap: widget.onNotificationsTap,
             onProfileTap: widget.onProfileTap,
             onSelectAllWeeks: () => setState(() {
@@ -929,6 +954,8 @@ class _ContextLogbookHeroHeader extends StatelessWidget {
     required this.effectiveStateForDay,
     required this.profileInitial,
     required this.unreadCount,
+    this.exportingPdf = false,
+    this.onExportPdf,
     required this.onSelectAllWeeks,
     required this.onSelectWeek,
     required this.onEditSchedule,
@@ -958,6 +985,8 @@ class _ContextLogbookHeroHeader extends StatelessWidget {
   final String Function(LogbookDay day) effectiveStateForDay;
   final String profileInitial;
   final int unreadCount;
+  final bool exportingPdf;
+  final VoidCallback? onExportPdf;
   final VoidCallback? onNotificationsTap;
   final VoidCallback? onProfileTap;
   final VoidCallback onSelectAllWeeks;
@@ -1031,18 +1060,8 @@ class _ContextLogbookHeroHeader extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   InkWell(
-                    onTap: () {
-                      ScaffoldMessenger.of(context)
-                        ..hideCurrentSnackBar()
-                        ..showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'PDF export is not available in the mobile app yet.',
-                            ),
-                            behavior: SnackBarBehavior.floating,
-                          ),
-                        );
-                    },
+                    key: const Key('logbook-export-pdf'),
+                    onTap: exportingPdf ? null : onExportPdf,
                     borderRadius: BorderRadius.circular(999),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
@@ -1053,18 +1072,28 @@ class _ContextLogbookHeroHeader extends StatelessWidget {
                         color: _surfaceContainer,
                         borderRadius: BorderRadius.circular(999),
                       ),
-                      child: const Row(
+                      child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
-                            Icons.picture_as_pdf_outlined,
-                            size: 14,
-                            color: _blue,
-                          ),
-                          SizedBox(width: 4),
+                          if (exportingPdf)
+                            const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: _blue,
+                              ),
+                            )
+                          else
+                            const Icon(
+                              Icons.picture_as_pdf_outlined,
+                              size: 14,
+                              color: _blue,
+                            ),
+                          const SizedBox(width: 4),
                           Text(
-                            'Export',
-                            style: TextStyle(
+                            exportingPdf ? 'Exporting…' : 'Export',
+                            style: const TextStyle(
                               color: _blue,
                               fontSize: 12,
                               fontWeight: FontWeight.w500,

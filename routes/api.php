@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\MobileAuthController;
 use App\Http\Controllers\Api\MobileStudentController;
+use App\Http\Controllers\LogbookPdfController;
 use App\Http\Controllers\Student\LogbookController;
 use App\Http\Controllers\Student\StudentAttendanceController;
 use App\Http\Controllers\Student\StudentCalendarController;
@@ -22,6 +23,7 @@ Route::prefix('mobile')->group(function (): void {
         Route::post('/logout', [MobileAuthController::class, 'logout']);
         Route::get('/dashboard', [MobileStudentController::class, 'dashboard']);
         Route::get('/logbooks', [MobileStudentController::class, 'logbooks']);
+        Route::get('/logbooks/pdf', [LogbookPdfController::class, 'student']);
         Route::get('/logbook/planner', [MobileStudentController::class, 'logbookPlanner']);
         Route::post('/logbook/schedule', [StudentScheduleController::class, 'update']);
         Route::post('/logbooks', [LogbookController::class, 'store']);
@@ -58,5 +60,11 @@ Route::prefix('mobile')->group(function (): void {
             ->whereNumber('conversationId');
         Route::post('/messages/{conversationId}/read', [MobileStudentController::class, 'readMessages'])
             ->whereNumber('conversationId');
+        Route::get('/notifications', [MobileStudentController::class, 'notifications']);
+        Route::post('/notifications/read-all', [MobileStudentController::class, 'readAllNotifications']);
+        Route::post('/notifications/{id}/read', [MobileStudentController::class, 'readNotification'])
+            ->whereNumber('id');
+        Route::delete('/notifications/{id}', [MobileStudentController::class, 'dismissNotification'])
+            ->whereNumber('id');
     });
 });

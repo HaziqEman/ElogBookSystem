@@ -3,13 +3,18 @@
 namespace Tests\Feature;
 
 use App\Events\MessageSent;
+use App\Models\Conversation;
 use App\Models\Feedback;
 use App\Models\Lecturer;
 use App\Models\Logbook;
 use App\Models\Student;
+use App\Models\UserNotification;
+use App\Services\ChatUploader;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -181,6 +186,159 @@ class MobileApiTest extends TestCase
             ->assertJsonPath('message.message_id', $messageId);
 
         $this->assertDatabaseCount('messages', 1);
+    }
+
+    public function test_mobile_clock_in_saves_and_returns_on_site_location_and_skips_location_for_home(): void
+    {
+        Http::fake([
+            'https://nominatim.openstreetmap.org/*' => Http::response([
+                'display_name' => 'Menara TM, Kuala Lumpur',
+            ], 200),
+        ]);
+
+        $student = $this->createStudent();
+        $token = $student->createToken('mobile', ['mobile'])->plainTextToken;
+
+        $response = $this->withToken($token)
+            ->postJson('/api/mobile/attendance/clock-in', [
+                'work_mode' => 'Workplace',
+                'location_status' => 'shared',
+                'latitude' => 3.1162,
+                'longitude' => 101.6664,
+                'accuracy' => 18,
+            ]);
+        $this->assertSame(200, $response->status(), $response->getContent());
+
+        $this->withToken($token)
+            ->getJson('/api/mobile/dashboard')
+            ->assertOk()
+            ->assertJsonPath('attendance.work_mode', 'Workplace')
+            ->assertJsonPath('attendance.location_status', 'shared')
+            ->assertJsonPath('attendance.location_name', 'Menara TM, Kuala Lumpur')
+            ->assertJsonPath('attendance.latitude', 3.1162)
+            ->assertJsonPath('attendance.longitude', 101.6664)
+            ->assertJsonPath('attendance.location_accuracy', 18);
+
+        $this->withToken($token)
+            ->getJson('/api/mobile/attendance?week=recent')
+            ->assertOk()
+            ->assertJsonPath('today.location_status', 'shared')
+            ->assertJsonPath('today.location_name', 'Menara TM, Kuala Lumpur');
+
+        $homeStudent = Student::create([
+            'lecturer_id' => $student->lecturer_id,
+            'matric_no' => 'MOBILE-API-002',
+            'name' => 'Home Mode Student',
+            'email' => 'home.student@example.test',
+            'password' => bcrypt('correct-password'),
+            'phone_no' => '0000000001',
+            'course' => 'Test Course',
+        ]);
+        $homeToken = $homeStudent->createToken('mobile', ['mobile'])->plainTextToken;
+        Auth::forgetGuards();
+
+        $homeResponse = $this->withToken($homeToken)
+            ->postJson('/api/mobile/attendance/clock-in', [
+                'work_mode' => 'Home',
+                'location_status' => 'shared',
+                'latitude' => 3.1162,
+                'longitude' => 101.6664,
+                'accuracy' => 12,
+            ]);
+        $this->assertSame(200, $homeResponse->status(), $homeResponse->getContent());
+
+        $this->withToken($homeToken)
+            ->getJson('/api/mobile/dashboard')
+            ->assertOk()
+            ->assertJsonPath('attendance.work_mode', 'Home')
+            ->assertJsonPath('attendance.location_status', 'unavailable')
+            ->assertJsonPath('attendance.latitude', null)
+            ->assertJsonPath('attendance.longitude', null)
+            ->assertJsonPath('attendance.location_name', null);
+    }
+
+    public function test_mobile_logbook_pdf_notifications_and_chat_attachment_endpoints(): void
+    {
+        $student = $this->createStudent();
+        Logbook::create([
+            'student_id' => $student->student_id,
+            'week_no' => 1,
+            'description' => 'Built REST API sync and tested export.',
+            'activity_date' => '2026-12-15',
+            'status' => Logbook::STATUS_PENDING,
+        ]);
+
+        $notif = UserNotification::create([
+            'recipient_type' => Student::class,
+            'recipient_id' => $student->student_id,
+            'type' => 'message',
+            'title' => 'New message from Lecturer',
+            'body' => 'Please upload your screenshot.',
+            'url' => '/student/messages',
+        ]);
+
+        $token = $student->createToken('mobile', ['mobile'])->plainTextToken;
+
+        $pdfResponse = $this->withToken($token)
+            ->get('/api/mobile/logbooks/pdf')
+            ->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $pdfResponse->headers->get('content-type'));
+        $this->assertStringStartsWith('%PDF', (string) $pdfResponse->getContent());
+
+        $this->withToken($token)
+            ->getJson('/api/mobile/notifications')
+            ->assertOk()
+            ->assertJsonPath('unread_count', 1)
+            ->assertJsonPath('items.0.id', $notif->notification_id)
+            ->assertJsonPath('items.0.category', 'messages');
+
+        $this->withToken($token)
+            ->postJson("/api/mobile/notifications/{$notif->notification_id}/read")
+            ->assertOk();
+
+        $this->withToken($token)
+            ->getJson('/api/mobile/notifications')
+            ->assertOk()
+            ->assertJsonPath('unread_count', 0);
+
+        $this->withToken($token)
+            ->deleteJson("/api/mobile/notifications/{$notif->notification_id}")
+            ->assertOk();
+
+        $this->withToken($token)
+            ->getJson('/api/mobile/notifications')
+            ->assertOk()
+            ->assertJsonCount(0, 'items');
+
+        $conversationId = $this->withToken($token)
+            ->getJson('/api/mobile/messages/lecturer')
+            ->assertOk()
+            ->json('conversation_id');
+
+        Event::fake([MessageSent::class]);
+        $uploader = $this->mock(ChatUploader::class);
+        $uploader->shouldReceive('upload')
+            ->once()
+            ->andReturn([
+                'type' => 'file',
+                'url' => 'https://example.test/chat/report.pdf',
+                'public_id' => 'elogbook/chat/test',
+                'resource_type' => 'raw',
+                'name' => 'report.pdf',
+                'mime' => 'application/pdf',
+                'size' => 1024,
+            ]);
+
+        $file = UploadedFile::fake()->create('report.pdf', 10, 'application/pdf');
+        $this->withToken($token)
+            ->post('/api/mobile/messages/'.$conversationId.'/messages', [
+                'message' => '',
+                'attachment' => $file,
+                'client_message_id' => (string) Str::uuid(),
+            ], ['Accept' => 'application/json'])
+            ->assertCreated()
+            ->assertJsonPath('message.type', 'file')
+            ->assertJsonPath('message.attachment.name', 'report.pdf');
     }
 
     private function createStudent(): Student

@@ -10,6 +10,7 @@ use App\Models\Logbook;
 use App\Models\Message;
 use App\Models\Student;
 use App\Models\Todo;
+use App\Models\UserNotification;
 use App\Services\ChatService;
 use App\Services\ChatUploader;
 use App\Services\StudentAttendanceService;
@@ -18,6 +19,7 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 
 class MobileStudentController extends Controller
@@ -286,6 +288,129 @@ class MobileStudentController extends Controller
         return $chat->markRead($conversation, $participant);
     }
 
+    public function notifications(Request $request): JsonResponse
+    {
+        $student = $this->student($request);
+
+        if (! Schema::hasTable('user_notifications')) {
+            return response()->json([
+                'items' => [],
+                'unread_count' => 0,
+                'counts' => [
+                    'all' => 0,
+                    'unread' => 0,
+                    'messages' => 0,
+                    'entries' => 0,
+                    'reminders' => 0,
+                ],
+            ]);
+        }
+
+        $records = UserNotification::where('recipient_type', Student::class)
+            ->where('recipient_id', $student->student_id)
+            ->whereNull('dismissed_at')
+            ->orderByDesc('created_at')
+            ->orderByDesc('notification_id')
+            ->limit(50)
+            ->get();
+
+        $items = $records->map(function (UserNotification $notification): array {
+            $category = match ($notification->type) {
+                'reminder' => 'reminders',
+                'message' => 'messages',
+                'week', 'review', 'task' => 'entries',
+                default => 'entries',
+            };
+            $label = match ($notification->type) {
+                'reminder' => 'Reminder',
+                'message' => 'Message',
+                'week' => 'New entries',
+                'review' => 'Review',
+                'task' => 'Task',
+                default => 'Activity',
+            };
+
+            return [
+                'id' => (int) $notification->notification_id,
+                'type' => $notification->type,
+                'category' => $category,
+                'label' => $label,
+                'title' => $notification->title,
+                'body' => $notification->body,
+                'url' => $notification->url,
+                'unread' => $notification->read_at === null,
+                'created_at' => $notification->created_at?->toIso8601String(),
+            ];
+        })->values();
+
+        return response()->json([
+            'items' => $items,
+            'unread_count' => $items->where('unread', true)->count(),
+            'counts' => [
+                'all' => $items->count(),
+                'unread' => $items->where('unread', true)->count(),
+                'messages' => $items->where('category', 'messages')->count(),
+                'entries' => $items->where('category', 'entries')->count(),
+                'reminders' => $items->where('category', 'reminders')->count(),
+            ],
+        ]);
+    }
+
+    public function readAllNotifications(Request $request): JsonResponse
+    {
+        $student = $this->student($request);
+
+        if (Schema::hasTable('user_notifications')) {
+            UserNotification::where('recipient_type', Student::class)
+                ->where('recipient_id', $student->student_id)
+                ->whereNull('dismissed_at')
+                ->whereNull('read_at')
+                ->update(['read_at' => now()]);
+        }
+
+        return response()->json(['message' => 'All notifications marked as read.']);
+    }
+
+    public function readNotification(Request $request, int $id): JsonResponse
+    {
+        $student = $this->student($request);
+
+        if (! Schema::hasTable('user_notifications')) {
+            return response()->json(['message' => 'Notification updated.']);
+        }
+
+        $notification = UserNotification::where('recipient_type', Student::class)
+            ->where('recipient_id', $student->student_id)
+            ->whereNull('dismissed_at')
+            ->where('notification_id', $id)
+            ->firstOrFail();
+
+        if ($notification->read_at === null) {
+            $notification->update(['read_at' => now()]);
+        }
+
+        return response()->json(['message' => 'Notification marked as read.']);
+    }
+
+    public function dismissNotification(Request $request, int $id): JsonResponse
+    {
+        $student = $this->student($request);
+
+        if (! Schema::hasTable('user_notifications')) {
+            return response()->json(['message' => 'Notification cleared.']);
+        }
+
+        $notification = UserNotification::where('recipient_type', Student::class)
+            ->where('recipient_id', $student->student_id)
+            ->whereNull('dismissed_at')
+            ->where('notification_id', $id)
+            ->firstOrFail();
+
+        $notification->update(['dismissed_at' => now()]);
+
+        return response()->json(['message' => 'Notification cleared.']);
+    }
+
     private function student(Request $request): Student
     {
         $student = $request->user();
@@ -347,9 +472,16 @@ class MobileStudentController extends Controller
             'date' => $record->attendance_date?->toDateString(),
             'status' => $record->status,
             'check_in' => $record->checkInLocal(),
+            'check_in_iso' => $record->check_in?->toIso8601String(),
             'check_out' => $record->checkOutLocal(),
+            'check_out_iso' => $record->check_out?->toIso8601String(),
             'day_off_type' => $record->day_off_type,
             'work_mode' => $record->work_mode,
+            'location_name' => $record->location_name,
+            'location_status' => $record->location_status,
+            'latitude' => $record->latitude !== null ? (float) $record->latitude : null,
+            'longitude' => $record->longitude !== null ? (float) $record->longitude : null,
+            'location_accuracy' => $record->location_accuracy !== null ? (int) $record->location_accuracy : null,
             'note' => $record->note,
             'worked' => $record->workedLabel(),
         ];

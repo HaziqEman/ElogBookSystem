@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'services/clock_in_location.dart';
+
 const _card = Colors.white;
 const _surfaceLow = Color(0xFFF7F7FA);
 const _surfaceContainer = Color(0xFFEDEDF2);
@@ -74,7 +76,11 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     }
     final oldCheckIn = (oldWidget.data['today'] as Map?)?['check_in'];
     final newCheckIn = (widget.data['today'] as Map?)?['check_in'];
-    if (oldWidget.clockedIn != widget.clockedIn || oldCheckIn != newCheckIn) {
+    final oldCheckInIso = (oldWidget.data['today'] as Map?)?['check_in_iso'];
+    final newCheckInIso = (widget.data['today'] as Map?)?['check_in_iso'];
+    if (oldWidget.clockedIn != widget.clockedIn ||
+        oldCheckIn != newCheckIn ||
+        oldCheckInIso != newCheckInIso) {
       _syncShiftTimer();
     }
   }
@@ -100,54 +106,38 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     }
   }
 
+  bool get _hasCheckIn =>
+      (_todayRecord?['check_in'] as String? ?? '').trim().isNotEmpty ||
+      (_todayRecord?['check_in_iso'] as String? ?? '').trim().isNotEmpty;
+
+  bool get _hasCheckOut =>
+      (_todayRecord?['check_out'] as String? ?? '').trim().isNotEmpty ||
+      (_todayRecord?['check_out_iso'] as String? ?? '').trim().isNotEmpty;
+
+  bool get _isActivelyClockedIn =>
+      widget.clockedIn || (_hasCheckIn && !_hasCheckOut);
+
   void _syncShiftTimer() {
     _shiftTimer?.cancel();
-    if (!widget.clockedIn) {
+    if (!_isActivelyClockedIn) {
       _elapsed = Duration.zero;
       return;
     }
 
-    final checkInRaw = _todayRecord?['check_in'] as String?;
-    _elapsed = _computeElapsed(checkInRaw);
+    _elapsed = _computeElapsed();
     _shiftTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() {
-        _elapsed = _computeElapsed(_todayRecord?['check_in'] as String?);
+        _elapsed = _computeElapsed();
       });
     });
   }
 
-  Duration _computeElapsed(String? checkInRaw) {
-    if (checkInRaw == null || checkInRaw.trim().isEmpty) {
-      return _elapsed + const Duration(seconds: 1);
-    }
-    final now = DateTime.now();
-    final parsedFull = DateTime.tryParse(checkInRaw.trim());
-    if (parsedFull != null) {
-      final diff = now.difference(parsedFull);
-      return diff.isNegative ? Duration.zero : diff;
-    }
-
-    final match = RegExp(r'^(\d{1,2}):(\d{2})(?::(\d{2}))?')
-        .firstMatch(checkInRaw.trim());
-    if (match != null) {
-      final hour = int.tryParse(match.group(1) ?? '') ?? 0;
-      final minute = int.tryParse(match.group(2) ?? '') ?? 0;
-      final second = int.tryParse(match.group(3) ?? '') ?? 0;
-      final start = DateTime(
-        now.year,
-        now.month,
-        now.day,
-        hour,
-        minute,
-        second,
-      );
-      final diff = now.difference(start);
-      return diff.isNegative ? Duration.zero : diff;
-    }
-
-    return _elapsed + const Duration(seconds: 1);
-  }
+  Duration _computeElapsed() => computeShiftElapsed(
+    checkInIso: _todayRecord?['check_in_iso'] as String?,
+    checkInRaw: _todayRecord?['check_in'] as String?,
+    currentElapsed: _elapsed,
+  );
 
   Future<void> _openLeaveSheet({DateTime? date, String? type}) async {
     if (widget.onOpenLeave != null) {
@@ -399,8 +389,16 @@ class _AttendanceHeroCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final statusRaw = (todayRecord?['status'] as String? ?? '').toLowerCase();
     final dayOffType = (todayRecord?['day_off_type'] as String? ?? '').trim();
+    final checkIn = (todayRecord?['check_in'] as String? ?? '').trim();
+    final checkInIso = (todayRecord?['check_in_iso'] as String? ?? '').trim();
+    final checkOut = (todayRecord?['check_out'] as String? ?? '').trim();
+    final checkOutIso = (todayRecord?['check_out_iso'] as String? ?? '').trim();
+    final hasIn = checkIn.isNotEmpty || checkInIso.isNotEmpty;
+    final hasOut = checkOut.isNotEmpty || checkOutIso.isNotEmpty;
+    final isActive = clockedIn || (hasIn && !hasOut);
+    final isCompleted = !isActive && hasIn && hasOut;
     final isDayOff =
-        !clockedIn && (statusRaw == 'leave' || dayOffType.isNotEmpty);
+        !isActive && !isCompleted && (statusRaw == 'leave' || dayOffType.isNotEmpty);
 
     final isMc = dayOffType.toUpperCase() == 'MC';
     final isPublicHoliday = dayOffType.toLowerCase() == 'public holiday';
@@ -411,12 +409,14 @@ class _AttendanceHeroCard extends StatelessWidget {
               : isPublicHoliday
               ? const [_blue, _blue]
               : const [_blue, _blueContainer])
-        : clockedIn
+        : isActive || isCompleted
         ? const [_blue, _blueContainer]
         : const [_blue, _blue, _green];
 
-    final statusLabel = clockedIn
+    final statusLabel = isActive
         ? 'Shift active'
+        : isCompleted
+        ? 'Shift completed'
         : isDayOff
         ? (isMc
               ? 'On MC'
@@ -425,14 +425,17 @@ class _AttendanceHeroCard extends StatelessWidget {
               : 'On Leave')
         : 'Not clocked in';
 
-    final checkIn = todayRecord?['check_in'] as String?;
-    final checkOut = todayRecord?['check_out'] as String?;
-    final shiftWindow = (checkIn != null && checkIn.isNotEmpty)
-        ? '$checkIn – ${checkOut ?? 'Active'}'
+    final workedLabel = (todayRecord?['worked'] as String? ?? '').trim();
+    final shiftWindow = hasIn
+        ? '${checkIn.isNotEmpty ? checkIn : 'Clocked in'} – ${hasOut ? (checkOut.isNotEmpty ? checkOut : 'Done') : 'Active'}'
         : '09:00 – 18:00';
     final timerDisplay = isDayOff
         ? 'Day off'
-        : (clockedIn ? _formatDuration(elapsed) : '00:00:00');
+        : isActive
+        ? _formatDuration(elapsed)
+        : isCompleted
+        ? (workedLabel.isNotEmpty ? workedLabel : 'Done')
+        : '00:00:00';
     final isRemote = workMode.toLowerCase() == 'home';
 
     return AnimatedContainer(
@@ -514,7 +517,7 @@ class _AttendanceHeroCard extends StatelessWidget {
                       width: 7,
                       height: 7,
                       decoration: BoxDecoration(
-                        color: (clockedIn || isDayOff)
+                        color: (isActive || isDayOff || isCompleted)
                             ? Colors.white
                             : const Color(0xFFFFB74D),
                         shape: BoxShape.circle,
@@ -588,16 +591,23 @@ class _AttendanceHeroCard extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Row(
+              key: const Key('attendance-hero-location'),
               children: [
-                const Icon(
-                  Icons.location_on_outlined,
-                  color: Color(0xFFE6EEFF),
+                Icon(
+                  isRemote
+                      ? Icons.lock_outline_rounded
+                      : Icons.location_on_outlined,
+                  color: const Color(0xFFE6EEFF),
                   size: 15,
                 ),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
-                    isRemote ? 'Remote · WFH' : 'On-site · Workplace',
+                    describeAttendanceLocation(
+                      todayRecord,
+                      workMode: workMode,
+                      clockedIn: isActive || isCompleted,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -623,15 +633,27 @@ class _AttendanceHeroCard extends StatelessWidget {
               width: double.infinity,
               child: FilledButton.icon(
                 key: const Key('attendance-clock-btn'),
-                onPressed: onClockAction,
+                onPressed: isCompleted ? null : onClockAction,
                 icon: Icon(
-                  clockedIn ? Icons.logout_rounded : Icons.login_rounded,
+                  isCompleted
+                      ? Icons.check_circle_outline_rounded
+                      : isActive
+                      ? Icons.logout_rounded
+                      : Icons.login_rounded,
                   size: 20,
                 ),
-                label: Text(clockedIn ? 'Clock out' : 'Clock in now'),
+                label: Text(
+                  isCompleted
+                      ? 'Shift completed'
+                      : isActive
+                      ? 'Clock out'
+                      : 'Clock in now',
+                ),
                 style: FilledButton.styleFrom(
                   backgroundColor: Colors.white,
-                  foregroundColor: clockedIn ? _red : _blue,
+                  disabledBackgroundColor: Colors.white.withValues(alpha: 0.72),
+                  foregroundColor: isActive ? _red : _blue,
+                  disabledForegroundColor: _blue,
                   minimumSize: const Size.fromHeight(48),
                   elevation: 0,
                   shape: RoundedRectangleBorder(
@@ -1135,6 +1157,8 @@ class _AttendanceRecordCard extends StatelessWidget {
       checkOut,
     ].whereType<String>().where((s) => s.isNotEmpty).join(' – ');
     final workMode = (record['work_mode'] as String? ?? '').trim();
+    final locationName = (record['location_name'] as String? ?? '').trim();
+    final locationStatus = (record['location_status'] as String? ?? '').trim();
     final dayOffType = (record['day_off_type'] as String? ?? '').trim();
     final note = (record['note'] as String? ?? '').trim();
     final worked = (record['worked'] as String? ?? '').trim();
@@ -1151,7 +1175,11 @@ class _AttendanceRecordCard extends StatelessWidget {
 
     final secondarySubtitle = isMissed
         ? (note.isNotEmpty ? note : 'Tap to submit correction or leave')
-        : note;
+        : isLeave
+        ? note
+        : locationName.isNotEmpty
+        ? locationName
+        : (locationStatus == 'denied' ? 'Location not shared' : note);
 
     final hoursLabel = isMissed
         ? '—'
