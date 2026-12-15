@@ -68,6 +68,7 @@ class MobileApi {
   final String _defaultBaseUrl;
   String? _baseUrl;
   String? _token;
+  bool _supportsClientMessageId = true;
 
   String get serverUrl => _baseUrl ?? _defaultBaseUrl;
 
@@ -115,6 +116,7 @@ class MobileApi {
     }
 
     _token = token;
+    _supportsClientMessageId = true;
     await _credentialStore.write(_tokenKey, token);
 
     return student;
@@ -194,11 +196,33 @@ class MobileApi {
     required int conversationId,
     required String message,
     required String clientMessageId,
-  }) => _request(
-    'POST',
-    'messages/$conversationId/messages',
-    body: {'message': message, 'client_message_id': clientMessageId},
-  );
+  }) async {
+    if (!_supportsClientMessageId) {
+      return _request(
+        'POST',
+        'messages/$conversationId/messages',
+        body: {'message': message},
+      );
+    }
+    try {
+      return await _request(
+        'POST',
+        'messages/$conversationId/messages',
+        body: {'message': message, 'client_message_id': clientMessageId},
+      );
+    } on MobileApiException catch (error) {
+      if (error.statusCode != null && error.statusCode! >= 500) {
+        final response = await _request(
+          'POST',
+          'messages/$conversationId/messages',
+          body: {'message': message},
+        );
+        _supportsClientMessageId = false;
+        return response;
+      }
+      rethrow;
+    }
+  }
 
   Future<JsonMap> markMessagesRead(int conversationId) =>
       _request('POST', 'messages/$conversationId/read');
@@ -485,6 +509,7 @@ class MobileApi {
 
   Future<void> _clearToken() async {
     _token = null;
+    _supportsClientMessageId = true;
     await _credentialStore.delete(_tokenKey);
   }
 

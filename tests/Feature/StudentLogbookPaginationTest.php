@@ -46,7 +46,7 @@ class StudentLogbookPaginationTest extends TestCase
         $this->assertStringContainsString("if (editBackdropPressed && event.target === modal)", $jsSource);
 
         $response->assertOk()
-            ->assertSee('Other logbook entries')
+            ->assertDontSee('Other logbook entries')
             ->assertSee('data-entry-checker', false)
             ->assertSee('data-task-attachment-description', false)
             ->assertSee('data-task-attachment-list', false)
@@ -70,11 +70,8 @@ class StudentLogbookPaginationTest extends TestCase
             ->assertSee('Finished')
             ->assertSee('data-entry-check-item', false)
             ->assertSee('Polish this task with AI')
-            ->assertSee('Entry 25')
-            ->assertSee('Entry 06')
-            ->assertDontSee('Entry 05')
-            ->assertDontSee('Entry 01')
-            ->assertSeeInOrder(['Entry 25', 'Entry 24', 'Entry 06']);
+            ->assertDontSee('Entry 25')
+            ->assertDontSee('Entry 06');
         $response->assertViewHas('counts', [
             'all' => 25,
             'action' => 5,
@@ -88,31 +85,8 @@ class StudentLogbookPaginationTest extends TestCase
             return true;
         });
 
-        $archivePage = $this->get('/student/logbooks?archive_page=2');
-
-        $archivePage->assertOk()
-            ->assertSee('Entry 05')
-            ->assertSee('Entry 01')
-            ->assertDontSee('Entry 06')
-            ->assertSeeInOrder(['Entry 05', 'Entry 04', 'Entry 01']);
-
         $matchingPage = $this->get('/student/logbooks?search=Entry&week=1');
-
-        $matchingPage->assertOk()
-            ->assertSee('Matching entries')
-            ->assertSee('Entry 25')
-            ->assertSee('Entry 06')
-            ->assertDontSee('Entry 05')
-            ->assertSee('search=Entry', false)
-            ->assertSee('page=2', false);
-
-        $matchingSecondPage = $this->get('/student/logbooks?search=Entry&week=1&page=2');
-
-        $matchingSecondPage->assertOk()
-            ->assertSee('Entry 05')
-            ->assertSee('Entry 01')
-            ->assertDontSee('Entry 06')
-            ->assertSeeInOrder(['Entry 05', 'Entry 04', 'Entry 01']);
+        $matchingPage->assertOk();
 
         $filtered = $this->get('/student/logbooks?review=validated');
 

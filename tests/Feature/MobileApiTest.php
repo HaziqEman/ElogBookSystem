@@ -2,12 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Events\MessageSent;
 use App\Models\Feedback;
 use App\Models\Lecturer;
 use App\Models\Logbook;
 use App\Models\Student;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class MobileApiTest extends TestCase
@@ -146,6 +149,38 @@ class MobileApiTest extends TestCase
             ->assertJsonPath('message', 'Working days saved. Changes apply from today.');
 
         $this->assertSame('1,3,5', $student->fresh()->working_days);
+    }
+
+    public function test_authenticated_student_can_send_mobile_chat_message_with_uuid_client_id(): void
+    {
+        $student = $this->createStudent();
+        $token = $student->createToken('mobile', ['mobile'])->plainTextToken;
+        Event::fake([MessageSent::class]);
+
+        $conversationId = $this->withToken($token)
+            ->getJson('/api/mobile/messages/lecturer')
+            ->assertOk()
+            ->json('conversation_id');
+
+        $clientMessageId = (string) Str::uuid();
+        $payload = [
+            'message' => 'Hello from Flutter mobile app.',
+            'client_message_id' => $clientMessageId,
+        ];
+
+        $first = $this->withToken($token)
+            ->postJson("/api/mobile/messages/{$conversationId}/messages", $payload)
+            ->assertCreated()
+            ->assertJsonPath('message.message', 'Hello from Flutter mobile app.');
+
+        $messageId = $first->json('message.message_id');
+
+        $this->withToken($token)
+            ->postJson("/api/mobile/messages/{$conversationId}/messages", $payload)
+            ->assertOk()
+            ->assertJsonPath('message.message_id', $messageId);
+
+        $this->assertDatabaseCount('messages', 1);
     }
 
     private function createStudent(): Student

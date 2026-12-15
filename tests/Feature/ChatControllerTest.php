@@ -9,6 +9,7 @@ use App\Models\Conversation;
 use App\Models\Lecturer;
 use App\Models\Message;
 use App\Models\Student;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
@@ -373,6 +374,30 @@ class ChatControllerTest extends TestCase
         $this->assertTrue($message->deleted_for_student);
         $this->assertTrue($message->deleted_for_lecturer);
         Event::assertDispatched(MessageDeleted::class);
+    }
+
+    public function test_sending_message_succeeds_when_client_message_id_column_is_missing(): void
+    {
+        [$student, , $conversation] = $this->createConversation();
+        Event::fake([MessageSent::class]);
+
+        Schema::table('messages', function (Blueprint $table): void {
+            $table->dropUnique('messages_client_message_idempotency_unique');
+            $table->dropColumn('client_message_id');
+        });
+
+        $this->actingAs($student, 'student')
+            ->postJson('/chat/student/conversations/'.$conversation->conversation_id.'/messages', [
+                'message' => 'Sent without client_message_id column.',
+                'client_message_id' => (string) Str::uuid(),
+            ])
+            ->assertCreated()
+            ->assertJsonPath('message.message', 'Sent without client_message_id column.');
+
+        $this->assertDatabaseHas('messages', [
+            'conversation_id' => $conversation->conversation_id,
+            'message' => 'Sent without client_message_id column.',
+        ]);
     }
 
     private function createConversation(): array

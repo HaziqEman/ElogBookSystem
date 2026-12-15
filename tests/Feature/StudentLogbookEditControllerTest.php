@@ -72,6 +72,12 @@ class StudentLogbookEditControllerTest extends TestCase
             ->assertSee('aria-label="Open attachment: existing-report.pdf"', false)
             ->assertDontSee('<!DOCTYPE html>', false);
 
+        $jsSource = file_get_contents(base_path('resources/js/student-dashboard.js'));
+        $this->assertStringContainsString(
+            'refreshTaskAttachmentForms(editForm);',
+            $jsSource
+        );
+
         $this->get('/student/logbook/edit/'.$logbook->logbook_id)
             ->assertRedirect('/student/logbooks#logbook-week');
 

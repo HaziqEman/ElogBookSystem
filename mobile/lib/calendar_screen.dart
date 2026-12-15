@@ -1716,6 +1716,7 @@ class _InteractiveCalendarCard extends StatelessWidget {
                   key: ValueKey(
                     '${month.year}-${month.month}-${format.name}-${format == _CalendarFormat.week ? ((selectedDate.day + DateTime(month.year, month.month, 1).weekday - 2) ~/ 7) : 0}',
                   ),
+                  padding: EdgeInsets.zero,
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   itemCount: visibleCells.length,
@@ -2674,6 +2675,7 @@ class _SelectedDayInspectorCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           GridView.builder(
+            padding: EdgeInsets.zero,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: images.length,

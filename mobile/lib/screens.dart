@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -118,10 +119,24 @@ class _ListRow extends StatelessWidget {
 }
 
 class MessagesScreen extends StatefulWidget {
-  const MessagesScreen({required this.api, required this.studentId, super.key});
+  const MessagesScreen({
+    required this.api,
+    required this.studentId,
+    this.onNotificationsTap,
+    this.onProfileTap,
+    this.profileInitial = 'S',
+    this.unreadCount = 0,
+    this.headerCollapsed = false,
+    super.key,
+  });
 
   final MobileApi api;
   final int studentId;
+  final VoidCallback? onNotificationsTap;
+  final VoidCallback? onProfileTap;
+  final String profileInitial;
+  final int unreadCount;
+  final bool headerCollapsed;
 
   @override
   State<MessagesScreen> createState() => _MessagesScreenState();
@@ -191,6 +206,17 @@ class _MessagesScreenState extends State<MessagesScreen> {
           )
           .toList();
       final pending = await widget.api.pendingMessages(id);
+      var repairedOutbox = false;
+      for (final item in pending) {
+        final existingId = item['client_message_id'] as String? ?? '';
+        if (!_uuidRegex.hasMatch(existingId)) {
+          item['client_message_id'] = _generateUuidV4();
+          repairedOutbox = true;
+        }
+      }
+      if (repairedOutbox) {
+        await widget.api.savePendingMessages(id, pending);
+      }
       messages.addAll(
         pending.map(
           (item) => _ChatMessage(
@@ -300,7 +326,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
     if (text.isEmpty || conversationId == null) return;
 
     final pending = <String, dynamic>{
-      'client_message_id': DateTime.now().microsecondsSinceEpoch.toString(),
+      'client_message_id': _generateUuidV4(),
       'message': text,
       'time': TimeOfDay.now().format(context),
       'reply_quote': _replyQuote,
@@ -438,15 +464,21 @@ class _MessagesScreenState extends State<MessagesScreen> {
               Text(
                 _activePartnerName,
                 style: const TextStyle(
+                  fontFamily: 'Jost',
                   color: _ink,
                   fontSize: 18,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
               const SizedBox(height: 3),
               Text(
                 _activePartnerRole,
-                style: const TextStyle(color: _mute, fontSize: 13),
+                style: const TextStyle(
+                  fontFamily: 'InstrumentSans',
+                  color: _mute,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ],
           ),
@@ -485,29 +517,26 @@ class _MessagesScreenState extends State<MessagesScreen> {
               const Text(
                 'Attachments',
                 style: TextStyle(
+                  fontFamily: 'Jost',
                   color: _ink,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
               const SizedBox(height: 7),
               const Text(
                 'Sharing files in messages is not available yet.',
-                style: TextStyle(color: _mute, fontSize: 13),
+                style: TextStyle(
+                  fontFamily: 'InstrumentSans',
+                  color: _mute,
+                  fontSize: 13,
+                ),
               ),
             ],
           ),
         ),
       ),
     );
-  }
-
-  void _showCallNotice() {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(content: Text('Video calls are not available yet.')),
-      );
   }
 
   Future<void> _deliverPending(int conversationId, JsonMap pending) async {
@@ -530,6 +559,13 @@ class _MessagesScreenState extends State<MessagesScreen> {
       setState(() {
         _messages.removeWhere((item) => item.clientId == clientId);
         _messages.add(sentMessage);
+        if (_conversationId == conversationId) {
+          _conversationCache[_activeContact] = (
+            id: conversationId,
+            partnerName: _partnerName,
+            messages: List<_ChatMessage>.from(_messages),
+          );
+        }
       });
       _scrollMessagesToBottom();
     } catch (error) {
@@ -542,6 +578,13 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   : item,
             )
             .toList();
+        if (_conversationId == conversationId) {
+          _conversationCache[_activeContact] = (
+            id: conversationId,
+            partnerName: _partnerName,
+            messages: List<_ChatMessage>.from(_messages),
+          );
+        }
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -555,29 +598,27 @@ class _MessagesScreenState extends State<MessagesScreen> {
   Widget build(BuildContext context) {
     final messageGroups = _groupMessages();
     final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final keyboardOpen =
+        widget.headerCollapsed || MediaQuery.viewInsetsOf(context).bottom > 0;
     return Column(
       key: const PageStorageKey('messages'),
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: _MessageContactSwitcher(
-            activeContact: _activeContact,
-            onSelect: _loadConversation,
-          ),
+        _MessagesCompactHeader(
+          partnerName: _activePartnerName,
+          partnerRole: _activePartnerRole,
+          initials: _chatInitials(_activePartnerName),
+          color: _activeContact == 0 ? _blue : _green,
+          collapsed: keyboardOpen,
+          profileInitial: widget.profileInitial,
+          unreadCount: widget.unreadCount,
+          onToggleContact: () {
+            HapticFeedback.selectionClick();
+            _loadConversation(_activeContact == 0 ? 1 : 0);
+          },
+          onInfo: _openContactInfo,
+          onNotifications: widget.onNotificationsTap,
+          onProfile: widget.onProfileTap,
         ),
-        const SizedBox(height: 10),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: _ActiveConversationHeader(
-            name: _activePartnerName,
-            role: _activePartnerRole,
-            initials: _chatInitials(_activePartnerName),
-            color: _activeContact == 0 ? _blue : _green,
-            onCall: _showCallNotice,
-            onInfo: _openContactInfo,
-          ),
-        ),
-        const SizedBox(height: 8),
         Expanded(
           child: Stack(
             children: [
@@ -606,16 +647,21 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         const Text(
                           'Could not load messages',
                           style: TextStyle(
+                            fontFamily: 'Jost',
                             color: _ink,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                         const SizedBox(height: 5),
                         Text(
                           '$_error',
                           textAlign: TextAlign.center,
-                          style: const TextStyle(color: _mute, fontSize: 12),
+                          style: const TextStyle(
+                            fontFamily: 'InstrumentSans',
+                            color: _mute,
+                            fontSize: 12,
+                          ),
                         ),
                         const SizedBox(height: 14),
                         FilledButton.icon(
@@ -653,6 +699,18 @@ class _MessagesScreenState extends State<MessagesScreen> {
                               itemCount: entry.value.length,
                               itemBuilder: (context, index) {
                                 final message = entry.value[index];
+                                final prev = index > 0
+                                    ? entry.value[index - 1]
+                                    : null;
+                                final next = index < entry.value.length - 1
+                                    ? entry.value[index + 1]
+                                    : null;
+                                final isFirstInGroup =
+                                    prev == null ||
+                                    prev.fromMe != message.fromMe;
+                                final isLastInGroup =
+                                    next == null ||
+                                    next.fromMe != message.fromMe;
                                 final isLastMine =
                                     message.fromMe &&
                                     entry.key == messageGroups.keys.last &&
@@ -662,6 +720,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                     'chat-message-${message.clientId ?? '${entry.key}-$index'}',
                                   ),
                                   message: message,
+                                  isFirstInGroup: isFirstInGroup,
+                                  isLastInGroup: isLastInGroup,
                                   showDelivered: isLastMine,
                                   onReply: () => _replyTo(message),
                                 );
@@ -721,6 +781,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                   Text(
                                     'Latest',
                                     style: TextStyle(
+                                      fontFamily: 'InstrumentSans',
                                       color: _blue,
                                       fontSize: 12,
                                       fontWeight: FontWeight.w600,
@@ -739,7 +800,12 @@ class _MessagesScreenState extends State<MessagesScreen> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 5, 16, 10),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            keyboardOpen ? 4 : 5,
+            16,
+            keyboardOpen ? 8 : 10,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -788,10 +854,15 @@ class _MessagesScreenState extends State<MessagesScreen> {
                             focusNode: _messageFocusNode,
                             textInputAction: TextInputAction.send,
                             onSubmitted: (_) => _send(),
-                            style: const TextStyle(color: _ink, fontSize: 14),
+                            style: const TextStyle(
+                              fontFamily: 'InstrumentSans',
+                              color: _ink,
+                              fontSize: 14,
+                            ),
                             decoration: InputDecoration(
                               hintText: 'Message $_activePartnerName...',
                               hintStyle: const TextStyle(
+                                fontFamily: 'InstrumentSans',
                                 color: _mute,
                                 fontSize: 14,
                               ),
@@ -872,6 +943,7 @@ class _StickyConversationDateDelegate extends SliverPersistentHeaderDelegate {
             child: Text(
               title,
               style: const TextStyle(
+                fontFamily: 'InstrumentSans',
                 color: _mute,
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
@@ -921,6 +993,7 @@ class _ReplyComposerPreview extends StatelessWidget {
                 Text(
                   'Replying to message',
                   style: TextStyle(
+                    fontFamily: 'InstrumentSans',
                     color: _blue,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
@@ -935,7 +1008,11 @@ class _ReplyComposerPreview extends StatelessWidget {
               quote,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: _mute, fontSize: 12),
+              style: const TextStyle(
+                fontFamily: 'InstrumentSans',
+                color: _mute,
+                fontSize: 12,
+              ),
             ),
           ),
           IconButton(
@@ -954,12 +1031,16 @@ class _ReplyComposerPreview extends StatelessWidget {
 class _SwipeReplyMessageBubble extends StatefulWidget {
   const _SwipeReplyMessageBubble({
     required this.message,
+    required this.isFirstInGroup,
+    required this.isLastInGroup,
     required this.showDelivered,
     required this.onReply,
     super.key,
   });
 
   final _ChatMessage message;
+  final bool isFirstInGroup;
+  final bool isLastInGroup;
   final bool showDelivered;
   final VoidCallback onReply;
 
@@ -985,6 +1066,21 @@ class _SwipeReplyMessageBubbleState extends State<_SwipeReplyMessageBubble> {
     final message = widget.message;
     final ready = _dragOffset >= _replyThreshold;
     final progress = (_dragOffset / _replyThreshold).clamp(0.0, 1.0);
+    final showMeta =
+        widget.isLastInGroup || message.pending || widget.showDelivered;
+    final topRadiusLeft = message.fromMe
+        ? const Radius.circular(18)
+        : Radius.circular(widget.isFirstInGroup ? 18 : 6);
+    final topRadiusRight = message.fromMe
+        ? Radius.circular(widget.isFirstInGroup ? 18 : 6)
+        : const Radius.circular(18);
+    final bottomRadiusLeft = message.fromMe
+        ? const Radius.circular(18)
+        : Radius.circular(widget.isLastInGroup ? 5 : 6);
+    final bottomRadiusRight = message.fromMe
+        ? Radius.circular(widget.isLastInGroup ? 5 : 6)
+        : const Radius.circular(18);
+
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onHorizontalDragUpdate: (details) {
@@ -1007,7 +1103,10 @@ class _SwipeReplyMessageBubbleState extends State<_SwipeReplyMessageBubble> {
       },
       onHorizontalDragCancel: _resetDrag,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
+        padding: EdgeInsets.only(
+          top: widget.isFirstInGroup ? 6 : 1.5,
+          bottom: widget.isLastInGroup ? 4 : 1.5,
+        ),
         child: Stack(
           alignment: message.fromMe
               ? Alignment.centerRight
@@ -1071,10 +1170,10 @@ class _SwipeReplyMessageBubbleState extends State<_SwipeReplyMessageBubble> {
                     decoration: BoxDecoration(
                       color: message.fromMe ? _blue : Colors.white,
                       borderRadius: BorderRadius.only(
-                        topLeft: const Radius.circular(18),
-                        topRight: const Radius.circular(18),
-                        bottomLeft: Radius.circular(message.fromMe ? 18 : 5),
-                        bottomRight: Radius.circular(message.fromMe ? 5 : 18),
+                        topLeft: topRadiusLeft,
+                        topRight: topRadiusRight,
+                        bottomLeft: bottomRadiusLeft,
+                        bottomRight: bottomRadiusRight,
                       ),
                       border: message.fromMe
                           ? null
@@ -1119,6 +1218,7 @@ class _SwipeReplyMessageBubbleState extends State<_SwipeReplyMessageBubble> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
+                                fontFamily: 'InstrumentSans',
                                 color: message.fromMe
                                     ? Colors.white.withValues(alpha: 0.9)
                                     : _mute,
@@ -1138,9 +1238,10 @@ class _SwipeReplyMessageBubbleState extends State<_SwipeReplyMessageBubble> {
                       ],
                     ),
                   ),
-                  if (widget.showDelivered ||
-                      message.time.isNotEmpty ||
-                      message.pending)
+                  if (showMeta &&
+                      (widget.showDelivered ||
+                          message.time.isNotEmpty ||
+                          message.pending))
                     Padding(
                       padding: const EdgeInsets.only(top: 3, right: 4),
                       child: Text(
@@ -1149,7 +1250,11 @@ class _SwipeReplyMessageBubbleState extends State<_SwipeReplyMessageBubble> {
                             : message.time.isNotEmpty
                             ? '${widget.showDelivered ? 'Delivered · ' : ''}${message.time}'
                             : '',
-                        style: const TextStyle(color: _mute, fontSize: 10),
+                        style: const TextStyle(
+                          fontFamily: 'InstrumentSans',
+                          color: _mute,
+                          fontSize: 10,
+                        ),
                       ),
                     ),
                 ],
@@ -1195,223 +1300,313 @@ class _ChatMessage {
   );
 }
 
-class _MessageContactSwitcher extends StatelessWidget {
-  const _MessageContactSwitcher({
-    required this.activeContact,
-    required this.onSelect,
+class _MessagesCompactHeader extends StatelessWidget {
+  const _MessagesCompactHeader({
+    required this.partnerName,
+    required this.partnerRole,
+    required this.initials,
+    required this.color,
+    required this.collapsed,
+    required this.profileInitial,
+    required this.unreadCount,
+    required this.onToggleContact,
+    required this.onInfo,
+    this.onNotifications,
+    this.onProfile,
   });
 
-  final int activeContact;
-  final ValueChanged<int> onSelect;
+  final String partnerName;
+  final String partnerRole;
+  final String initials;
+  final Color color;
+  final bool collapsed;
+  final String profileInitial;
+  final int unreadCount;
+  final VoidCallback onToggleContact;
+  final VoidCallback onInfo;
+  final VoidCallback? onNotifications;
+  final VoidCallback? onProfile;
 
   @override
   Widget build(BuildContext context) {
+    final topPad = MediaQuery.paddingOf(context).top;
     return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: ShapeDecoration(
-        color: const Color(0xFFF7F7FA),
-        shape: _messageSquircle(
-          16,
-          side: BorderSide(color: _line.withValues(alpha: 0.6)),
+      padding: EdgeInsets.only(top: topPad + (collapsed ? 8 : 16)),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(
+          bottom: Radius.circular(collapsed ? 16 : 24),
         ),
+        border: Border(bottom: BorderSide(color: _line.withValues(alpha: 0.6))),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0D0B1C30),
+            blurRadius: 6,
+            offset: Offset(0, 2),
+          ),
+        ],
       ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final segmentWidth = constraints.maxWidth / 2;
-          return SizedBox(
-            height: 42,
-            child: Stack(
-              children: [
-                AnimatedPositioned(
-                  duration: const Duration(milliseconds: 280),
-                  curve: Curves.easeOutCubic,
-                  left: activeContact == 0 ? 0 : segmentWidth,
-                  top: 0,
-                  bottom: 0,
-                  width: segmentWidth,
-                  child: Container(
-                    decoration: ShapeDecoration(
-                      color: Colors.white,
-                      shape: _messageSquircle(12),
-                      shadows: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.06),
-                          blurRadius: 7,
-                          offset: const Offset(0, 2),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedSize(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: collapsed
+                ? const SizedBox.shrink()
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: Text(
+                                      'Messages',
+                                      style: TextStyle(
+                                        fontFamily: 'Jost',
+                                        color: _ink,
+                                        fontSize: 24,
+                                        fontWeight: FontWeight.w600,
+                                        height: 1.2,
+                                        letterSpacing: -0.2,
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(height: 2),
+                                  Text(
+                                    '2 contacts · Tap person to switch',
+                                    key: Key('messages-header-subtitle'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontFamily: 'InstrumentSans',
+                                      color: _mute,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                Material(
+                                  color: const Color(0xFFF7F7FA),
+                                  shape: CircleBorder(
+                                    side: BorderSide(
+                                      color: _line.withValues(alpha: 0.8),
+                                    ),
+                                  ),
+                                  child: InkWell(
+                                    onTap: onNotifications,
+                                    customBorder: const CircleBorder(),
+                                    child: const SizedBox(
+                                      width: 36,
+                                      height: 36,
+                                      child: Icon(
+                                        Icons.notifications_outlined,
+                                        size: 19,
+                                        color: _ink,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                if (unreadCount > 0)
+                                  Positioned(
+                                    top: -3,
+                                    right: -3,
+                                    child: Container(
+                                      constraints: const BoxConstraints(
+                                        minWidth: 16,
+                                        minHeight: 16,
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                      ),
+                                      decoration: const BoxDecoration(
+                                        color: _red,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: Text(
+                                        unreadCount > 99
+                                            ? '99+'
+                                            : '$unreadCount',
+                                        style: const TextStyle(
+                                          fontFamily: 'InstrumentSans',
+                                          color: Colors.white,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(width: 6),
+                            Material(
+                              color: _blue,
+                              shape: const CircleBorder(),
+                              child: InkWell(
+                                onTap: onProfile,
+                                customBorder: const CircleBorder(),
+                                child: SizedBox(
+                                  width: 36,
+                                  height: 36,
+                                  child: Center(
+                                    child: Text(
+                                      profileInitial,
+                                      style: const TextStyle(
+                                        fontFamily: 'InstrumentSans',
+                                        color: Colors.white,
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: _line.withValues(alpha: 0.45),
                         ),
                       ],
                     ),
                   ),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(14, collapsed ? 2 : 6, 20, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      key: const Key('messages-contact-toggle'),
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: onToggleContact,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 4,
+                        ),
+                        child: Row(
+                          children: [
+                            Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                CircleAvatar(
+                                  radius: 19,
+                                  backgroundColor: color,
+                                  foregroundColor: Colors.white,
+                                  child: Text(
+                                    initials,
+                                    style: const TextStyle(
+                                      fontFamily: 'InstrumentSans',
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  right: -1,
+                                  bottom: -1,
+                                  child: Container(
+                                    width: 10,
+                                    height: 10,
+                                    decoration: BoxDecoration(
+                                      color: _green,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: Colors.white,
+                                        width: 1.5,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          partnerName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontFamily: 'Jost',
+                                            color: _ink,
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w600,
+                                            height: 1.2,
+                                            letterSpacing: -0.1,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      const Icon(
+                                        Icons.unfold_more_rounded,
+                                        size: 16,
+                                        color: _mute,
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 1),
+                                  Text(
+                                    partnerRole,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontFamily: 'InstrumentSans',
+                                      color: _mute,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-                Row(
-                  children: [
-                    _MessageContactSegment(
-                      key: const Key('messages-contact-lecturer'),
-                      label: 'Lecturer',
-                      dotColor: _blue,
-                      selected: activeContact == 0,
-                      onTap: () => onSelect(0),
-                    ),
-                    _MessageContactSegment(
-                      key: const Key('messages-contact-supervisor'),
-                      label: 'Supervisor',
-                      dotColor: _green,
-                      selected: activeContact == 1,
-                      onTap: () => onSelect(1),
-                    ),
-                  ],
+                const SizedBox(width: 6),
+                _ConversationActionButton(
+                  key: const Key('messages-contact-info'),
+                  tooltip: 'Contact information',
+                  icon: Icons.info_outline_rounded,
+                  color: _mute,
+                  onPressed: onInfo,
                 ),
               ],
             ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _MessageContactSegment extends StatelessWidget {
-  const _MessageContactSegment({
-    required this.label,
-    required this.dotColor,
-    required this.selected,
-    required this.onTap,
-    super.key,
-  });
-
-  final String label;
-  final Color dotColor;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 7,
-              height: 7,
-              decoration: BoxDecoration(
-                color: dotColor,
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: 7),
-            Text(
-              label,
-              style: TextStyle(
-                color: selected ? _ink : _mute,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ActiveConversationHeader extends StatelessWidget {
-  const _ActiveConversationHeader({
-    required this.name,
-    required this.role,
-    required this.initials,
-    required this.color,
-    required this.onCall,
-    required this.onInfo,
-  });
-
-  final String name;
-  final String role;
-  final String initials;
-  final Color color;
-  final VoidCallback onCall;
-  final VoidCallback onInfo;
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(18),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: ShapeDecoration(
-            color: Colors.white.withValues(alpha: 0.92),
-            shape: _messageSquircle(
-              18,
-              side: BorderSide(color: _line.withValues(alpha: 0.7)),
-            ),
           ),
-          child: Row(
-            children: [
-              CircleAvatar(
-                radius: 20,
-                backgroundColor: color,
-                foregroundColor: Colors.white,
-                child: Text(
-                  initials,
-                  style: const TextStyle(
-                    fontFamily: 'InstrumentSans',
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontFamily: 'InstrumentSans',
-                        color: _ink,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    Text(
-                      role,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontFamily: 'InstrumentSans',
-                        color: _mute,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 6),
-              _ConversationActionButton(
-                key: const Key('messages-video-call'),
-                tooltip: 'Video call',
-                icon: Icons.videocam_outlined,
-                color: _blue,
-                onPressed: onCall,
-              ),
-              const SizedBox(width: 5),
-              _ConversationActionButton(
-                key: const Key('messages-contact-info'),
-                tooltip: 'Contact information',
-                icon: Icons.info_outline_rounded,
-                color: _mute,
-                onPressed: onInfo,
-              ),
-            ],
-          ),
-        ),
+        ],
       ),
     );
   }
@@ -1471,30 +1666,27 @@ class _MessageEmptyState extends StatelessWidget {
           const Text(
             'No messages yet',
             style: TextStyle(
+              fontFamily: 'Jost',
               color: _ink,
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
+              fontSize: 17,
+              fontWeight: FontWeight.w600,
             ),
           ),
           const SizedBox(height: 4),
           const Text(
             'Send a message to start the conversation.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: _mute, fontSize: 12),
+            style: TextStyle(
+              fontFamily: 'InstrumentSans',
+              color: _mute,
+              fontSize: 12.5,
+            ),
           ),
         ],
       ),
     );
   }
 }
-
-ShapeBorder _messageSquircle(
-  double radius, {
-  BorderSide side = BorderSide.none,
-}) => ContinuousRectangleBorder(
-  borderRadius: BorderRadius.circular(radius * 1.6),
-  side: side,
-);
 
 String _chatInitials(String name) {
   final parts = name
@@ -2317,10 +2509,7 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
         final size = await file.length();
         if (!mounted) return;
         if (size != null && size > 10 * 1024 * 1024) {
-          _setFeedback(
-            '${file.name} is larger than 10 MB.',
-            tone: 'warning',
-          );
+          _setFeedback('${file.name} is larger than 10 MB.', tone: 'warning');
           continue;
         }
         final bytes = await file.readAsBytes();
@@ -2330,7 +2519,9 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
           continue;
         }
         _attachments.add(
-          _DraftAttachment(upload: MobileUpload(name: file.name, bytes: bytes)),
+          _DraftAttachment(
+            upload: MobileUpload(name: file.name, bytes: bytes),
+          ),
         );
       }
 
@@ -2496,7 +2687,8 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
         pushText(rawTask['title'] as String? ?? rawTask['text'] as String?);
       }
 
-      for (final rawItem in dayEntry['timeline'] as List<dynamic>? ?? const []) {
+      for (final rawItem
+          in dayEntry['timeline'] as List<dynamic>? ?? const []) {
         if (rawItem is! Map) continue;
         final title = (rawItem['title'] as String? ?? '').trim();
         final body = (rawItem['body'] as String? ?? '').trim();
@@ -2523,7 +2715,8 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
       for (final rawImg in dayEntry['images'] as List<dynamic>? ?? const []) {
         pushImage(rawImg);
       }
-      for (final rawItem in dayEntry['timeline'] as List<dynamic>? ?? const []) {
+      for (final rawItem
+          in dayEntry['timeline'] as List<dynamic>? ?? const []) {
         if (rawItem is Map && rawItem['image'] != null) {
           pushImage(rawItem['image']);
         }
@@ -3192,6 +3385,7 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
               if (_totalAttachmentCount > 0) ...[
                 const SizedBox(height: 8),
                 GridView.count(
+                  padding: EdgeInsets.zero,
                   crossAxisCount: 3,
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
@@ -3242,7 +3436,9 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
                 child: Text(
                   _saving
                       ? 'Saving…'
-                      : (widget.entry == null ? 'Submit Entry' : 'Update Entry'),
+                      : (widget.entry == null
+                            ? 'Submit Entry'
+                            : 'Update Entry'),
                 ),
               ),
             ],
@@ -3252,28 +3448,29 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
     );
   }
 
-  InputDecoration _sheetFieldDecoration({required String hintText}) =>
-      InputDecoration(
-        hintText: hintText,
-        hintStyle: TextStyle(color: _mute.withValues(alpha: 0.75), fontSize: 13),
-        filled: true,
-        fillColor: _surfaceLow,
-        isDense: true,
-        counterStyle: const TextStyle(color: _mute, fontSize: 10),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: _line.withValues(alpha: 0.8)),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: _line.withValues(alpha: 0.8)),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: _blue, width: 1.5),
-        ),
-      );
+  InputDecoration _sheetFieldDecoration({
+    required String hintText,
+  }) => InputDecoration(
+    hintText: hintText,
+    hintStyle: TextStyle(color: _mute.withValues(alpha: 0.75), fontSize: 13),
+    filled: true,
+    fillColor: _surfaceLow,
+    isDense: true,
+    counterStyle: const TextStyle(color: _mute, fontSize: 10),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: _line.withValues(alpha: 0.8)),
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: _line.withValues(alpha: 0.8)),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: const BorderSide(color: _blue, width: 1.5),
+    ),
+  );
 
   static String _shortMonthName(int month) => const [
     'Jan',
@@ -3529,4 +3726,20 @@ String _formatLongDate(DateTime date) {
     'December',
   ];
   return '${weekdays[date.weekday - 1]}, ${date.day} ${months[date.month - 1]} ${date.year}';
+}
+
+final _uuidRegex = RegExp(
+  r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+);
+
+String _generateUuidV4() {
+  final rng = math.Random.secure();
+  final bytes = List<int>.generate(16, (_) => rng.nextInt(256));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  String hex(int start, int end) => [
+    for (var i = start; i < end; i++)
+      bytes[i].toRadixString(16).padLeft(2, '0'),
+  ].join();
+  return '${hex(0, 4)}-${hex(4, 6)}-${hex(6, 8)}-${hex(8, 10)}-${hex(10, 16)}';
 }

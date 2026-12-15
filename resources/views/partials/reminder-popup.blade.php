@@ -161,6 +161,7 @@
     var refreshTimer = null;
     var minimized = false;
     var activeFilter = 'all';
+    var animateFilterResults = false;
     var feedbackMessage = '';
     var feedbackIsError = false;
     var loadError = '';
@@ -802,8 +803,11 @@
     }
 
     function renderStudentBrief() {
+        var animateFilteredList = animateFilterResults;
+        animateFilterResults = false;
         var existingList = box.querySelector('[data-daily-brief-list]');
         var existingScrollTop = existingList ? existingList.scrollTop : 0;
+        var animateBrief = box.classList.contains('hidden') || box.classList.contains('is-minimized');
         var visible = studentBriefItems();
 
         if (!visible.length) {
@@ -857,7 +861,7 @@
         }
 
         box.classList.remove('is-minimized');
-        var section = el('section', 'overflow-hidden rounded-xl border border-[#C5C5D7]/60 bg-white shadow-xl');
+        var section = el('section', 'overflow-hidden rounded-xl border border-[#C5C5D7]/60 bg-white shadow-xl' + (animateBrief ? ' reminder-in' : ''));
         section.setAttribute('data-daily-brief', '1');
         var header = el('header', 'flex items-start justify-between gap-2 bg-gradient-to-r from-[#0029B9] to-[#2845D6] px-4 py-4 text-white');
         var identity = el('div', 'flex min-w-0 items-start gap-3');
@@ -923,7 +927,7 @@
             section.appendChild(historyActions);
         }
 
-        var list = el('div', 'flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3');
+        var list = el('div', 'flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3' + (animateFilteredList ? ' reminder-panel-in' : ''));
         list.setAttribute('data-daily-brief-list', '1');
         if (filtered.length) {
             filtered.forEach(function (item) { list.appendChild(briefRow(item)); });
@@ -1233,7 +1237,9 @@
         var selectedFilter = target.closest('[data-reminder-filter]');
 
         if (selectedFilter) {
-            activeFilter = selectedFilter.getAttribute('data-reminder-filter') || 'all';
+            var nextFilter = selectedFilter.getAttribute('data-reminder-filter') || 'all';
+            animateFilterResults = role === 'student' && nextFilter !== activeFilter;
+            activeFilter = nextFilter;
             expanded = false;
             feedbackMessage = '';
             render();

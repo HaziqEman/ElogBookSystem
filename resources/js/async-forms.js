@@ -39,7 +39,8 @@ async function refreshLive(url) {
     try {
         var response = await fetch(target, {
             headers: { 'Accept': 'text/html', 'X-Requested-With': 'XMLHttpRequest' },
-            credentials: 'same-origin'
+            credentials: 'same-origin',
+            cache: 'no-store'
         });
 
         if (!response.ok || token !== liveToken) return false;

@@ -206,9 +206,9 @@
     }
 </style>
 
-<section class="relative flex flex-col gap-4">
-    <div class="grid grid-cols-1 overflow-hidden rounded-[22px] border border-[#E3E8F2]/60 divide-y divide-[#E3E8F2]/50 bg-white shadow-[0_6px_18px_rgba(15,27,77,0.05)] sm:overflow-visible lg:grid-cols-12 lg:divide-x lg:divide-y-0">
-        <div class="lg:col-span-8 xl:col-span-8">
+<section class="relative flex min-w-0 flex-col gap-4">
+    <div class="grid min-w-0 grid-cols-1 overflow-hidden rounded-[22px] border border-[#E3E8F2]/60 divide-y divide-[#E3E8F2]/50 bg-white shadow-[0_6px_18px_rgba(15,27,77,0.05)] sm:overflow-visible lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+        <div class="min-w-0 lg:col-span-8 xl:col-span-8">
             @if ($extrasReady)
                 @include('student.attendance.card')
             @else
@@ -217,12 +217,12 @@
                 </div>
             @endif
         </div>
-        <section class="flex flex-col gap-3 bg-white p-4 sm:p-5 lg:col-span-4 xl:col-span-4">
+        <section class="flex min-w-0 flex-col gap-3 bg-white p-4 sm:p-5 lg:col-span-4 xl:col-span-4">
             <h2 class="flex items-center gap-2 text-base font-extrabold">
                 <i class="fa-solid fa-bolt text-[#3158D8]"></i>
                 Quick actions
             </h2>
-            <div class="grid flex-1 grid-cols-2 gap-2.5">
+            <div class="grid min-w-0 flex-1 grid-cols-2 gap-2.5">
                 <a href="#new-entry" data-write-date="{{ $todayKey }}" class="group flex flex-col items-center justify-center gap-1.5 rounded-xl bg-[#E5EEFF] p-3 text-center text-[12px] font-semibold text-[#0029B9] transition duration-120 hover:-translate-y-0.5 hover:bg-[#DCE9FF] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0029B9]">
                     <span class="material-symbols-outlined text-[20px] transition-transform duration-120 group-hover:scale-110" aria-hidden="true">menu_book</span>
                     <span>New logbook entry</span>

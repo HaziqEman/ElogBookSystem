@@ -183,7 +183,12 @@ export function createMessageItemRenderer({
 		bubble.appendChild(meta);
 
 		if (message.failed) {
-			const failure = el('div', 'cm-failrow', '<span>Not sent.</span> <button type="button" data-act="retry">Retry</button> <button type="button" data-act="discard">Discard</button>');
+			const status = message.savedLocally
+				? (message.autoRetry === false
+					? 'Saved on this device. Tap Retry to try again.'
+					: 'Saved on this device. Will retry when online.')
+				: 'Not sent. Keep this page open or copy the message before refreshing.';
+			const failure = el('div', 'cm-failrow', `<span>${status}</span> <button type="button" data-act="retry">Retry</button> <button type="button" data-act="discard">Discard</button>`);
 			bubble.appendChild(failure);
 		}
 
