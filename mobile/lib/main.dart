@@ -153,6 +153,8 @@ class _StudentShellState extends State<StudentShell>
   );
   JsonMap _dashboard = {};
   JsonMap _attendance = {};
+  String _attendanceWeek = 'recent';
+  int _attendanceRangeRevision = 0;
   bool _loading = true;
   bool _refreshingAttendance = false;
   Object? _loadError;
@@ -191,7 +193,7 @@ class _StudentShellState extends State<StudentShell>
       final results = await Future.wait<Object>([
         widget.api.dashboard(),
         widget.api.allLogbooks(),
-        widget.api.attendance(),
+        widget.api.attendance(week: _attendanceWeek),
         widget.api.logbookPlanner(),
       ]);
       if (!mounted) return;
@@ -202,6 +204,8 @@ class _StudentShellState extends State<StudentShell>
             .map(LogbookEntry.fromJson)
             .toList();
         _attendance = results[2] as JsonMap;
+        _attendanceWeek =
+            _attendance['selected_week'] as String? ?? _attendanceWeek;
         _logbookPlan = LogbookPlan.fromJson(results[3] as JsonMap);
         _loading = false;
       });
@@ -365,17 +369,20 @@ class _StudentShellState extends State<StudentShell>
   Future<void> _refreshAttendance() async {
     if (_loading || _refreshingAttendance) return;
     _refreshingAttendance = true;
+    final rangeRevision = _attendanceRangeRevision;
 
     try {
       final results = await Future.wait<JsonMap>([
         widget.api.dashboard(),
-        widget.api.attendance(),
+        widget.api.attendance(week: _attendanceWeek),
       ]);
       if (!mounted) return;
 
       setState(() {
         _dashboard = results[0];
-        _attendance = results[1];
+        if (rangeRevision == _attendanceRangeRevision) {
+          _attendance = results[1];
+        }
       });
     } catch (_) {
       if (mounted) {
@@ -386,6 +393,29 @@ class _StudentShellState extends State<StudentShell>
       }
     } finally {
       _refreshingAttendance = false;
+    }
+  }
+
+  Future<void> _changeAttendanceWeek(String week) async {
+    final previousWeek = _attendanceWeek;
+    final rangeRevision = ++_attendanceRangeRevision;
+    setState(() => _attendanceWeek = week);
+
+    try {
+      final attendance = await widget.api.attendance(week: week);
+      if (!mounted || rangeRevision != _attendanceRangeRevision) return;
+
+      setState(() {
+        _attendance = attendance;
+        _attendanceWeek = attendance['selected_week'] as String? ?? week;
+      });
+    } catch (_) {
+      if (!mounted || rangeRevision != _attendanceRangeRevision) return;
+      setState(() => _attendanceWeek = previousWeek);
+      _showRetrySnackBar(
+        'Could not load this attendance period.',
+        () => unawaited(_changeAttendanceWeek(week)),
+      );
     }
   }
 
@@ -585,6 +615,7 @@ class _StudentShellState extends State<StudentShell>
         data: _attendance,
         clockedIn: isClockedIn,
         onClockChange: _clockChange,
+        onWeekChange: _changeAttendanceWeek,
         onOpenLeave: _showDayOff,
         onRefresh: _refreshAttendance,
       ),

@@ -102,9 +102,15 @@ class MobileApiTest extends TestCase
             ->assertJsonStructure(['summary', 'weeks']);
 
         $this->withToken($token)
-            ->getJson('/api/mobile/attendance')
+            ->getJson('/api/mobile/attendance?week=recent')
             ->assertOk()
-            ->assertJsonStructure(['today', 'summary', 'records']);
+            ->assertJsonPath('selected_week', 'recent')
+            ->assertJsonStructure([
+                'today',
+                'summary',
+                'records',
+                'week_options' => [['value', 'label']],
+            ]);
 
         $this->withToken($token)
             ->getJson('/api/mobile/tasks')

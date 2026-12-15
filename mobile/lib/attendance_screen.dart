@@ -34,6 +34,7 @@ class AttendanceScreen extends StatefulWidget {
     required this.data,
     required this.clockedIn,
     required this.onClockChange,
+    required this.onWeekChange,
     required this.onRefresh,
     this.onOpenLeave,
     super.key,
@@ -42,6 +43,7 @@ class AttendanceScreen extends StatefulWidget {
   final Map<String, dynamic> data;
   final bool clockedIn;
   final Future<void> Function(bool, {String workMode}) onClockChange;
+  final Future<void> Function(String) onWeekChange;
   final Future<void> Function() onRefresh;
   final Future<void> Function({DateTime? initialDate, String? initialType})?
   onOpenLeave;
@@ -126,14 +128,20 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       return diff.isNegative ? Duration.zero : diff;
     }
 
-    final match = RegExp(
-      r'^(\d{1,2}):(\d{2})(?::(\d{2}))?',
-    ).firstMatch(checkInRaw.trim());
+    final match = RegExp(r'^(\d{1,2}):(\d{2})(?::(\d{2}))?')
+        .firstMatch(checkInRaw.trim());
     if (match != null) {
       final hour = int.tryParse(match.group(1) ?? '') ?? 0;
       final minute = int.tryParse(match.group(2) ?? '') ?? 0;
       final second = int.tryParse(match.group(3) ?? '') ?? 0;
-      final start = DateTime(now.year, now.month, now.day, hour, minute, second);
+      final start = DateTime(
+        now.year,
+        now.month,
+        now.day,
+        hour,
+        minute,
+        second,
+      );
       final diff = now.difference(start);
       return diff.isNegative ? Duration.zero : diff;
     }
@@ -160,6 +168,17 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       widget.data['summary'] as Map? ?? const {},
     );
     final records = widget.data['records'] as List<dynamic>? ?? const [];
+    final weekOptions = (widget.data['week_options'] as List<dynamic>? ?? [])
+        .whereType<Map>()
+        .map((option) => Map<String, dynamic>.from(option))
+        .toList();
+    final selectedWeek = widget.data['selected_week'] as String?;
+    final weekValue =
+        weekOptions.any((option) => option['value'] == selectedWeek)
+        ? selectedWeek
+        : weekOptions.isEmpty
+        ? null
+        : weekOptions.first['value'] as String?;
     final todayRecord = _todayRecord;
 
     final filteredRecords = records.where((item) {
@@ -199,7 +218,8 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             workMode: _workMode,
             elapsed: _elapsed,
             onSelectMode: (mode) => setState(() => _workMode = mode),
-            onOpenLeave: () => _openLeaveSheet(date: DateTime.now(), type: 'MC'),
+            onOpenLeave: () =>
+                _openLeaveSheet(date: DateTime.now(), type: 'MC'),
             onClockAction: () {
               final clockingOut = widget.clockedIn;
               widget.onClockChange(!clockingOut, workMode: _workMode);
@@ -249,6 +269,44 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             ],
           ),
           const SizedBox(height: 10),
+          if (weekOptions.isNotEmpty) ...[
+            Row(
+              children: [
+                const Text(
+                  'Period',
+                  style: TextStyle(
+                    color: _mute,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: DropdownButton<String>(
+                    key: const Key('attendance-week-filter'),
+                    value: weekValue,
+                    isExpanded: true,
+                    underline: const SizedBox.shrink(),
+                    items: weekOptions.map((option) {
+                      final value = option['value'] as String;
+                      return DropdownMenuItem(
+                        value: value,
+                        child: Text(
+                          option['label'] as String? ?? value,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: (value) {
+                      if (value != null) widget.onWeekChange(value);
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
           SizedBox(
             height: 34,
             child: ListView.separated(
@@ -309,7 +367,8 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                   );
                 },
               ),
-            if (index != filteredRecords.length - 1) const SizedBox(height: 8),
+              if (index != filteredRecords.length - 1)
+                const SizedBox(height: 8),
             ],
         ],
       ),
@@ -1041,7 +1100,9 @@ class _AttendanceRecordCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final statusRaw = (record['status'] as String? ?? 'Unknown').toLowerCase();
     final isMissed =
-        statusRaw == 'missed' || statusRaw == 'missing' || statusRaw == 'absent';
+        statusRaw == 'missed' ||
+        statusRaw == 'missing' ||
+        statusRaw == 'absent';
     final isLeave = statusRaw == 'leave';
     final isPending = statusRaw == 'pending';
 
@@ -1069,7 +1130,10 @@ class _AttendanceRecordCard extends StatelessWidget {
 
     final checkIn = record['check_in'] as String?;
     final checkOut = record['check_out'] as String?;
-    final times = [checkIn, checkOut].whereType<String>().where((s) => s.isNotEmpty).join(' – ');
+    final times = [
+      checkIn,
+      checkOut,
+    ].whereType<String>().where((s) => s.isNotEmpty).join(' – ');
     final workMode = (record['work_mode'] as String? ?? '').trim();
     final dayOffType = (record['day_off_type'] as String? ?? '').trim();
     final note = (record['note'] as String? ?? '').trim();
@@ -1093,7 +1157,9 @@ class _AttendanceRecordCard extends StatelessWidget {
         ? '—'
         : (worked.isNotEmpty
               ? worked
-              : (checkIn != null && checkIn.isNotEmpty && (checkOut == null || checkOut.isEmpty)
+              : (checkIn != null &&
+                        checkIn.isNotEmpty &&
+                        (checkOut == null || checkOut.isEmpty)
                     ? 'Live'
                     : '—'));
 
@@ -1103,7 +1169,9 @@ class _AttendanceRecordCard extends StatelessWidget {
         color: _card,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: expanded ? _blue.withValues(alpha: 0.6) : _line.withValues(alpha: 0.7),
+          color: expanded
+              ? _blue.withValues(alpha: 0.6)
+              : _line.withValues(alpha: 0.7),
         ),
         boxShadow: _depthCard,
       ),

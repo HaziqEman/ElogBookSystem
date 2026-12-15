@@ -182,7 +182,8 @@ class MobileApi {
   Future<JsonMap> deleteCalendarPin({required String date}) =>
       _request('DELETE', 'calendar/pin', body: {'date': date});
 
-  Future<JsonMap> attendance() => _request('GET', 'attendance');
+  Future<JsonMap> attendance({String week = 'recent'}) =>
+      _request('GET', 'attendance', query: {'week': week});
 
   Future<JsonMap> tasks() => _request('GET', 'tasks');
 

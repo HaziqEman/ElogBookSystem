@@ -215,6 +215,8 @@ class MobileStudentController extends Controller
                 'missing' => $data['missingCount'],
             ],
             'history_label' => $data['historyLabel'],
+            'selected_week' => $data['selectedWeek'],
+            'week_options' => $data['weekOptions'],
             'records' => $data['records']->map(fn (Attendance $record) => $this->attendancePayload($record)),
         ]);
     }
