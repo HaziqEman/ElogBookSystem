@@ -993,6 +993,46 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('attendance refreshes latest records when its tab is opened', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final api = _FakeMobileApi();
+    await tester.pumpWidget(_appWithShell(api));
+    await tester.pumpAndSettle();
+    expect(api.attendanceCalls, 1);
+
+    api.attendanceResponse = {
+      'summary': {
+        'month_present': 1,
+        'month_leave': 0,
+        'month_missing': 0,
+        'month_minutes': 480,
+      },
+      'records': [
+        {
+          'date': '2026-12-14',
+          'status': 'Present',
+          'work_mode': 'Workplace',
+          'check_in': '09:00',
+          'check_out': '17:00',
+          'worked': '8h',
+        },
+      ],
+    };
+
+    await tester.tap(find.byKey(const Key('dock-attendance')));
+    await tester.pumpAndSettle();
+
+    expect(api.attendanceCalls, 2);
+    expect(find.text('2026-12-14'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('attendance renders medical leave hero card when today is MC', (
     tester,
   ) async {
@@ -2260,6 +2300,7 @@ class _FakeMobileApi extends MobileApi {
     'summary': {'present': 0, 'late': 0, 'absent': 0},
     'records': <JsonMap>[],
   };
+  int attendanceCalls = 0;
 
   @override
   Future<JsonMap?> restoreSession() async => null;
@@ -2306,7 +2347,10 @@ class _FakeMobileApi extends MobileApi {
   }
 
   @override
-  Future<JsonMap> attendance() async => attendanceResponse;
+  Future<JsonMap> attendance() async {
+    attendanceCalls++;
+    return attendanceResponse;
+  }
 
   @override
   Future<JsonMap> calendar(DateTime month) async {
