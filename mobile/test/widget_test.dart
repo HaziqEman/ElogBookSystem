@@ -1005,6 +1005,7 @@ void main() {
     await tester.pumpWidget(_appWithShell(api));
     await tester.pumpAndSettle();
     expect(api.attendanceCalls, 1);
+    expect(api.attendanceWeeks.single, 'recent');
 
     api.attendanceResponse = {
       'summary': {
@@ -1013,6 +1014,11 @@ void main() {
         'month_missing': 0,
         'month_minutes': 480,
       },
+      'selected_week': 'recent',
+      'week_options': [
+        {'value': 'recent', 'label': 'Recent 60 days'},
+        {'value': '1', 'label': 'Week 1'},
+      ],
       'records': [
         {
           'date': '2026-12-14',
@@ -1030,6 +1036,13 @@ void main() {
 
     expect(api.attendanceCalls, 2);
     expect(find.text('2026-12-14'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('attendance-week-filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Week 1').last);
+    await tester.pumpAndSettle();
+
+    expect(api.attendanceWeeks.last, '1');
     expect(tester.takeException(), isNull);
   });
 
@@ -2301,6 +2314,7 @@ class _FakeMobileApi extends MobileApi {
     'records': <JsonMap>[],
   };
   int attendanceCalls = 0;
+  final List<String> attendanceWeeks = [];
 
   @override
   Future<JsonMap?> restoreSession() async => null;
@@ -2347,9 +2361,10 @@ class _FakeMobileApi extends MobileApi {
   }
 
   @override
-  Future<JsonMap> attendance() async {
+  Future<JsonMap> attendance({String week = 'recent'}) async {
     attendanceCalls++;
-    return attendanceResponse;
+    attendanceWeeks.add(week);
+    return {...attendanceResponse, 'selected_week': week};
   }
 
   @override
