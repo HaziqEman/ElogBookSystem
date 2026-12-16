@@ -26,6 +26,13 @@ class UpdateStudentRequest extends FormRequest
             'university_id' => 'nullable|integer|exists:universities,university_id',
             'department' => 'nullable|string|max:255',
             'organization_address' => 'nullable|string|max:500',
+            'company_name' => 'nullable|string|max:255',
+            'company_phone' => 'nullable|string|max:50',
+            'company_email' => 'nullable|email|max:255',
+            'company_supervisor_name' => 'nullable|string|max:255',
+            'company_supervisor_position' => 'nullable|string|max:255',
+            'company_supervisor_phone' => 'nullable|string|max:50',
+            'company_supervisor_email' => 'nullable|email|max:255',
         ], $this->internshipRules());
     }
 

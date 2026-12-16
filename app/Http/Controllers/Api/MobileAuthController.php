@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Lecturer;
 use App\Models\Student;
+use App\Models\Supervisor;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -60,6 +61,14 @@ class MobileAuthController extends Controller
             'phone_no' => ['nullable', 'string', 'max:50'],
             'course' => ['nullable', 'string', 'max:255'],
             'lecturer_id' => ['nullable', 'integer', 'exists:lecturers,lecturer_id'],
+            'company_name' => ['required', 'string', 'max:255'],
+            'organization_address' => ['required', 'string', 'max:500'],
+            'company_phone' => ['required', 'string', 'max:50'],
+            'company_email' => ['required', 'email', 'max:255'],
+            'company_supervisor_name' => ['nullable', 'string', 'max:255'],
+            'company_supervisor_position' => ['nullable', 'string', 'max:255'],
+            'company_supervisor_phone' => ['nullable', 'string', 'max:50'],
+            'company_supervisor_email' => ['nullable', 'email', 'max:255'],
         ]);
 
         $email = strtolower(trim($data['email']));
@@ -84,8 +93,13 @@ class MobileAuthController extends Controller
 
         $phoneNo = trim((string) ($data['phone_no'] ?? ''));
         $course = trim((string) ($data['course'] ?? ''));
+        $optionalTrim = fn (mixed $value): ?string => ($v = trim((string) ($value ?? ''))) !== '' ? $v : null;
+        $svoEmail = $optionalTrim($data['company_supervisor_email'] ?? null);
+        $supervisorId = $svoEmail !== null
+            ? Supervisor::whereRaw('lower(email) = ?', [strtolower($svoEmail)])->value('supervisor_id')
+            : null;
 
-        $student = Student::create([
+        $attributes = [
             'name' => trim($data['name']),
             'email' => $email,
             'password' => Hash::make($data['password']),
@@ -93,7 +107,23 @@ class MobileAuthController extends Controller
             'phone_no' => $phoneNo !== '' ? $phoneNo : 'N/A',
             'course' => $course !== '' ? $course : 'Unknown',
             'lecturer_id' => (int) $lecturerId,
-        ]);
+            'supervisor_id' => $supervisorId ? (int) $supervisorId : null,
+            'organization_address' => trim((string) $data['organization_address']),
+        ];
+
+        if (Schema::hasColumn('students', 'company_name')) {
+            $attributes += [
+                'company_name' => trim((string) $data['company_name']),
+                'company_phone' => trim((string) $data['company_phone']),
+                'company_email' => strtolower(trim((string) $data['company_email'])),
+                'company_supervisor_name' => $optionalTrim($data['company_supervisor_name'] ?? null),
+                'company_supervisor_position' => $optionalTrim($data['company_supervisor_position'] ?? null),
+                'company_supervisor_phone' => $optionalTrim($data['company_supervisor_phone'] ?? null),
+                'company_supervisor_email' => $svoEmail !== null ? strtolower($svoEmail) : null,
+            ];
+        }
+
+        $student = Student::create($attributes);
 
         $token = $student->createToken('mobile', ['mobile'])->plainTextToken;
 
@@ -154,6 +184,14 @@ class MobileAuthController extends Controller
             'lecturer' => $student->lecturer?->name,
             'supervisor' => $student->supervisor?->name,
             'university' => $student->university?->name,
+            'company_name' => $student->company_name,
+            'organization_address' => $student->organization_address,
+            'company_phone' => $student->company_phone,
+            'company_email' => $student->company_email,
+            'company_supervisor_name' => $student->company_supervisor_name,
+            'company_supervisor_position' => $student->company_supervisor_position,
+            'company_supervisor_phone' => $student->company_supervisor_phone,
+            'company_supervisor_email' => $student->company_supervisor_email,
         ];
     }
 }

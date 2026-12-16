@@ -244,7 +244,17 @@ class MobileStudentController extends Controller
         $participant = $chat->participant($conversation, 'student');
         abort_unless($participant !== null, 403);
 
-        $history = $chat->initialHistory($conversation, $participant);
+        $before = null;
+        if ($request->filled('before')) {
+            $validated = $request->validate([
+                'before' => ['integer', 'min:1'],
+            ]);
+            $before = (int) $validated['before'];
+        }
+
+        $history = $before !== null
+            ? $chat->olderHistory($conversation, $participant, $before)
+            : $chat->initialHistory($conversation, $participant);
 
         return response()->json([
             'conversation_id' => (int) $conversation->conversation_id,
@@ -254,6 +264,7 @@ class MobileStudentController extends Controller
             ],
             'messages' => $history['messages']->map(fn ($message) => $message->toChatPayload()),
             'has_more' => $history['has_more'],
+            'oldest_id' => $history['messages']->first()?->message_id,
         ]);
     }
 

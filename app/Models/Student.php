@@ -18,6 +18,15 @@ use Laravel\Sanctum\HasApiTokens;
  * @property string $email
  * @property string $phone_no
  * @property string $course
+ * @property string|null $organization_address
+ * @property string|null $department
+ * @property string|null $company_name
+ * @property string|null $company_phone
+ * @property string|null $company_email
+ * @property string|null $company_supervisor_name
+ * @property string|null $company_supervisor_position
+ * @property string|null $company_supervisor_phone
+ * @property string|null $company_supervisor_email
  * @property string|null $internship_role
  * @property Carbon|null $internship_start
  * @property int|null $internship_weeks
@@ -45,6 +54,13 @@ class Student extends Authenticatable
         'university_id',
         'organization_address',
         'department',
+        'company_name',
+        'company_phone',
+        'company_email',
+        'company_supervisor_name',
+        'company_supervisor_position',
+        'company_supervisor_phone',
+        'company_supervisor_email',
         'internship_role',
         'internship_start',
         'internship_weeks',

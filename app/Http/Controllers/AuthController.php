@@ -117,6 +117,14 @@ class AuthController extends Controller
             $rules['phone_no'] = 'nullable|string|max:50';
             $rules['course'] = 'nullable|string|max:255';
             $rules['lecturer_id'] = 'nullable|integer|exists:lecturers,lecturer_id';
+            $rules['company_name'] = 'required|string|max:255';
+            $rules['organization_address'] = 'required|string|max:500';
+            $rules['company_phone'] = 'required|string|max:50';
+            $rules['company_email'] = 'required|email|max:255';
+            $rules['company_supervisor_name'] = 'nullable|string|max:255';
+            $rules['company_supervisor_position'] = 'nullable|string|max:255';
+            $rules['company_supervisor_phone'] = 'nullable|string|max:50';
+            $rules['company_supervisor_email'] = 'nullable|email|max:255';
         }
 
         $data = $request->validate($rules);
@@ -152,7 +160,13 @@ class AuthController extends Controller
                     ]);
                 }
 
-                $model = Student::create([
+                $trimmedOrNull = fn (?string $value): ?string => ($v = trim((string) $value)) !== '' ? $v : null;
+                $svoEmail = $trimmedOrNull($data['company_supervisor_email'] ?? null);
+                $supervisorId = $svoEmail !== null
+                    ? Supervisor::whereRaw('lower(email) = ?', [strtolower($svoEmail)])->value('supervisor_id')
+                    : null;
+
+                $attributes = [
                     'name' => $data['name'],
                     'email' => $data['email'],
                     'password' => $password,
@@ -160,7 +174,23 @@ class AuthController extends Controller
                     'phone_no' => $data['phone_no'] ?? 'N/A',
                     'course' => $data['course'] ?? 'Unknown',
                     'lecturer_id' => $lecturerId,
-                ]);
+                    'supervisor_id' => $supervisorId ? (int) $supervisorId : null,
+                    'organization_address' => trim((string) $data['organization_address']),
+                ];
+
+                if (Schema::hasColumn('students', 'company_name')) {
+                    $attributes += [
+                        'company_name' => trim((string) $data['company_name']),
+                        'company_phone' => trim((string) $data['company_phone']),
+                        'company_email' => strtolower(trim((string) $data['company_email'])),
+                        'company_supervisor_name' => $trimmedOrNull($data['company_supervisor_name'] ?? null),
+                        'company_supervisor_position' => $trimmedOrNull($data['company_supervisor_position'] ?? null),
+                        'company_supervisor_phone' => $trimmedOrNull($data['company_supervisor_phone'] ?? null),
+                        'company_supervisor_email' => $svoEmail !== null ? strtolower($svoEmail) : null,
+                    ];
+                }
+
+                $model = Student::create($attributes);
                 Auth::guard('student')->login($model);
                 $request->session()->regenerate();
 

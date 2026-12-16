@@ -189,6 +189,46 @@ class MobileApiTest extends TestCase
         $this->assertDatabaseCount('messages', 1);
     }
 
+    public function test_mobile_messages_paginates_older_history_with_before_cursor(): void
+    {
+        $student = $this->createStudent();
+        $token = $student->createToken('mobile', ['mobile'])->plainTextToken;
+
+        $firstLoad = $this->withToken($token)
+            ->getJson('/api/mobile/messages/lecturer')
+            ->assertOk();
+        $conversationId = (int) $firstLoad->json('conversation_id');
+        $conversation = \App\Models\Conversation::findOrFail($conversationId);
+
+        for ($i = 1; $i <= 35; $i++) {
+            $conversation->messages()->create([
+                'sender_type' => \App\Models\Student::class,
+                'sender_id' => $student->student_id,
+                'message' => "Message {$i}",
+                'type' => 'text',
+            ]);
+        }
+
+        $latest = $this->withToken($token)
+            ->getJson('/api/mobile/messages/lecturer')
+            ->assertOk()
+            ->assertJsonPath('has_more', true)
+            ->assertJsonCount(30, 'messages');
+
+        $oldestId = (int) $latest->json('oldest_id');
+        $this->assertSame('Message 6', $latest->json('messages.0.message'));
+        $this->assertSame('Message 35', $latest->json('messages.29.message'));
+
+        $older = $this->withToken($token)
+            ->getJson("/api/mobile/messages/lecturer?before={$oldestId}")
+            ->assertOk()
+            ->assertJsonPath('has_more', false)
+            ->assertJsonCount(5, 'messages');
+
+        $this->assertSame('Message 1', $older->json('messages.0.message'));
+        $this->assertSame('Message 5', $older->json('messages.4.message'));
+    }
+
     public function test_mobile_clock_in_saves_and_returns_on_site_location_and_skips_location_for_home(): void
     {
         Http::fake([
@@ -380,6 +420,16 @@ class MobileApiTest extends TestCase
             ->assertJsonPath('lecturers.0.id', $lecturer->lecturer_id)
             ->assertJsonPath('lecturers.0.name', 'Dr. Aina Rahman');
 
+        $this->postJson('/api/mobile/register', [
+            'name' => 'Missing Workplace',
+            'email' => 'missing-workplace@example.test',
+            'password' => 'Secret123',
+            'password_confirmation' => 'Secret123',
+            'matric_no' => '2025110599',
+            'lecturer_id' => $lecturer->lecturer_id,
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors(['company_name', 'organization_address', 'company_phone', 'company_email']);
+
         $registerRes = $this->postJson('/api/mobile/register', [
             'name' => 'Nurul Izzah Azman',
             'email' => 'Izzah@Example.Test',
@@ -389,11 +439,47 @@ class MobileApiTest extends TestCase
             'phone_no' => '0123456789',
             'course' => 'Computer Science',
             'lecturer_id' => $lecturer->lecturer_id,
+            'company_name' => 'Petronas Digital Sdn Bhd',
+            'organization_address' => 'Tower 1, KLCC, 50088 Kuala Lumpur',
+            'company_phone' => '03-8888 1234',
+            'company_email' => 'internship@petronas.test',
+            'company_supervisor_name' => 'Encik Farid Hakim',
+            'company_supervisor_position' => 'Tech Lead',
+            'company_supervisor_phone' => '019-234 5678',
+            'company_supervisor_email' => 'farid@petronas.test',
         ])->assertCreated()
-            ->assertJsonStructure(['token', 'student' => ['id', 'name', 'email', 'matric_no', 'course']])
+            ->assertJsonStructure([
+                'token',
+                'student' => [
+                    'id',
+                    'name',
+                    'email',
+                    'matric_no',
+                    'course',
+                    'company_name',
+                    'organization_address',
+                    'company_phone',
+                    'company_email',
+                ],
+            ])
             ->assertJsonPath('student.name', 'Nurul Izzah Azman')
             ->assertJsonPath('student.email', 'izzah@example.test')
-            ->assertJsonPath('student.lecturer', 'Dr. Aina Rahman');
+            ->assertJsonPath('student.lecturer', 'Dr. Aina Rahman')
+            ->assertJsonPath('student.company_name', 'Petronas Digital Sdn Bhd')
+            ->assertJsonPath('student.company_email', 'internship@petronas.test')
+            ->assertJsonPath('student.company_supervisor_name', 'Encik Farid Hakim');
+
+        $this->assertDatabaseHas('students', [
+            'email' => 'izzah@example.test',
+            'company_name' => 'Petronas Digital Sdn Bhd',
+            'organization_address' => 'Tower 1, KLCC, 50088 Kuala Lumpur',
+            'company_phone' => '03-8888 1234',
+            'company_email' => 'internship@petronas.test',
+            'company_supervisor_name' => 'Encik Farid Hakim',
+            'company_supervisor_position' => 'Tech Lead',
+            'company_supervisor_phone' => '019-234 5678',
+            'company_supervisor_email' => 'farid@petronas.test',
+        ]);
 
         $this->withToken($registerRes->json('token'))
             ->getJson('/api/mobile/me')
@@ -414,6 +500,10 @@ class MobileApiTest extends TestCase
             'password' => 'Secret123',
             'password_confirmation' => 'Secret123',
             'matric_no' => '2025110502',
+            'company_name' => 'Petronas Digital Sdn Bhd',
+            'organization_address' => 'Tower 1, KLCC',
+            'company_phone' => '03-8888 1234',
+            'company_email' => 'hr@petronas.test',
         ])->assertStatus(422)
             ->assertJsonPath('errors.email.0', 'This email is already used by another account.');
 
@@ -423,6 +513,10 @@ class MobileApiTest extends TestCase
             'password' => 'Secret123',
             'password_confirmation' => 'Secret123',
             'matric_no' => '2025110503',
+            'company_name' => 'Petronas Digital Sdn Bhd',
+            'organization_address' => 'Tower 1, KLCC',
+            'company_phone' => '03-8888 1234',
+            'company_email' => 'hr@petronas.test',
         ])->assertStatus(422)
             ->assertJsonPath('errors.email.0', 'This email is already used by another account.');
     }

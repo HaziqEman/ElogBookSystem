@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart' show XFile;
@@ -167,7 +168,7 @@ class _MessagesScreenState extends State<MessagesScreen>
   String? _replyQuote;
   bool _attachmentTrayOpen = false;
   bool _sendingAttachment = false;
-  bool _showJumpToLatest = false;
+  final ValueNotifier<bool> _showJumpToLatest = ValueNotifier<bool>(false);
   bool _pinnedToBottom = true;
   bool _userDragging = false;
   bool _wasKeyboardOpen = false;
@@ -177,8 +178,15 @@ class _MessagesScreenState extends State<MessagesScreen>
   bool _polling = false;
   bool _appVisible = true;
   bool _loading = true;
+  bool _hasMoreOlder = false;
+  bool _loadingOlder = false;
   Object? _error;
-  final Map<int, ({int id, String partnerName, List<_ChatMessage> messages})>
+  List<_ChatMessage>? _groupedSource;
+  Map<String, List<_ChatRenderItem>> _cachedGroupedRenderItems = const {};
+  final Map<
+    int,
+    ({int id, String partnerName, List<_ChatMessage> messages, bool hasMore})
+  >
   _conversationCache = {};
 
   @override
@@ -188,6 +196,7 @@ class _MessagesScreenState extends State<MessagesScreen>
     WidgetsBinding.instance.removeObserver(this);
     _messageFocusNode.removeListener(_onMessageFocusChanged);
     _messageScrollController.removeListener(_onMessageScroll);
+    _showJumpToLatest.dispose();
     _controller.dispose();
     _messageFocusNode.dispose();
     _messageScrollController.dispose();
@@ -278,13 +287,15 @@ class _MessagesScreenState extends State<MessagesScreen>
   Future<void> _loadConversation(int contact) async {
     final cached = _conversationCache[contact];
     _pinnedToBottom = true;
-    _showJumpToLatest = false;
+    _showJumpToLatest.value = false;
+    _loadingOlder = false;
     if (cached != null) {
       setState(() {
         _activeContact = contact;
         _conversationId = cached.id;
         _partnerName = cached.partnerName;
         _messages = List<_ChatMessage>.from(cached.messages);
+        _hasMoreOlder = cached.hasMore;
         _loading = false;
         _error = null;
       });
@@ -293,6 +304,7 @@ class _MessagesScreenState extends State<MessagesScreen>
       setState(() {
         _activeContact = contact;
         _loading = true;
+        _hasMoreOlder = false;
         _error = null;
         _conversationId = null;
         _messages = [];
@@ -305,13 +317,22 @@ class _MessagesScreenState extends State<MessagesScreen>
       final id = conversation['conversation_id'] as int;
       final partner = Map<String, dynamic>.from(conversation['partner'] as Map);
       final partnerName = partner['name'] as String? ?? role;
-      final serverMessages = (conversation['messages'] as List<dynamic>)
+      final serverHasMore = conversation['has_more'] == true;
+      final rawServer = (conversation['messages'] as List<dynamic>)
           .map(
             (item) => _messageFromJson(Map<String, dynamic>.from(item as Map)),
           )
           .toList();
+      final sameCachedConversation = cached != null && cached.id == id;
+      final cachedServer = sameCachedConversation
+          ? cached.messages.where((m) => !m.pending).toList()
+          : const <_ChatMessage>[];
+      final mergedServer = _mergeServerMessages(cachedServer, rawServer);
+      final preservedOlder =
+          mergedServer.length > rawServer.length && sameCachedConversation;
+      final hasMore = preservedOlder ? cached.hasMore : serverHasMore;
       final messages = _preserveLocalBytes(
-        serverMessages,
+        mergedServer,
         cached?.messages ?? (_activeContact == contact ? _messages : const []),
       );
       final pending = await widget.api.pendingMessages(id);
@@ -343,12 +364,14 @@ class _MessagesScreenState extends State<MessagesScreen>
         id: id,
         partnerName: partnerName,
         messages: List<_ChatMessage>.from(messages),
+        hasMore: hasMore,
       );
       if (!mounted || _activeContact != contact) return;
       setState(() {
         _conversationId = id;
         _partnerName = partnerName;
         _messages = messages;
+        _hasMoreOlder = hasMore;
         _loading = false;
         _error = null;
       });
@@ -425,6 +448,105 @@ class _MessagesScreenState extends State<MessagesScreen>
     return false;
   }
 
+  List<_ChatMessage> _mergeServerMessages(
+    List<_ChatMessage> existingServer,
+    List<_ChatMessage> latestWindow,
+  ) {
+    if (existingServer.isEmpty) return latestWindow;
+    if (latestWindow.isEmpty) return existingServer;
+    int? minLatestId;
+    for (final msg in latestWindow) {
+      final id = msg.serverId;
+      if (id == null) continue;
+      if (minLatestId == null || id < minLatestId) minLatestId = id;
+    }
+    if (minLatestId == null) return latestWindow;
+    final olderPrefix = existingServer
+        .where((m) => m.serverId != null && m.serverId! < minLatestId!)
+        .toList();
+    if (olderPrefix.isEmpty) return latestWindow;
+    return [...olderPrefix, ...latestWindow];
+  }
+
+  Future<void> _loadOlderMessages() async {
+    if (_loadingOlder ||
+        !_hasMoreOlder ||
+        _loading ||
+        _conversationId == null) {
+      return;
+    }
+    int? oldestId;
+    for (final msg in _messages) {
+      if (msg.pending || msg.serverId == null) continue;
+      if (oldestId == null || msg.serverId! < oldestId) {
+        oldestId = msg.serverId;
+      }
+    }
+    if (oldestId == null) return;
+
+    final contact = _activeContact;
+    final conversationId = _conversationId;
+    final role = contact == 0 ? 'lecturer' : 'supervisor';
+    setState(() => _loadingOlder = true);
+    try {
+      final response = await widget.api.conversation(role, before: oldestId);
+      if (!mounted ||
+          _activeContact != contact ||
+          _conversationId != conversationId) {
+        return;
+      }
+      final olderRaw = (response['messages'] as List<dynamic>)
+          .map(
+            (item) => _messageFromJson(Map<String, dynamic>.from(item as Map)),
+          )
+          .toList();
+      final hasMore = response['has_more'] == true;
+      final existingIds = _messages
+          .map((m) => m.serverId)
+          .whereType<int>()
+          .toSet();
+      final uniqueOlder = olderRaw
+          .where((m) => m.serverId == null || !existingIds.contains(m.serverId))
+          .toList();
+
+      final hasClients = _messageScrollController.hasClients;
+      final oldOffset = hasClients ? _messageScrollController.offset : 0.0;
+      final oldMaxExtent = hasClients
+          ? _messageScrollController.position.maxScrollExtent
+          : 0.0;
+
+      final updatedMessages = [...uniqueOlder, ..._messages];
+      _conversationCache[contact] = (
+        id: conversationId!,
+        partnerName: _partnerName,
+        messages: List<_ChatMessage>.from(updatedMessages),
+        hasMore: hasMore,
+      );
+      setState(() {
+        _messages = updatedMessages;
+        _hasMoreOlder = hasMore;
+        _loadingOlder = false;
+      });
+
+      if (hasClients && uniqueOlder.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_messageScrollController.hasClients) return;
+          final pos = _messageScrollController.position;
+          final delta = pos.maxScrollExtent - oldMaxExtent;
+          if (delta > 0) {
+            _messageScrollController.jumpTo(
+              (oldOffset + delta).clamp(0.0, pos.maxScrollExtent).toDouble(),
+            );
+          }
+        });
+      }
+    } catch (_) {
+      if (mounted && _activeContact == contact) {
+        setState(() => _loadingOlder = false);
+      }
+    }
+  }
+
   Future<void> _pollActiveConversation({bool forceJumpToBottom = false}) async {
     if (!mounted ||
         !widget.isActive ||
@@ -443,17 +565,28 @@ class _MessagesScreenState extends State<MessagesScreen>
       final id = conversation['conversation_id'] as int;
       final partner = Map<String, dynamic>.from(conversation['partner'] as Map);
       final partnerName = partner['name'] as String? ?? role;
+      final serverHasMore = conversation['has_more'] == true;
       final rawServer = (conversation['messages'] as List<dynamic>)
           .map(
             (item) => _messageFromJson(Map<String, dynamic>.from(item as Map)),
           )
           .toList();
-      final nextServer = _preserveLocalBytes(rawServer, _messages);
       final previousServer = _messages.where((m) => !m.pending).toList();
-      final changed = _messagesListChanged(previousServer, nextServer);
+      final mergedServer = id == _conversationId
+          ? _mergeServerMessages(previousServer, rawServer)
+          : rawServer;
+      final nextServer = _preserveLocalBytes(mergedServer, _messages);
+      final changed =
+          id != _conversationId ||
+          _messagesListChanged(previousServer, nextServer);
       final prevIncomingCount = previousServer.where((m) => !m.fromMe).length;
       final nextIncomingCount = nextServer.where((m) => !m.fromMe).length;
-      final hasNewIncoming = nextIncomingCount > prevIncomingCount || id != _conversationId;
+      final hasNewIncoming =
+          nextIncomingCount > prevIncomingCount || id != _conversationId;
+      final nextHasMore =
+          id == _conversationId && mergedServer.length > rawServer.length
+          ? _hasMoreOlder
+          : serverHasMore;
 
       if (changed) {
         final pendingMsgs = _messages.where((m) => m.pending).toList();
@@ -462,11 +595,13 @@ class _MessagesScreenState extends State<MessagesScreen>
           id: id,
           partnerName: partnerName,
           messages: List<_ChatMessage>.from(merged),
+          hasMore: nextHasMore,
         );
         setState(() {
           _conversationId = id;
           _partnerName = partnerName;
           _messages = merged;
+          _hasMoreOlder = nextHasMore;
         });
         if (forceJumpToBottom) {
           _jumpMessagesToBottom();
@@ -649,7 +784,8 @@ class _MessagesScreenState extends State<MessagesScreen>
       'reply_quote': _replyQuote,
     };
     setState(() {
-      _messages.add(
+      _messages = [
+        ..._messages,
         _ChatMessage(
           clientId: pending['client_message_id'] as String,
           text: text,
@@ -659,13 +795,14 @@ class _MessagesScreenState extends State<MessagesScreen>
           dateGroup: 'Today',
           replyQuote: _replyQuote,
         ),
-      );
+      ];
       _controller.clear();
       _replyQuote = null;
       _conversationCache[_activeContact] = (
         id: conversationId,
         partnerName: _partnerName,
         messages: List<_ChatMessage>.from(_messages),
+        hasMore: _hasMoreOlder,
       );
     });
     _scrollMessagesToBottom();
@@ -687,7 +824,7 @@ class _MessagesScreenState extends State<MessagesScreen>
 
   void _jumpMessagesToBottom() {
     _pinnedToBottom = true;
-    _showJumpToLatest = false;
+    _showJumpToLatest.value = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_messageScrollController.hasClients) return;
       final target = _messageScrollController.position.maxScrollExtent;
@@ -735,9 +872,7 @@ class _MessagesScreenState extends State<MessagesScreen>
       } else {
         _messageScrollController.jumpTo(target);
       }
-      if (_showJumpToLatest) {
-        setState(() => _showJumpToLatest = false);
-      }
+      _showJumpToLatest.value = false;
     });
   }
 
@@ -750,17 +885,21 @@ class _MessagesScreenState extends State<MessagesScreen>
       _pinnedToBottom = distance <= 16;
     }
     final show = !_pinnedToBottom && distance > 90;
-    if (show != _showJumpToLatest && mounted) {
-      setState(() => _showJumpToLatest = show);
+    if (show != _showJumpToLatest.value) {
+      _showJumpToLatest.value = show;
+    }
+    if (_messageScrollController.offset <= 220 &&
+        _hasMoreOlder &&
+        !_loadingOlder &&
+        !_loading) {
+      unawaited(_loadOlderMessages());
     }
   }
 
   void _jumpToLatest({bool animate = true}) {
     if (!_messageScrollController.hasClients) return;
     _pinnedToBottom = true;
-    if (_showJumpToLatest) {
-      setState(() => _showJumpToLatest = false);
-    }
+    _showJumpToLatest.value = false;
     final target = _messageScrollController.position.maxScrollExtent;
     if (animate) {
       _messageScrollController.animateTo(
@@ -779,12 +918,26 @@ class _MessagesScreenState extends State<MessagesScreen>
     _messageFocusNode.requestFocus();
   }
 
-  Map<String, List<_ChatMessage>> _groupMessages() {
+  Map<String, List<_ChatRenderItem>> _groupedRenderItems() {
+    if (identical(_groupedSource, _messages)) {
+      return _cachedGroupedRenderItems;
+    }
     final groups = <String, List<_ChatMessage>>{};
     for (final message in _messages) {
       groups.putIfAbsent(message.dateGroup, () => []).add(message);
     }
-    return groups;
+    final entries = groups.entries.toList();
+    final rendered = <String, List<_ChatRenderItem>>{};
+    for (var i = 0; i < entries.length; i++) {
+      final entry = entries[i];
+      rendered[entry.key] = _buildRenderItems(
+        entry.value,
+        isLastDateGroup: i == entries.length - 1,
+      );
+    }
+    _groupedSource = _messages;
+    _cachedGroupedRenderItems = rendered;
+    return rendered;
   }
 
   String get _activePartnerName {
@@ -910,8 +1063,9 @@ class _MessagesScreenState extends State<MessagesScreen>
 
     setState(() {
       _sendingAttachment = true;
+      final nextMessages = List<_ChatMessage>.from(_messages);
       for (final entry in staged) {
-        _messages.add(
+        nextMessages.add(
           _ChatMessage(
             clientId: entry.clientId,
             text: entry.item.caption.trim(),
@@ -929,11 +1083,13 @@ class _MessagesScreenState extends State<MessagesScreen>
           ),
         );
       }
+      _messages = nextMessages;
       _replyQuote = null;
       _conversationCache[_activeContact] = (
         id: conversationId,
         partnerName: _partnerName,
         messages: List<_ChatMessage>.from(_messages),
+        hasMore: _hasMoreOlder,
       );
     });
     _scrollMessagesToBottom();
@@ -965,26 +1121,31 @@ class _MessagesScreenState extends State<MessagesScreen>
             );
           }
           setState(() {
-            final idx = _messages.indexWhere(
+            final nextMessages = List<_ChatMessage>.from(_messages);
+            final idx = nextMessages.indexWhere(
               (m) => m.clientId == entry.clientId,
             );
             if (idx >= 0) {
-              _messages[idx] = sentMsg;
+              nextMessages[idx] = sentMsg;
             } else {
-              _messages.add(sentMsg);
+              nextMessages.add(sentMsg);
             }
+            _messages = nextMessages;
             if (_conversationId == conversationId) {
               _conversationCache[_activeContact] = (
                 id: conversationId,
                 partnerName: _partnerName,
                 messages: List<_ChatMessage>.from(_messages),
+                hasMore: _hasMoreOlder,
               );
             }
           });
         } catch (error) {
           if (!mounted) return;
           setState(() {
-            _messages.removeWhere((m) => m.clientId == entry.clientId);
+            _messages = _messages
+                .where((m) => m.clientId != entry.clientId)
+                .toList();
           });
           showAppFeedbackSnackBar(
             context,
@@ -1113,17 +1274,22 @@ class _MessagesScreenState extends State<MessagesScreen>
         message,
       ).copyWith(pending: false, replyQuote: pending['reply_quote'] as String?);
       setState(() {
-        final idx = _messages.indexWhere((item) => item.clientId == clientId);
+        final nextMessages = List<_ChatMessage>.from(_messages);
+        final idx = nextMessages.indexWhere(
+          (item) => item.clientId == clientId,
+        );
         if (idx >= 0) {
-          _messages[idx] = sentMessage;
+          nextMessages[idx] = sentMessage;
         } else {
-          _messages.add(sentMessage);
+          nextMessages.add(sentMessage);
         }
+        _messages = nextMessages;
         if (_conversationId == conversationId) {
           _conversationCache[_activeContact] = (
             id: conversationId,
             partnerName: _partnerName,
             messages: List<_ChatMessage>.from(_messages),
+            hasMore: _hasMoreOlder,
           );
         }
       });
@@ -1143,6 +1309,7 @@ class _MessagesScreenState extends State<MessagesScreen>
             id: conversationId,
             partnerName: _partnerName,
             messages: List<_ChatMessage>.from(_messages),
+            hasMore: _hasMoreOlder,
           );
         }
       });
@@ -1156,7 +1323,7 @@ class _MessagesScreenState extends State<MessagesScreen>
 
   @override
   Widget build(BuildContext context) {
-    final messageGroups = _groupMessages();
+    final groupedRenderItems = _groupedRenderItems();
     final keyboardOpen =
         widget.headerCollapsed || MediaQuery.viewInsetsOf(context).bottom > 0;
     if (keyboardOpen != _wasKeyboardOpen) {
@@ -1291,13 +1458,66 @@ class _MessagesScreenState extends State<MessagesScreen>
                     child: CustomScrollView(
                       key: ValueKey('messages-thread-$_activeContact'),
                       controller: _messageScrollController,
+                      scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                       keyboardDismissBehavior:
                           ScrollViewKeyboardDismissBehavior.onDrag,
                       physics: const BouncingScrollPhysics(
                         parent: AlwaysScrollableScrollPhysics(),
                       ),
                       slivers: [
-                        for (final entry in messageGroups.entries)
+                        if (_loadingOlder)
+                          const SliverToBoxAdapter(
+                            key: Key('messages-loading-older'),
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(vertical: 12),
+                              child: Center(
+                                child: SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )
+                        else if (_hasMoreOlder)
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 10, bottom: 4),
+                              child: Center(
+                                child: TextButton(
+                                  key: const Key('messages-load-older'),
+                                  onPressed: _loadOlderMessages,
+                                  style: TextButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 6,
+                                    ),
+                                    minimumSize: Size.zero,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    foregroundColor: _blue,
+                                    backgroundColor: Colors.white,
+                                    shape: const StadiumBorder(
+                                      side: BorderSide(
+                                        color: Color(0xFFE5E5EA),
+                                      ),
+                                    ),
+                                  ),
+                                  child: const Text(
+                                    'Load earlier messages',
+                                    style: TextStyle(
+                                      fontFamily: 'InstrumentSans',
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        for (final entry in groupedRenderItems.entries)
                           SliverMainAxisGroup(
                             slivers: [
                               SliverPersistentHeader(
@@ -1309,67 +1529,60 @@ class _MessagesScreenState extends State<MessagesScreen>
                               ),
                               SliverPadding(
                                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-                                sliver: Builder(
-                                  builder: (context) {
-                                    final renderItems = _buildRenderItems(
-                                      entry.value,
-                                      isLastDateGroup:
-                                          entry.key == messageGroups.keys.last,
-                                    );
-                                    return SliverList.builder(
-                                      itemCount: renderItems.length,
-                                      itemBuilder: (context, index) {
-                                        final item = renderItems[index];
-                                        if (item is _PhotoAlbumRenderItem) {
-                                          return _PhotoAlbumBubble(
-                                            key: ValueKey(
-                                              'chat-album-${entry.key}-$index',
-                                            ),
-                                            photos: item.photos,
-                                            fetchBytes:
-                                                widget.api.attachmentBytes,
-                                            isFirstInGroup: item.isFirstInGroup,
-                                            isLastInGroup: item.isLastInGroup,
-                                            showDelivered: item.isLastMine,
-                                            onTapPhoto: (photoIdx) =>
-                                                _openLightbox(
-                                                  item.photos,
-                                                  photoIdx,
-                                                ),
-                                          );
-                                        }
-                                        final single =
-                                            item as _SingleMessageRenderItem;
-                                        final message = single.message;
-                                        return _SwipeReplyMessageBubble(
-                                          key: ValueKey(
-                                            'chat-message-${message.clientId ?? '${entry.key}-$index'}',
-                                          ),
-                                          message: message,
+                                sliver: SliverList.builder(
+                                  itemCount: entry.value.length,
+                                  itemBuilder: (context, index) {
+                                    final item = entry.value[index];
+                                    if (item is _PhotoAlbumRenderItem) {
+                                      final first = item.photos.first;
+                                      return RepaintBoundary(
+                                        key: ValueKey(
+                                          'chat-album-${first.serverId ?? first.clientId ?? '${entry.key}-$index'}',
+                                        ),
+                                        child: _PhotoAlbumBubble(
+                                          photos: item.photos,
                                           fetchBytes:
                                               widget.api.attachmentBytes,
-                                          isFirstInGroup: single.isFirstInGroup,
-                                          isLastInGroup: single.isLastInGroup,
-                                          showDelivered: single.isLastMine,
-                                          onReply: () => _replyTo(message),
-                                          onOpenPhoto:
-                                              message.attachmentType == 'image'
-                                              ? () =>
-                                                    _openLightbox([message], 0)
-                                              : null,
-                                          onOpenDocument:
-                                              (message.attachmentType !=
-                                                      'image' &&
-                                                  ((message.attachmentName ??
-                                                              '')
-                                                          .isNotEmpty ||
-                                                      (message.attachmentUrl ??
-                                                              '')
-                                                          .isNotEmpty))
-                                              ? () => _openDocument(message)
-                                              : null,
-                                        );
-                                      },
+                                          isFirstInGroup: item.isFirstInGroup,
+                                          isLastInGroup: item.isLastInGroup,
+                                          showDelivered: item.isLastMine,
+                                          onTapPhoto: (photoIdx) =>
+                                              _openLightbox(
+                                                item.photos,
+                                                photoIdx,
+                                              ),
+                                        ),
+                                      );
+                                    }
+                                    final single =
+                                        item as _SingleMessageRenderItem;
+                                    final message = single.message;
+                                    return RepaintBoundary(
+                                      key: ValueKey(
+                                        'chat-message-${message.serverId ?? message.clientId ?? '${entry.key}-$index'}',
+                                      ),
+                                      child: _SwipeReplyMessageBubble(
+                                        message: message,
+                                        fetchBytes: widget.api.attachmentBytes,
+                                        isFirstInGroup: single.isFirstInGroup,
+                                        isLastInGroup: single.isLastInGroup,
+                                        showDelivered: single.isLastMine,
+                                        onReply: () => _replyTo(message),
+                                        onOpenPhoto:
+                                            message.attachmentType == 'image'
+                                            ? () => _openLightbox([message], 0)
+                                            : null,
+                                        onOpenDocument:
+                                            (message.attachmentType !=
+                                                    'image' &&
+                                                ((message.attachmentName ?? '')
+                                                        .isNotEmpty ||
+                                                    (message.attachmentUrl ??
+                                                            '')
+                                                        .isNotEmpty))
+                                            ? () => _openDocument(message)
+                                            : null,
+                                      ),
                                     );
                                   },
                                 ),
@@ -1385,57 +1598,56 @@ class _MessagesScreenState extends State<MessagesScreen>
                 Positioned(
                   right: 16,
                   bottom: 8,
-                  child: AnimatedSlide(
-                    offset: _showJumpToLatest
-                        ? Offset.zero
-                        : const Offset(0, 0.25),
-                    duration: const Duration(milliseconds: 220),
-                    child: AnimatedOpacity(
-                      opacity: _showJumpToLatest ? 1 : 0,
-                      duration: const Duration(milliseconds: 180),
-                      child: IgnorePointer(
-                        ignoring: !_showJumpToLatest,
-                        child: Material(
-                          color: Colors.white.withValues(alpha: 0.96),
-                          elevation: 3,
-                          shadowColor: _ink.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(999),
-                          child: InkWell(
-                            key: const Key('messages-jump-latest'),
-                            onTap: _jumpToLatest,
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: _showJumpToLatest,
+                    builder: (context, showJump, child) => AnimatedSlide(
+                      offset: showJump ? Offset.zero : const Offset(0, 0.25),
+                      duration: const Duration(milliseconds: 220),
+                      child: AnimatedOpacity(
+                        opacity: showJump ? 1 : 0,
+                        duration: const Duration(milliseconds: 180),
+                        child: IgnorePointer(ignoring: !showJump, child: child),
+                      ),
+                    ),
+                    child: Material(
+                      color: Colors.white.withValues(alpha: 0.96),
+                      elevation: 3,
+                      shadowColor: _ink.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(999),
+                      child: InkWell(
+                        key: const Key('messages-jump-latest'),
+                        onTap: _jumpToLatest,
+                        borderRadius: BorderRadius.circular(999),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(999),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
+                            border: Border.all(
+                              color: _line.withValues(alpha: 0.7),
+                            ),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 18,
+                                color: _blue,
                               ),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(
-                                  color: _line.withValues(alpha: 0.7),
+                              SizedBox(width: 3),
+                              Text(
+                                'Latest',
+                                style: TextStyle(
+                                  fontFamily: 'InstrumentSans',
+                                  color: _blue,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.keyboard_arrow_down_rounded,
-                                    size: 18,
-                                    color: _blue,
-                                  ),
-                                  SizedBox(width: 3),
-                                  Text(
-                                    'Latest',
-                                    style: TextStyle(
-                                      fontFamily: 'InstrumentSans',
-                                      color: _blue,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                            ],
                           ),
                         ),
                       ),
@@ -1462,25 +1674,21 @@ class _MessagesScreenState extends State<MessagesScreen>
                   quote: _replyQuote!,
                   onDismiss: () => setState(() => _replyQuote = null),
                 ),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(30),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                  child: Container(
-                    padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
-                    decoration: ShapeDecoration(
-                      color: Colors.white.withValues(alpha: 0.94),
-                      shape: StadiumBorder(
-                        side: BorderSide(color: _line.withValues(alpha: 0.8)),
-                      ),
-                      shadows: [
-                        BoxShadow(
-                          color: const Color(0xFF0B1C30).withValues(alpha: 0.1),
-                          blurRadius: 18,
-                          offset: const Offset(0, 6),
-                        ),
-                      ],
+              Container(
+                padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
+                decoration: ShapeDecoration(
+                  color: Colors.white.withValues(alpha: 0.96),
+                  shape: StadiumBorder(
+                    side: BorderSide(color: _line.withValues(alpha: 0.8)),
+                  ),
+                  shadows: [
+                    BoxShadow(
+                      color: const Color(0xFF0B1C30).withValues(alpha: 0.1),
+                      blurRadius: 18,
+                      offset: const Offset(0, 6),
                     ),
+                  ],
+                ),
                     child: Row(
                       children: [
                         IconButton(
@@ -1564,8 +1772,6 @@ class _MessagesScreenState extends State<MessagesScreen>
                         ),
                       ],
                     ),
-                  ),
-                ),
               ),
               AnimatedSize(
                 duration: const Duration(milliseconds: 220),
@@ -1607,32 +1813,28 @@ class _StickyConversationDateDelegate extends SliverPersistentHeaderDelegate {
     bool overlapsContent,
   ) {
     return Center(
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(999),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-            decoration: ShapeDecoration(
-              color: Colors.white.withValues(alpha: 0.92),
-              shape: const StadiumBorder(),
-              shadows: const [
-                BoxShadow(
-                  color: Color(0x0A000000),
-                  blurRadius: 8,
-                  offset: Offset(0, 2),
-                ),
-              ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        decoration: ShapeDecoration(
+          color: Colors.white.withValues(alpha: 0.96),
+          shape: StadiumBorder(
+            side: BorderSide(color: _line.withValues(alpha: 0.55)),
+          ),
+          shadows: const [
+            BoxShadow(
+              color: Color(0x0A000000),
+              blurRadius: 8,
+              offset: Offset(0, 2),
             ),
-            child: Text(
-              title,
-              style: const TextStyle(
-                fontFamily: 'InstrumentSans',
-                color: _mute,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+          ],
+        ),
+        child: Text(
+          title,
+          style: const TextStyle(
+            fontFamily: 'InstrumentSans',
+            color: _mute,
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
           ),
         ),
       ),
@@ -1722,7 +1924,6 @@ class _SwipeReplyMessageBubble extends StatefulWidget {
     required this.onReply,
     this.onOpenPhoto,
     this.onOpenDocument,
-    super.key,
   });
 
   final _ChatMessage message;
@@ -1985,45 +2186,54 @@ class _SwipeReplyMessageBubbleState extends State<_SwipeReplyMessageBubble>
       ),
     );
 
-    return GestureDetector(
+    return RawGestureDetector(
       behavior: HitTestBehavior.translucent,
-      onHorizontalDragStart: (_) {
-        _returnController.stop();
-        final current = _dragOffset.value;
-        _rawDrag = current <= _replyThreshold
-            ? current
-            : _replyThreshold +
-                  appleRubberbandInverse(
-                    current - _replyThreshold,
-                    _rubberbandDim,
-                  );
-        _thresholdReached = current >= _replyThreshold;
+      gestures: <Type, GestureRecognizerFactory>{
+        _ReplySwipeGestureRecognizer:
+            GestureRecognizerFactoryWithHandlers<_ReplySwipeGestureRecognizer>(
+              () => _ReplySwipeGestureRecognizer(),
+              (_ReplySwipeGestureRecognizer instance) {
+                instance
+                  ..onStart = () {
+                    _returnController.stop();
+                    final current = _dragOffset.value;
+                    _rawDrag = current <= _replyThreshold
+                        ? current
+                        : _replyThreshold +
+                              appleRubberbandInverse(
+                                current - _replyThreshold,
+                                _rubberbandDim,
+                              );
+                    _thresholdReached = current >= _replyThreshold;
+                  }
+                  ..onUpdate = (dx) {
+                    if (dx <= 0 && _rawDrag == 0) return;
+                    _rawDrag = (_rawDrag + dx).clamp(0.0, 180.0);
+                    final next = _rawDrag <= _replyThreshold
+                        ? _rawDrag
+                        : _replyThreshold +
+                              appleRubberband(
+                                _rawDrag - _replyThreshold,
+                                _rubberbandDim,
+                              );
+                    if (next >= _replyThreshold && !_thresholdReached) {
+                      HapticFeedback.mediumImpact();
+                      _thresholdReached = true;
+                    } else if (next < _replyThreshold) {
+                      _thresholdReached = false;
+                    }
+                    _dragOffset.value = next;
+                  }
+                  ..onEnd = (vx) {
+                    final shouldReply = _dragOffset.value >= _replyThreshold;
+                    _springBack(velocity: vx, reducedMotion: reducedMotion);
+                    if (shouldReply) widget.onReply();
+                  }
+                  ..onCancel = () =>
+                      _springBack(velocity: 0.0, reducedMotion: reducedMotion);
+              },
+            ),
       },
-      onHorizontalDragUpdate: (details) {
-        if (details.delta.dx <= 0 && _rawDrag == 0) return;
-        _rawDrag = (_rawDrag + details.delta.dx).clamp(0.0, 180.0);
-        final next = _rawDrag <= _replyThreshold
-            ? _rawDrag
-            : _replyThreshold +
-                  appleRubberband(_rawDrag - _replyThreshold, _rubberbandDim);
-        if (next >= _replyThreshold && !_thresholdReached) {
-          HapticFeedback.mediumImpact();
-          _thresholdReached = true;
-        } else if (next < _replyThreshold) {
-          _thresholdReached = false;
-        }
-        _dragOffset.value = next;
-      },
-      onHorizontalDragEnd: (details) {
-        final shouldReply = _dragOffset.value >= _replyThreshold;
-        _springBack(
-          velocity: details.velocity.pixelsPerSecond.dx,
-          reducedMotion: reducedMotion,
-        );
-        if (shouldReply) widget.onReply();
-      },
-      onHorizontalDragCancel: () =>
-          _springBack(velocity: 0.0, reducedMotion: reducedMotion),
       child: Padding(
         padding: EdgeInsets.only(
           top: widget.isFirstInGroup ? 6 : 1.5,
@@ -2093,6 +2303,135 @@ class _SwipeReplyMessageBubbleState extends State<_SwipeReplyMessageBubble>
       ),
     );
   }
+}
+
+class _ReplySwipeGestureRecognizer extends OneSequenceGestureRecognizer {
+  VoidCallback? onStart;
+  ValueChanged<double>? onUpdate;
+  ValueChanged<double>? onEnd;
+  VoidCallback? onCancel;
+
+  int? _activePointer;
+  Offset _origin = Offset.zero;
+  Offset _lastPos = Offset.zero;
+  Duration _lastTimestamp = Duration.zero;
+  double _velocityX = 0.0;
+  double _initialDelta = 0.0;
+  bool _acceptedByUs = false;
+  bool _wonArena = false;
+  bool _rejected = false;
+
+  void _resetState() {
+    _activePointer = null;
+    _origin = Offset.zero;
+    _lastPos = Offset.zero;
+    _lastTimestamp = Duration.zero;
+    _velocityX = 0.0;
+    _initialDelta = 0.0;
+    _acceptedByUs = false;
+    _wonArena = false;
+    _rejected = false;
+  }
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    if (_activePointer != null) {
+      resolvePointer(event.pointer, GestureDisposition.rejected);
+      return;
+    }
+    _activePointer = event.pointer;
+    _origin = event.position;
+    _lastPos = event.position;
+    _lastTimestamp = event.timeStamp;
+    _velocityX = 0.0;
+    _initialDelta = 0.0;
+    _acceptedByUs = false;
+    _wonArena = false;
+    _rejected = false;
+    startTrackingPointer(event.pointer, event.transform);
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (event.pointer != _activePointer) return;
+    if (event is PointerMoveEvent) {
+      if (_rejected) return;
+      final dxStep = event.position.dx - _lastPos.dx;
+      final dtUs = (event.timeStamp - _lastTimestamp).inMicroseconds;
+      if (dtUs > 0) {
+        final instVx = (dxStep / dtUs) * 1e6;
+        _velocityX = _velocityX * 0.4 + instVx * 0.6;
+      }
+      _lastPos = event.position;
+      _lastTimestamp = event.timeStamp;
+
+      if (!_acceptedByUs) {
+        final totalDx = event.position.dx - _origin.dx;
+        final totalDy = (event.position.dy - _origin.dy).abs();
+        if ((totalDy > 8.0 && totalDx <= totalDy * 2.0) || totalDx < -8.0) {
+          _rejected = true;
+          stopTrackingPointer(event.pointer);
+          _activePointer = null;
+          resolve(GestureDisposition.rejected);
+          return;
+        }
+        if (totalDx >= 18.0 && totalDx > totalDy * 2.2) {
+          _acceptedByUs = true;
+          _initialDelta = (totalDx - 10.0).clamp(0.0, 180.0);
+          resolve(GestureDisposition.accepted);
+        }
+      } else if (_wonArena && dxStep != 0) {
+        onUpdate?.call(dxStep);
+      }
+    } else if (event is PointerUpEvent) {
+      final won = _wonArena;
+      final vx = _velocityX;
+      final alreadyResolved = _acceptedByUs || _rejected;
+      stopTrackingPointer(event.pointer);
+      _resetState();
+      if (!alreadyResolved) {
+        resolve(GestureDisposition.rejected);
+      }
+      if (won) onEnd?.call(vx);
+    } else if (event is PointerCancelEvent) {
+      final won = _wonArena;
+      final alreadyResolved = _acceptedByUs || _rejected;
+      stopTrackingPointer(event.pointer);
+      _resetState();
+      if (!alreadyResolved) {
+        resolve(GestureDisposition.rejected);
+      }
+      if (won) onCancel?.call();
+    }
+  }
+
+  @override
+  void acceptGesture(int pointer) {
+    if (pointer != _activePointer && !_acceptedByUs) return;
+    _wonArena = true;
+    onStart?.call();
+    if (_initialDelta > 0) {
+      final firstDelta = _initialDelta;
+      _initialDelta = 0.0;
+      onUpdate?.call(firstDelta);
+    }
+  }
+
+  @override
+  void rejectGesture(int pointer) {
+    final hadWon = _wonArena;
+    if (_activePointer == pointer) {
+      stopTrackingPointer(pointer);
+    }
+    _resetState();
+    if (hadWon) onCancel?.call();
+  }
+
+  @override
+  String get debugDescription => 'replySwipe';
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {}
 }
 
 class _ChatDocumentCard extends StatelessWidget {
@@ -2482,9 +2821,13 @@ class _ChatPhotoImageState extends State<_ChatPhotoImage> {
   Widget build(BuildContext context) {
     final message = widget.message;
     if (_bytes != null) {
+      final decodeWidth = (MediaQuery.devicePixelRatioOf(context) * 280)
+          .round()
+          .clamp(256, 900);
       return Image.memory(
         _bytes!,
         fit: BoxFit.cover,
+        cacheWidth: decodeWidth,
         gaplessPlayback: true,
         errorBuilder: (_, _, _) => _fallbackTile(message),
       );
@@ -2542,7 +2885,6 @@ class _PhotoAlbumBubble extends StatelessWidget {
     required this.isLastInGroup,
     required this.showDelivered,
     required this.onTapPhoto,
-    super.key,
   });
 
   final List<_ChatMessage> photos;

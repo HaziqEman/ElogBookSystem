@@ -3932,7 +3932,77 @@ void main() {
   );
 
   testWidgets(
-    'modern sign-in screen opens registration, tracks 3 steps, validates, and signs in new student',
+    'messages load earlier history on scroll up, keep it across polls, and ignore diagonal reply drags',
+    (tester) async {
+      final today = DateTime.now();
+      String timestamp(DateTime date) =>
+          '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')} '
+          '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}:00';
+
+      final api = _FakeMobileApi()
+        ..conversationHasMoreOverride = true
+        ..olderConversationMessages.addAll([
+          for (var i = 1; i <= 5; i++)
+            {
+              'message_id': i,
+              'message': 'Older archived msg $i',
+              'sender_type': r'App\Models\Student',
+              'sender_id': 1,
+              'created_at': timestamp(today),
+            },
+        ])
+        ..conversationMessages.addAll([
+          for (var i = 6; i <= 25; i++)
+            {
+              'message_id': i,
+              'message': 'Latest page msg $i',
+              'sender_type': r'App\Models\Student',
+              'sender_id': 1,
+              'created_at': timestamp(today),
+            },
+        ]);
+
+      await tester.pumpWidget(_appWithShell(api));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('dock-chat')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Latest page msg 25'), findsOneWidget);
+      expect(find.text('Older archived msg 1'), findsNothing);
+
+      // Diagonal vertical drag on a bubble should scroll without opening reply preview.
+      final visibleBubble = find.text('Latest page msg 22');
+      await tester.drag(visibleBubble, const Offset(18, 220));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('messages-reply-preview')), findsNothing);
+
+      // Scroll all the way to the top to trigger older pagination.
+      final thread = find.byKey(const ValueKey('messages-thread-0'));
+      await tester.drag(thread, const Offset(0, 2200));
+      await tester.pumpAndSettle();
+
+      expect(api.recordedBeforeCursors, contains(6));
+      await tester.drag(thread, const Offset(0, 1200));
+      await tester.pumpAndSettle();
+      expect(find.text('Older archived msg 1'), findsOneWidget);
+
+      // Background poll tick must not wipe older loaded messages.
+      await tester.pump(const Duration(milliseconds: 1500));
+      await tester.pumpAndSettle();
+      expect(find.text('Older archived msg 1'), findsOneWidget);
+
+      // Deliberate horizontal right swipe still opens reply preview.
+      final swipeTarget = find.text('Older archived msg 1');
+      await tester.ensureVisible(swipeTarget);
+      await tester.drag(swipeTarget, const Offset(95, 0));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('messages-reply-preview')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'modern sign-in screen opens registration, tracks 4 steps across 2 wizard pages, and signs in new student',
     (tester) async {
       tester.view.physicalSize = const Size(430, 932);
       tester.view.devicePixelRatio = 1;
@@ -3953,9 +4023,9 @@ void main() {
 
       expect(find.byKey(const Key('mobile-register-screen')), findsOneWidget);
       expect(find.text('Your internship\nstory starts here'), findsOneWidget);
-      expect(find.text('1 of 3 steps done'), findsOneWidget);
+      expect(find.text('1 of 4 steps done'), findsOneWidget);
 
-      // Fill login section -> progress advances cleanly to 2 of 3.
+      // Fill login section -> progress advances cleanly to 2 of 4.
       await tester.enterText(
         find.byKey(const Key('register-name')),
         'Nurul Izzah Azman',
@@ -3973,9 +4043,9 @@ void main() {
         'Secret123',
       );
       await tester.pump();
-      expect(find.text('2 of 3 steps done'), findsOneWidget);
+      expect(find.text('2 of 4 steps done'), findsOneWidget);
 
-      // Fill student details -> progress reaches 3 of 3 and submits to dashboard.
+      // Fill student details -> progress reaches 3 of 4, then tap Next to Step 2.
       await tester.enterText(
         find.byKey(const Key('register-matric')),
         '2025110501',
@@ -3989,13 +4059,43 @@ void main() {
         'Computer Science',
       );
       await tester.pump();
-      expect(find.text('3 of 3 steps done'), findsOneWidget);
+      expect(find.text('3 of 4 steps done'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('register-next')));
+      await tester.tap(find.byKey(const Key('register-next')));
+      await tester.pumpAndSettle();
+
+      // Step 2: Fill required workplace fields + optional Industry supervisor.
+      expect(find.text('Step 2 of 2 · Internship workplace'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const Key('register-company-name')),
+        'Petronas Digital Sdn Bhd',
+      );
+      await tester.enterText(
+        find.byKey(const Key('register-company-address')),
+        'Tower 1, KLCC, 50088 Kuala Lumpur',
+      );
+      await tester.enterText(
+        find.byKey(const Key('register-company-phone')),
+        '03-8888 1234',
+      );
+      await tester.enterText(
+        find.byKey(const Key('register-company-email')),
+        'internship@company.my',
+      );
+      await tester.enterText(
+        find.byKey(const Key('register-svo-name')),
+        'Encik Farid Hakim',
+      );
+      await tester.pump();
+      expect(find.text('4 of 4 steps done'), findsOneWidget);
 
       await tester.ensureVisible(find.byKey(const Key('register-submit')));
       await tester.tap(find.byKey(const Key('register-submit')));
       await tester.pumpAndSettle();
 
       expect(api.registerCalls, 1);
+      expect(api.student['company_name'], 'Petronas Digital Sdn Bhd');
       expect(find.text('Hi, Nurul'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -4033,11 +4133,18 @@ void main() {
       passwordConfirmation: 'Password123',
       matricNo: '2025110501',
       lecturerId: 4,
+      companyName: 'Petronas Digital Sdn Bhd',
+      organizationAddress: 'KLCC, Kuala Lumpur',
+      companyPhone: '03-8888 1234',
+      companyEmail: 'internship@company.my',
     );
     expect(student['id'], 12);
     expect(await store.read('mobile_api_token'), 'reg-token-99');
     expect(requests.last.url.path, '/api/mobile/register');
-    expect(jsonDecode(requests.last.body)['lecturer_id'], 4);
+    final sentBody = jsonDecode(requests.last.body) as Map<String, dynamic>;
+    expect(sentBody['lecturer_id'], 4);
+    expect(sentBody['company_name'], 'Petronas Digital Sdn Bhd');
+    expect(sentBody['company_email'], 'internship@company.my');
   });
 }
 
@@ -4117,8 +4224,11 @@ class _FakeMobileApi extends MobileApi {
   int _nextCalendarScheduleId = 700;
   int _nextCalendarTodoId = 800;
   final List<JsonMap> conversationMessages = [];
+  final List<JsonMap> olderConversationMessages = [];
   final List<JsonMap> supervisorConversationMessages = [];
   final List<int> markedReadConversations = [];
+  final List<int> recordedBeforeCursors = [];
+  bool conversationHasMoreOverride = false;
   int unreadMessagesOverride = 0;
   final List<String> sentClientMessageIds = [];
   int conversationCalls = 0;
@@ -4191,11 +4301,27 @@ class _FakeMobileApi extends MobileApi {
     String? phoneNo,
     String? course,
     int? lecturerId,
+    required String companyName,
+    required String organizationAddress,
+    required String companyPhone,
+    required String companyEmail,
+    String? companySupervisorName,
+    String? companySupervisorPosition,
+    String? companySupervisorPhone,
+    String? companySupervisorEmail,
   }) async {
     registerCalls++;
     student['name'] = name.trim();
     student['email'] = email.trim();
     student['matric_no'] = matricNo.trim();
+    student['company_name'] = companyName.trim();
+    student['organization_address'] = organizationAddress.trim();
+    student['company_phone'] = companyPhone.trim();
+    student['company_email'] = companyEmail.trim();
+    if (companySupervisorName != null &&
+        companySupervisorName.trim().isNotEmpty) {
+      student['company_supervisor_name'] = companySupervisorName.trim();
+    }
     return student;
   }
 
@@ -4441,8 +4567,22 @@ class _FakeMobileApi extends MobileApi {
   }
 
   @override
-  Future<JsonMap> conversation(String role) async {
+  Future<JsonMap> conversation(String role, {int? before}) async {
     conversationCalls++;
+    if (before != null) {
+      recordedBeforeCursors.add(before);
+      final older = olderConversationMessages
+          .where((item) => ((item['message_id'] as num?)?.toInt() ?? 0) < before)
+          .toList();
+      return {
+        'conversation_id': role == 'lecturer' ? 1 : 2,
+        'partner': {
+          'name': role == 'lecturer' ? 'Faculty Lecturer' : 'Company Supervisor',
+        },
+        'messages': older,
+        'has_more': false,
+      };
+    }
     final messages =
         role == 'supervisor' && supervisorConversationMessages.isNotEmpty
         ? supervisorConversationMessages
@@ -4453,6 +4593,7 @@ class _FakeMobileApi extends MobileApi {
         'name': role == 'lecturer' ? 'Faculty Lecturer' : 'Company Supervisor',
       },
       'messages': List<JsonMap>.from(messages),
+      'has_more': conversationHasMoreOverride,
     };
   }
 

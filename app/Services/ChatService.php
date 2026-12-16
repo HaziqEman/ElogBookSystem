@@ -224,6 +224,26 @@ class ChatService
 
     /**
      * @param array{user: Student|Lecturer|Supervisor, type: string, id: int, flag: string} $participant
+     * @return array{messages: Collection<int, Message>, has_more: bool}
+     */
+    public function olderHistory(Conversation $conversation, array $participant, int $beforeId): array
+    {
+        $page = $this->visibleMessages($conversation, $participant)
+            ->with(['sender', 'conversation'])
+            ->where('message_id', '<', $beforeId)
+            ->orderByDesc('message_id')
+            ->limit(self::HISTORY_PAGE_SIZE + 1)
+            ->get();
+        $hasMore = $page->count() > self::HISTORY_PAGE_SIZE;
+
+        return [
+            'messages' => $page->take(self::HISTORY_PAGE_SIZE)->reverse()->values(),
+            'has_more' => $hasMore,
+        ];
+    }
+
+    /**
+     * @param array{user: Student|Lecturer|Supervisor, type: string, id: int, flag: string} $participant
      */
     private function visibleMessages(Conversation $conversation, array $participant)
     {

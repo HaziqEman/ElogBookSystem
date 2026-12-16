@@ -154,6 +154,14 @@ class MobileApi {
     String? phoneNo,
     String? course,
     int? lecturerId,
+    required String companyName,
+    required String organizationAddress,
+    required String companyPhone,
+    required String companyEmail,
+    String? companySupervisorName,
+    String? companySupervisorPosition,
+    String? companySupervisorPhone,
+    String? companySupervisorEmail,
   }) async {
     _baseUrl = _normalizeBaseUrl(serverUrl ?? _defaultBaseUrl);
     if (_baseUrl == null) {
@@ -175,6 +183,22 @@ class MobileApi {
           'phone_no': phoneNo.trim(),
         if (course != null && course.trim().isNotEmpty) 'course': course.trim(),
         'lecturer_id': ?lecturerId,
+        'company_name': companyName.trim(),
+        'organization_address': organizationAddress.trim(),
+        'company_phone': companyPhone.trim(),
+        'company_email': companyEmail.trim(),
+        if (companySupervisorName != null &&
+            companySupervisorName.trim().isNotEmpty)
+          'company_supervisor_name': companySupervisorName.trim(),
+        if (companySupervisorPosition != null &&
+            companySupervisorPosition.trim().isNotEmpty)
+          'company_supervisor_position': companySupervisorPosition.trim(),
+        if (companySupervisorPhone != null &&
+            companySupervisorPhone.trim().isNotEmpty)
+          'company_supervisor_phone': companySupervisorPhone.trim(),
+        if (companySupervisorEmail != null &&
+            companySupervisorEmail.trim().isNotEmpty)
+          'company_supervisor_email': companySupervisorEmail.trim(),
       },
       authenticated: false,
     );
@@ -260,8 +284,11 @@ class MobileApi {
 
   Future<JsonMap> tasks() => _request('GET', 'tasks');
 
-  Future<JsonMap> conversation(String role) =>
-      _request('GET', 'messages/$role');
+  Future<JsonMap> conversation(String role, {int? before}) => _request(
+    'GET',
+    'messages/$role',
+    query: before != null ? {'before': '$before'} : null,
+  );
 
   Future<JsonMap> sendMessage({
     required int conversationId,

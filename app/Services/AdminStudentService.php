@@ -41,6 +41,14 @@ class AdminStudentService
     public function store(array $data): Student
     {
         $ready = Schema::hasColumn('students', 'internship_start');
+        $svoEmail = $this->optionalTrim($data['company_supervisor_email'] ?? null);
+        $supervisorId = $data['supervisor_id'] ?? null;
+        if (! $supervisorId && $svoEmail !== null) {
+            $matched = Supervisor::whereRaw('lower(email) = ?', [strtolower($svoEmail)])->value('supervisor_id');
+            if ($matched) {
+                $supervisorId = (int) $matched;
+            }
+        }
 
         $payload = [
             'matric_no' => trim($data['matric_no']),
@@ -50,11 +58,15 @@ class AdminStudentService
             'phone_no' => $data['phone_no'] ?? 'N/A',
             'course' => $data['course'] ?? 'Unknown',
             'lecturer_id' => $data['lecturer_id'],
-            'supervisor_id' => $data['supervisor_id'] ?? null,
+            'supervisor_id' => $supervisorId,
             'university_id' => $data['university_id'] ?? null,
-            'department' => $data['department'] ?? null,
-            'organization_address' => $data['organization_address'] ?? null,
+            'department' => $this->optionalTrim($data['department'] ?? null),
+            'organization_address' => $this->optionalTrim($data['organization_address'] ?? null),
         ];
+
+        if (Schema::hasColumn('students', 'company_name')) {
+            $payload += $this->placementValues($data);
+        }
 
         if ($ready) {
             $payload += $this->internshipValues($data);
@@ -73,17 +85,29 @@ class AdminStudentService
     public function update(Student $student, array $data): array
     {
         $ready = Schema::hasColumn('students', 'internship_start');
+        $svoEmail = $this->optionalTrim($data['company_supervisor_email'] ?? null);
+        $supervisorId = $data['supervisor_id'] ?? null;
+        if (! $supervisorId && $svoEmail !== null) {
+            $matched = Supervisor::whereRaw('lower(email) = ?', [strtolower($svoEmail)])->value('supervisor_id');
+            if ($matched) {
+                $supervisorId = (int) $matched;
+            }
+        }
 
         $payload = [
             'name' => trim($data['name']),
             'phone_no' => $data['phone_no'] ?? $student->phone_no,
             'course' => $data['course'] ?? $student->course,
             'lecturer_id' => $data['lecturer_id'],
-            'supervisor_id' => $data['supervisor_id'] ?? null,
+            'supervisor_id' => $supervisorId,
             'university_id' => $data['university_id'] ?? null,
-            'department' => $data['department'] ?? null,
-            'organization_address' => $data['organization_address'] ?? null,
+            'department' => $this->optionalTrim($data['department'] ?? null),
+            'organization_address' => $this->optionalTrim($data['organization_address'] ?? null),
         ];
+
+        if (Schema::hasColumn('students', 'company_name')) {
+            $payload += $this->placementValues($data);
+        }
 
         if ($ready) {
             $payload += $this->internshipValues($data);
@@ -140,5 +164,28 @@ class AdminStudentService
             'internship_weeks' => (int) ($data['internship_weeks'] ?? 14) ?: 14,
             'working_days' => implode(',', $days ?: WeekPlanner::DEFAULT_DAYS),
         ];
+    }
+
+    private function placementValues(array $data): array
+    {
+        $companyEmail = $this->optionalTrim($data['company_email'] ?? null);
+        $svoEmail = $this->optionalTrim($data['company_supervisor_email'] ?? null);
+
+        return [
+            'company_name' => $this->optionalTrim($data['company_name'] ?? null),
+            'company_phone' => $this->optionalTrim($data['company_phone'] ?? null),
+            'company_email' => $companyEmail !== null ? strtolower($companyEmail) : null,
+            'company_supervisor_name' => $this->optionalTrim($data['company_supervisor_name'] ?? null),
+            'company_supervisor_position' => $this->optionalTrim($data['company_supervisor_position'] ?? null),
+            'company_supervisor_phone' => $this->optionalTrim($data['company_supervisor_phone'] ?? null),
+            'company_supervisor_email' => $svoEmail !== null ? strtolower($svoEmail) : null,
+        ];
+    }
+
+    private function optionalTrim(mixed $value): ?string
+    {
+        $trimmed = trim((string) ($value ?? ''));
+
+        return $trimmed !== '' ? $trimmed : null;
     }
 }

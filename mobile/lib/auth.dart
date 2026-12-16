@@ -473,7 +473,9 @@ class MobileRegisterScreen extends StatefulWidget {
 }
 
 class _MobileRegisterScreenState extends State<MobileRegisterScreen> {
-  final _formKey = GlobalKey<FormState>();
+  final _step1FormKey = GlobalKey<FormState>();
+  final _step2FormKey = GlobalKey<FormState>();
+  final _scrollController = ScrollController();
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
@@ -481,7 +483,17 @@ class _MobileRegisterScreenState extends State<MobileRegisterScreen> {
   final _matricController = TextEditingController();
   final _phoneController = TextEditingController();
   final _courseController = TextEditingController();
+  final _companyNameController = TextEditingController();
+  final _companyAddressController = TextEditingController();
+  final _companyPhoneController = TextEditingController();
+  final _companyEmailController = TextEditingController();
+  final _svoNameController = TextEditingController();
+  final _svoPositionController = TextEditingController();
+  final _svoPhoneController = TextEditingController();
+  final _svoEmailController = TextEditingController();
 
+  int _wizardStep = 1;
+  bool _supervisorExpanded = true;
   bool _busy = false;
   bool _obscurePassword = true;
   bool _obscureConfirm = true;
@@ -500,6 +512,10 @@ class _MobileRegisterScreenState extends State<MobileRegisterScreen> {
       _passwordController,
       _confirmController,
       _matricController,
+      _companyNameController,
+      _companyAddressController,
+      _companyPhoneController,
+      _companyEmailController,
     ]) {
       c.addListener(_onFormChanged);
     }
@@ -508,6 +524,7 @@ class _MobileRegisterScreenState extends State<MobileRegisterScreen> {
 
   @override
   void dispose() {
+    _scrollController.dispose();
     _nameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
@@ -515,6 +532,14 @@ class _MobileRegisterScreenState extends State<MobileRegisterScreen> {
     _matricController.dispose();
     _phoneController.dispose();
     _courseController.dispose();
+    _companyNameController.dispose();
+    _companyAddressController.dispose();
+    _companyPhoneController.dispose();
+    _companyEmailController.dispose();
+    _svoNameController.dispose();
+    _svoPositionController.dispose();
+    _svoPhoneController.dispose();
+    _svoEmailController.dispose();
     super.dispose();
   }
 
@@ -575,10 +600,57 @@ class _MobileRegisterScreenState extends State<MobileRegisterScreen> {
     return matricOk && lecturerOk;
   }
 
-  Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+  bool get _placementStepDone {
+    final companyEmail = _companyEmailController.text.trim();
+    return _companyNameController.text.trim().isNotEmpty &&
+        _companyAddressController.text.trim().isNotEmpty &&
+        _companyPhoneController.text.trim().isNotEmpty &&
+        companyEmail.contains('@') &&
+        companyEmail.contains('.');
+  }
+
+  void _goToStep2() {
+    if (!(_step1FormKey.currentState?.validate() ?? false)) return;
     if (_lecturers.isNotEmpty && _selectedLecturerId == null) {
       setState(() => _error = 'Please assign your faculty lecturer.');
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _error = null;
+      _wizardStep = 2;
+    });
+    if (_scrollController.hasClients) {
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  void _backToStep1() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _error = null;
+      _wizardStep = 1;
+    });
+    if (_scrollController.hasClients) {
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  Future<void> _submit() async {
+    if (!(_step2FormKey.currentState?.validate() ?? false)) return;
+    if (_lecturers.isNotEmpty && _selectedLecturerId == null) {
+      setState(() {
+        _wizardStep = 1;
+        _error = 'Please assign your faculty lecturer.';
+      });
       return;
     }
 
@@ -597,6 +669,14 @@ class _MobileRegisterScreenState extends State<MobileRegisterScreen> {
         phoneNo: _phoneController.text,
         course: _courseController.text,
         lecturerId: _selectedLecturerId,
+        companyName: _companyNameController.text,
+        organizationAddress: _companyAddressController.text,
+        companyPhone: _companyPhoneController.text,
+        companyEmail: _companyEmailController.text,
+        companySupervisorName: _svoNameController.text,
+        companySupervisorPosition: _svoPositionController.text,
+        companySupervisorPhone: _svoPhoneController.text,
+        companySupervisorEmail: _svoEmailController.text,
       );
       if (!mounted) return;
       widget.onAuthenticated(student);
@@ -619,7 +699,10 @@ class _MobileRegisterScreenState extends State<MobileRegisterScreen> {
     final topInset = MediaQuery.paddingOf(context).top;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final completedSteps =
-        1 + (_loginStepDone ? 1 : 0) + (_detailsStepDone ? 1 : 0);
+        1 +
+        (_loginStepDone ? 1 : 0) +
+        (_detailsStepDone ? 1 : 0) +
+        (_placementStepDone ? 1 : 0);
     final strength = _passwordStrength;
     final strengthColor = switch (strength) {
       0 => const Color(0xFFE5E9F2),
@@ -638,6 +721,7 @@ class _MobileRegisterScreenState extends State<MobileRegisterScreen> {
           behavior: HitTestBehavior.translucent,
           onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
           child: SingleChildScrollView(
+            controller: _scrollController,
             padding: EdgeInsets.only(bottom: bottomInset + 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -651,6 +735,7 @@ class _MobileRegisterScreenState extends State<MobileRegisterScreen> {
                   footerWidget: _RegisterStepProgressCard(
                     loginDone: _loginStepDone,
                     detailsDone: _detailsStepDone,
+                    placementDone: _placementStepDone,
                     completedSteps: completedSteps,
                   ),
                 ),
@@ -676,490 +761,989 @@ class _MobileRegisterScreenState extends State<MobileRegisterScreen> {
                             ],
                           ),
                           child: AutofillGroup(
-                            child: Form(
-                              key: _formKey,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  const Text(
-                                    'Create your account',
-                                    style: TextStyle(
-                                      fontFamily: 'Jost',
-                                      color: _authInk,
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: -0.2,
-                                    ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const Text(
+                                  'Create your account',
+                                  style: TextStyle(
+                                    fontFamily: 'Jost',
+                                    color: _authInk,
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.2,
                                   ),
-                                  const SizedBox(height: 4),
-                                  const Text(
-                                    'Set up your UiTM E-Logbook access. It only takes a minute.',
-                                    style: TextStyle(
-                                      color: _authMute,
-                                      fontSize: 13,
-                                    ),
+                                ),
+                                const SizedBox(height: 4),
+                                const Text(
+                                  'Set up your UiTM E-Logbook access. It only takes a minute.',
+                                  style: TextStyle(
+                                    color: _authMute,
+                                    fontSize: 13,
                                   ),
-                                  const SizedBox(height: 16),
-                                  const _AuthFieldLabel('Registering as'),
-                                  const SizedBox(height: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 12,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFEEF2FF),
-                                      borderRadius: BorderRadius.circular(14),
-                                      border: Border.all(
-                                        color: const Color(0xFF3B5BDB),
-                                        width: 1.4,
-                                      ),
-                                    ),
-                                    child: Row(
+                                ),
+                                const SizedBox(height: 16),
+                                if (_wizardStep == 1)
+                                  Form(
+                                    key: _step1FormKey,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
                                       children: [
+                                        const _AuthFieldLabel('Registering as'),
+                                        const SizedBox(height: 6),
                                         Container(
-                                          width: 36,
-                                          height: 36,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 14,
+                                            vertical: 12,
+                                          ),
                                           decoration: BoxDecoration(
-                                            color: const Color(0xFF2B45C9),
-                                            borderRadius: BorderRadius.circular(
-                                              10,
+                                            color: const Color(0xFFEEF2FF),
+                                            borderRadius:
+                                                BorderRadius.circular(14),
+                                            border: Border.all(
+                                              color: const Color(0xFF3B5BDB),
+                                              width: 1.4,
                                             ),
                                           ),
-                                          child: const Icon(
-                                            Icons.school_rounded,
-                                            color: Colors.white,
-                                            size: 19,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        const Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
+                                          child: Row(
                                             children: [
-                                              Text(
-                                                'Student',
-                                                style: TextStyle(
-                                                  color: _authInk,
-                                                  fontSize: 14,
-                                                  fontWeight: FontWeight.w700,
+                                              Container(
+                                                width: 36,
+                                                height: 36,
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      const Color(0xFF2B45C9),
+                                                  borderRadius:
+                                                      BorderRadius.circular(10),
+                                                ),
+                                                child: const Icon(
+                                                  Icons.school_rounded,
+                                                  color: Colors.white,
+                                                  size: 19,
                                                 ),
                                               ),
-                                              Text(
-                                                'Write entries and clock in',
-                                                style: TextStyle(
-                                                  color: _authMute,
-                                                  fontSize: 12,
+                                              const SizedBox(width: 12),
+                                              const Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      'Student',
+                                                      style: TextStyle(
+                                                        color: _authInk,
+                                                        fontSize: 14,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      'Write entries and clock in',
+                                                      style: TextStyle(
+                                                        color: _authMute,
+                                                        fontSize: 12,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              Container(
+                                                width: 22,
+                                                height: 22,
+                                                decoration: const BoxDecoration(
+                                                  color: _authPrimary,
+                                                  shape: BoxShape.circle,
+                                                ),
+                                                child: const Icon(
+                                                  Icons.check_rounded,
+                                                  size: 14,
+                                                  color: Colors.white,
                                                 ),
                                               ),
                                             ],
                                           ),
                                         ),
-                                        Container(
-                                          width: 22,
-                                          height: 22,
-                                          decoration: const BoxDecoration(
-                                            color: _authPrimary,
-                                            shape: BoxShape.circle,
+                                        const SizedBox(height: 16),
+                                        const _AuthFieldLabel('Full name'),
+                                        const SizedBox(height: 6),
+                                        TextFormField(
+                                          key: const Key('register-name'),
+                                          controller: _nameController,
+                                          textCapitalization:
+                                              TextCapitalization.words,
+                                          textInputAction: TextInputAction.next,
+                                          autofillHints: const [
+                                            AutofillHints.name,
+                                          ],
+                                          decoration: _authInputDecoration(
+                                            hintText: 'e.g. Nurul Izzah Azman',
+                                            prefixIcon:
+                                                Icons.person_outline_rounded,
                                           ),
-                                          child: const Icon(
-                                            Icons.check_rounded,
-                                            size: 14,
-                                            color: Colors.white,
+                                          validator: (value) =>
+                                              (value == null ||
+                                                  value.trim().isEmpty)
+                                              ? 'Enter your full name.'
+                                              : null,
+                                        ),
+                                        const SizedBox(height: 12),
+                                        const _AuthFieldLabel('Email address'),
+                                        const SizedBox(height: 6),
+                                        TextFormField(
+                                          key: const Key('register-email'),
+                                          controller: _emailController,
+                                          keyboardType:
+                                              TextInputType.emailAddress,
+                                          textInputAction: TextInputAction.next,
+                                          autofillHints: const [
+                                            AutofillHints.email,
+                                          ],
+                                          autocorrect: false,
+                                          decoration: _authInputDecoration(
+                                            hintText: 'you@example.com',
+                                            prefixIcon: Icons.email_outlined,
                                           ),
+                                          validator: (value) {
+                                            final v = value?.trim() ?? '';
+                                            if (v.isEmpty) {
+                                              return 'Enter your email.';
+                                            }
+                                            if (!v.contains('@') ||
+                                                !v.contains('.')) {
+                                              return 'Enter a valid email address.';
+                                            }
+                                            return null;
+                                          },
                                         ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(height: 16),
-                                  const _AuthFieldLabel('Full name'),
-                                  const SizedBox(height: 6),
-                                  TextFormField(
-                                    key: const Key('register-name'),
-                                    controller: _nameController,
-                                    textCapitalization:
-                                        TextCapitalization.words,
-                                    textInputAction: TextInputAction.next,
-                                    autofillHints: const [AutofillHints.name],
-                                    decoration: _authInputDecoration(
-                                      hintText: 'e.g. Nurul Izzah Azman',
-                                      prefixIcon: Icons.person_outline_rounded,
-                                    ),
-                                    validator: (value) =>
-                                        (value == null || value.trim().isEmpty)
-                                        ? 'Enter your full name.'
-                                        : null,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  const _AuthFieldLabel('Email address'),
-                                  const SizedBox(height: 6),
-                                  TextFormField(
-                                    key: const Key('register-email'),
-                                    controller: _emailController,
-                                    keyboardType: TextInputType.emailAddress,
-                                    textInputAction: TextInputAction.next,
-                                    autofillHints: const [AutofillHints.email],
-                                    autocorrect: false,
-                                    decoration: _authInputDecoration(
-                                      hintText: 'you@example.com',
-                                      prefixIcon: Icons.email_outlined,
-                                    ),
-                                    validator: (value) {
-                                      final v = value?.trim() ?? '';
-                                      if (v.isEmpty) return 'Enter your email.';
-                                      if (!v.contains('@') || !v.contains('.')) {
-                                        return 'Enter a valid email address.';
-                                      }
-                                      return null;
-                                    },
-                                  ),
-                                  const SizedBox(height: 12),
-                                  const _AuthFieldLabel('Password'),
-                                  const SizedBox(height: 6),
-                                  TextFormField(
-                                    key: const Key('register-password'),
-                                    controller: _passwordController,
-                                    obscureText: _obscurePassword,
-                                    textInputAction: TextInputAction.next,
-                                    autofillHints: const [
-                                      AutofillHints.newPassword,
-                                    ],
-                                    decoration: _authInputDecoration(
-                                      hintText: 'At least 8 characters',
-                                      prefixIcon: Icons.lock_outline_rounded,
-                                      suffixIcon: IconButton(
-                                        onPressed: () => setState(
-                                          () => _obscurePassword =
-                                              !_obscurePassword,
-                                        ),
-                                        icon: Icon(
-                                          _obscurePassword
-                                              ? Icons.visibility_outlined
-                                              : Icons.visibility_off_outlined,
-                                          size: 20,
-                                          color: _authMute,
-                                        ),
-                                      ),
-                                    ),
-                                    validator: (value) =>
-                                        (value == null || value.length < 8)
-                                        ? 'Use at least 8 characters.'
-                                        : null,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Row(
-                                    children: [
-                                      for (var i = 1; i <= 4; i++) ...[
-                                        if (i > 1) const SizedBox(width: 6),
-                                        Expanded(
-                                          child: AnimatedContainer(
-                                            duration: const Duration(
-                                              milliseconds: 220,
-                                            ),
-                                            height: 4,
-                                            decoration: BoxDecoration(
-                                              color: i <= strength
-                                                  ? strengthColor
-                                                  : const Color(0xFFE5E9F2),
-                                              borderRadius:
-                                                  BorderRadius.circular(999),
+                                        const SizedBox(height: 12),
+                                        const _AuthFieldLabel('Password'),
+                                        const SizedBox(height: 6),
+                                        TextFormField(
+                                          key: const Key('register-password'),
+                                          controller: _passwordController,
+                                          obscureText: _obscurePassword,
+                                          textInputAction: TextInputAction.next,
+                                          autofillHints: const [
+                                            AutofillHints.newPassword,
+                                          ],
+                                          decoration: _authInputDecoration(
+                                            hintText: 'At least 8 characters',
+                                            prefixIcon:
+                                                Icons.lock_outline_rounded,
+                                            suffixIcon: IconButton(
+                                              onPressed: () => setState(
+                                                () => _obscurePassword =
+                                                    !_obscurePassword,
+                                              ),
+                                              icon: Icon(
+                                                _obscurePassword
+                                                    ? Icons.visibility_outlined
+                                                    : Icons
+                                                          .visibility_off_outlined,
+                                                size: 20,
+                                                color: _authMute,
+                                              ),
                                             ),
                                           ),
+                                          validator: (value) =>
+                                              (value == null ||
+                                                  value.length < 8)
+                                              ? 'Use at least 8 characters.'
+                                              : null,
                                         ),
-                                      ],
-                                    ],
-                                  ),
-                                  const SizedBox(height: 5),
-                                  const Text(
-                                    'Use 8+ characters with a mix of letters and numbers',
-                                    style: TextStyle(
-                                      color: _authMute,
-                                      fontSize: 11.5,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  const _AuthFieldLabel('Confirm password'),
-                                  const SizedBox(height: 6),
-                                  TextFormField(
-                                    key: const Key('register-password-confirm'),
-                                    controller: _confirmController,
-                                    obscureText: _obscureConfirm,
-                                    textInputAction: TextInputAction.next,
-                                    decoration: _authInputDecoration(
-                                      hintText: 'Repeat your password',
-                                      prefixIcon: Icons.lock_outline_rounded,
-                                      suffixIcon: IconButton(
-                                        onPressed: () => setState(
-                                          () => _obscureConfirm =
-                                              !_obscureConfirm,
+                                        const SizedBox(height: 8),
+                                        Row(
+                                          children: [
+                                            for (var i = 1; i <= 4; i++) ...[
+                                              if (i > 1)
+                                                const SizedBox(width: 6),
+                                              Expanded(
+                                                child: AnimatedContainer(
+                                                  duration: const Duration(
+                                                    milliseconds: 220,
+                                                  ),
+                                                  height: 4,
+                                                  decoration: BoxDecoration(
+                                                    color: i <= strength
+                                                        ? strengthColor
+                                                        : const Color(
+                                                            0xFFE5E9F2,
+                                                          ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          999,
+                                                        ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
                                         ),
-                                        icon: Icon(
-                                          _obscureConfirm
-                                              ? Icons.visibility_outlined
-                                              : Icons.visibility_off_outlined,
-                                          size: 20,
-                                          color: _authMute,
-                                        ),
-                                      ),
-                                    ),
-                                    validator: (value) {
-                                      if (value == null || value.isEmpty) {
-                                        return 'Confirm your password.';
-                                      }
-                                      if (value != _passwordController.text) {
-                                        return 'Passwords do not match.';
-                                      }
-                                      return null;
-                                    },
-                                  ),
-                                  const SizedBox(height: 18),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Divider(
-                                          color: _authBorder.withValues(
-                                            alpha: 0.85,
-                                          ),
-                                        ),
-                                      ),
-                                      const Padding(
-                                        padding: EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                        ),
-                                        child: Text(
-                                          'Student details',
+                                        const SizedBox(height: 5),
+                                        const Text(
+                                          'Use 8+ characters with a mix of letters and numbers',
                                           style: TextStyle(
                                             color: _authMute,
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w500,
+                                            fontSize: 11.5,
                                           ),
                                         ),
-                                      ),
-                                      Expanded(
-                                        child: Divider(
-                                          color: _authBorder.withValues(
-                                            alpha: 0.85,
-                                          ),
+                                        const SizedBox(height: 12),
+                                        const _AuthFieldLabel(
+                                          'Confirm password',
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 14),
-                                  const _AuthFieldLabel('Matric number'),
-                                  const SizedBox(height: 6),
-                                  TextFormField(
-                                    key: const Key('register-matric'),
-                                    controller: _matricController,
-                                    textInputAction: TextInputAction.next,
-                                    decoration: _authInputDecoration(
-                                      hintText: 'e.g. 2025110501',
-                                      prefixIcon: Icons.badge_outlined,
-                                    ),
-                                    validator: (value) =>
-                                        (value == null || value.trim().isEmpty)
-                                        ? 'Enter your matric number.'
-                                        : null,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  const _AuthFieldLabel('Phone number'),
-                                  const SizedBox(height: 6),
-                                  TextFormField(
-                                    key: const Key('register-phone'),
-                                    controller: _phoneController,
-                                    keyboardType: TextInputType.phone,
-                                    textInputAction: TextInputAction.next,
-                                    decoration: _authInputDecoration(
-                                      hintText: 'e.g. 0123456789',
-                                      prefixIcon: Icons.phone_outlined,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  const _AuthFieldLabel('Course'),
-                                  const SizedBox(height: 6),
-                                  TextFormField(
-                                    key: const Key('register-course'),
-                                    controller: _courseController,
-                                    textCapitalization:
-                                        TextCapitalization.words,
-                                    textInputAction: TextInputAction.next,
-                                    decoration: _authInputDecoration(
-                                      hintText: 'e.g. Computer Science',
-                                      prefixIcon: Icons.school_outlined,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  const _AuthFieldLabel('Assign lecturer'),
-                                  const SizedBox(height: 6),
-                                  if (_loadingLecturers)
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 14,
-                                        vertical: 14,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFF7F7FA),
-                                        borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(color: _authBorder),
-                                      ),
-                                      child: const Row(
-                                        children: [
-                                          SizedBox(
-                                            width: 16,
-                                            height: 16,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                            ),
+                                        const SizedBox(height: 6),
+                                        TextFormField(
+                                          key: const Key(
+                                            'register-password-confirm',
                                           ),
-                                          SizedBox(width: 10),
-                                          Text(
-                                            'Loading lecturers…',
-                                            style: TextStyle(
-                                              color: _authMute,
-                                              fontSize: 13.5,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    )
-                                  else if (_lecturersError != null)
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 10,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFFFF7ED),
-                                        borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(
-                                          color: const Color(0xFFF5D3A8),
-                                        ),
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          const Expanded(
-                                            child: Text(
-                                              'Could not load lecturers.',
-                                              style: TextStyle(
-                                                color: Color(0xFF9E4700),
-                                                fontSize: 13,
+                                          controller: _confirmController,
+                                          obscureText: _obscureConfirm,
+                                          textInputAction: TextInputAction.next,
+                                          decoration: _authInputDecoration(
+                                            hintText: 'Repeat your password',
+                                            prefixIcon:
+                                                Icons.lock_outline_rounded,
+                                            suffixIcon: IconButton(
+                                              onPressed: () => setState(
+                                                () => _obscureConfirm =
+                                                    !_obscureConfirm,
+                                              ),
+                                              icon: Icon(
+                                                _obscureConfirm
+                                                    ? Icons.visibility_outlined
+                                                    : Icons
+                                                          .visibility_off_outlined,
+                                                size: 20,
+                                                color: _authMute,
                                               ),
                                             ),
                                           ),
-                                          TextButton(
-                                            onPressed: _loadLecturers,
-                                            child: const Text('Retry'),
-                                          ),
-                                        ],
-                                      ),
-                                    )
-                                  else
-                                    DropdownButtonFormField<int>(
-                                      key: const Key('register-lecturer'),
-                                      initialValue: _selectedLecturerId,
-                                      isExpanded: true,
-                                      decoration: _authInputDecoration(
-                                        hintText: 'Select a lecturer',
-                                        prefixIcon:
-                                            Icons.supervisor_account_outlined,
-                                      ),
-                                      items: [
-                                        for (final lecturer in _lecturers)
-                                          if (lecturer['id'] is num)
-                                            DropdownMenuItem<int>(
-                                              value: (lecturer['id'] as num)
-                                                  .toInt(),
+                                          validator: (value) {
+                                            if (value == null ||
+                                                value.isEmpty) {
+                                              return 'Confirm your password.';
+                                            }
+                                            if (value !=
+                                                _passwordController.text) {
+                                              return 'Passwords do not match.';
+                                            }
+                                            return null;
+                                          },
+                                        ),
+                                        const SizedBox(height: 18),
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Divider(
+                                                color: _authBorder.withValues(
+                                                  alpha: 0.85,
+                                                ),
+                                              ),
+                                            ),
+                                            const Padding(
+                                              padding: EdgeInsets.symmetric(
+                                                horizontal: 10,
+                                              ),
                                               child: Text(
-                                                (lecturer['faculty'] as String?)
-                                                            ?.trim()
-                                                            .isNotEmpty ==
-                                                        true
-                                                    ? '${lecturer['name']} · ${lecturer['faculty']}'
-                                                    : '${lecturer['name'] ?? 'Lecturer'}',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
+                                                'Student details',
+                                                style: TextStyle(
+                                                  color: _authMute,
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w500,
+                                                ),
                                               ),
                                             ),
-                                      ],
-                                      onChanged: _busy
-                                          ? null
-                                          : (value) => setState(
-                                              () => _selectedLecturerId = value,
+                                            Expanded(
+                                              child: Divider(
+                                                color: _authBorder.withValues(
+                                                  alpha: 0.85,
+                                                ),
+                                              ),
                                             ),
-                                      validator: (value) =>
-                                          _lecturers.isNotEmpty && value == null
-                                          ? 'Select your faculty lecturer.'
-                                          : null,
-                                    ),
-                                  if (_error != null) ...[
-                                    const SizedBox(height: 14),
-                                    _AuthErrorBanner(message: _error!),
-                                  ],
-                                  const SizedBox(height: 18),
-                                  FilledButton(
-                                    key: const Key('register-submit'),
-                                    onPressed: _busy ? null : _submit,
-                                    style: FilledButton.styleFrom(
-                                      minimumSize: const Size.fromHeight(50),
-                                      backgroundColor: _authPrimary,
-                                      foregroundColor: Colors.white,
-                                      elevation: 0,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(14),
-                                      ),
-                                      textStyle: const TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    child: _busy
-                                        ? const SizedBox(
-                                            height: 22,
-                                            width: 22,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2.2,
-                                              color: Colors.white,
+                                          ],
+                                        ),
+                                        const SizedBox(height: 14),
+                                        const _AuthFieldLabel('Matric number'),
+                                        const SizedBox(height: 6),
+                                        TextFormField(
+                                          key: const Key('register-matric'),
+                                          controller: _matricController,
+                                          textInputAction: TextInputAction.next,
+                                          decoration: _authInputDecoration(
+                                            hintText: 'e.g. 2025110501',
+                                            prefixIcon: Icons.badge_outlined,
+                                          ),
+                                          validator: (value) =>
+                                              (value == null ||
+                                                  value.trim().isEmpty)
+                                              ? 'Enter your matric number.'
+                                              : null,
+                                        ),
+                                        const SizedBox(height: 12),
+                                        const _AuthFieldLabel('Phone number'),
+                                        const SizedBox(height: 6),
+                                        TextFormField(
+                                          key: const Key('register-phone'),
+                                          controller: _phoneController,
+                                          keyboardType: TextInputType.phone,
+                                          textInputAction: TextInputAction.next,
+                                          decoration: _authInputDecoration(
+                                            hintText: 'e.g. 0123456789',
+                                            prefixIcon: Icons.phone_outlined,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 12),
+                                        const _AuthFieldLabel('Course'),
+                                        const SizedBox(height: 6),
+                                        TextFormField(
+                                          key: const Key('register-course'),
+                                          controller: _courseController,
+                                          textCapitalization:
+                                              TextCapitalization.words,
+                                          textInputAction: TextInputAction.next,
+                                          decoration: _authInputDecoration(
+                                            hintText: 'e.g. Computer Science',
+                                            prefixIcon: Icons.school_outlined,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 12),
+                                        const _AuthFieldLabel(
+                                          'Assign lecturer',
+                                        ),
+                                        const SizedBox(height: 6),
+                                        if (_loadingLecturers)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 14,
+                                              vertical: 14,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFF7F7FA),
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                              border: Border.all(
+                                                color: _authBorder,
+                                              ),
+                                            ),
+                                            child: const Row(
+                                              children: [
+                                                SizedBox(
+                                                  width: 16,
+                                                  height: 16,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                        strokeWidth: 2,
+                                                      ),
+                                                ),
+                                                SizedBox(width: 10),
+                                                Text(
+                                                  'Loading lecturers…',
+                                                  style: TextStyle(
+                                                    color: _authMute,
+                                                    fontSize: 13.5,
+                                                  ),
+                                                ),
+                                              ],
                                             ),
                                           )
-                                        : const Text('Create account'),
-                                  ),
-                                  const SizedBox(height: 14),
-                                  Wrap(
-                                    alignment: WrapAlignment.center,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    children: [
-                                      const Text(
-                                        'Already registered? ',
-                                        style: TextStyle(
-                                          color: _authMute,
-                                          fontSize: 13,
-                                        ),
-                                      ),
-                                      GestureDetector(
-                                        key: const Key('back-to-sign-in'),
-                                        onTap: _busy
-                                            ? null
-                                            : () => Navigator.of(context).pop(),
-                                        child: const Padding(
-                                          padding: EdgeInsets.symmetric(
-                                            vertical: 4,
-                                            horizontal: 2,
+                                        else if (_lecturersError != null)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                              vertical: 10,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFFFF7ED),
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                              border: Border.all(
+                                                color: const Color(0xFFF5D3A8),
+                                              ),
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                const Expanded(
+                                                  child: Text(
+                                                    'Could not load lecturers.',
+                                                    style: TextStyle(
+                                                      color: Color(0xFF9E4700),
+                                                      fontSize: 13,
+                                                    ),
+                                                  ),
+                                                ),
+                                                TextButton(
+                                                  onPressed: _loadLecturers,
+                                                  child: const Text('Retry'),
+                                                ),
+                                              ],
+                                            ),
+                                          )
+                                        else
+                                          DropdownButtonFormField<int>(
+                                            key: const Key('register-lecturer'),
+                                            initialValue: _selectedLecturerId,
+                                            isExpanded: true,
+                                            decoration: _authInputDecoration(
+                                              hintText: 'Select a lecturer',
+                                              prefixIcon: Icons
+                                                  .supervisor_account_outlined,
+                                            ),
+                                            items: [
+                                              for (final lecturer in _lecturers)
+                                                if (lecturer['id'] is num)
+                                                  DropdownMenuItem<int>(
+                                                    value:
+                                                        (lecturer['id'] as num)
+                                                            .toInt(),
+                                                    child: Text(
+                                                      (lecturer['faculty']
+                                                                      as String?)
+                                                                  ?.trim()
+                                                                  .isNotEmpty ==
+                                                              true
+                                                          ? '${lecturer['name']} · ${lecturer['faculty']}'
+                                                          : '${lecturer['name'] ?? 'Lecturer'}',
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                    ),
+                                                  ),
+                                            ],
+                                            onChanged: _busy
+                                                ? null
+                                                : (value) => setState(
+                                                    () => _selectedLecturerId =
+                                                        value,
+                                                  ),
+                                            validator: (value) =>
+                                                _lecturers.isNotEmpty &&
+                                                    value == null
+                                                ? 'Select your faculty lecturer.'
+                                                : null,
                                           ),
-                                          child: Text(
-                                            'Sign in',
-                                            style: TextStyle(
-                                              color: _authPrimary,
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w700,
+                                        if (_error != null) ...[
+                                          const SizedBox(height: 14),
+                                          _AuthErrorBanner(message: _error!),
+                                        ],
+                                        const SizedBox(height: 18),
+                                        FilledButton.icon(
+                                          key: const Key('register-next'),
+                                          onPressed: _busy ? null : _goToStep2,
+                                          icon: const Icon(
+                                            Icons.arrow_forward_rounded,
+                                            size: 18,
+                                          ),
+                                          iconAlignment: IconAlignment.end,
+                                          label: const Text('Next'),
+                                          style: FilledButton.styleFrom(
+                                            minimumSize:
+                                                const Size.fromHeight(50),
+                                            backgroundColor: _authPrimary,
+                                            foregroundColor: Colors.white,
+                                            elevation: 0,
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                            ),
+                                            textStyle: const TextStyle(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w600,
                                             ),
                                           ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
+                                  )
+                                else
+                                  Form(
+                                    key: _step2FormKey,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 14,
+                                            vertical: 10,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFEEF4FF),
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                            border: Border.all(
+                                              color: const Color(0xFFD6E4FF),
+                                            ),
+                                          ),
+                                          child: const Row(
+                                            children: [
+                                              Icon(
+                                                Icons.work_outline_rounded,
+                                                size: 16,
+                                                color: _authPrimary,
+                                              ),
+                                              SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  'Step 2 of 2 · Internship workplace',
+                                                  style: TextStyle(
+                                                    color: _authPrimary,
+                                                    fontSize: 12.5,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(height: 14),
+                                        const _AuthFieldLabel(
+                                          'Organisation Name',
+                                        ),
+                                        const SizedBox(height: 6),
+                                        TextFormField(
+                                          key: const Key(
+                                            'register-company-name',
+                                          ),
+                                          controller: _companyNameController,
+                                          textCapitalization:
+                                              TextCapitalization.words,
+                                          textInputAction: TextInputAction.next,
+                                          decoration: _authInputDecoration(
+                                            hintText:
+                                                'e.g. Petronas Digital Sdn Bhd',
+                                            prefixIcon:
+                                                Icons.location_city_outlined,
+                                          ),
+                                          validator: (value) =>
+                                              (value == null ||
+                                                  value.trim().isEmpty)
+                                              ? 'Enter your host company name.'
+                                              : null,
+                                        ),
+                                        const SizedBox(height: 12),
+                                        const _AuthFieldLabel(
+                                          'Workplace address',
+                                        ),
+                                        const SizedBox(height: 6),
+                                        TextFormField(
+                                          key: const Key(
+                                            'register-company-address',
+                                          ),
+                                          controller: _companyAddressController,
+                                          maxLines: 2,
+                                          textCapitalization:
+                                              TextCapitalization.sentences,
+                                          textInputAction: TextInputAction.next,
+                                          decoration: _authInputDecoration(
+                                            hintText:
+                                                'Street, building, postcode and city',
+                                            prefixIcon:
+                                                Icons.location_on_outlined,
+                                          ),
+                                          validator: (value) =>
+                                              (value == null ||
+                                                  value.trim().isEmpty)
+                                              ? 'Enter the workplace address.'
+                                              : null,
+                                        ),
+                                        const SizedBox(height: 12),
+                                        const _AuthFieldLabel(
+                                          'Office contact number',
+                                        ),
+                                        const SizedBox(height: 6),
+                                        TextFormField(
+                                          key: const Key(
+                                            'register-company-phone',
+                                          ),
+                                          controller: _companyPhoneController,
+                                          keyboardType: TextInputType.phone,
+                                          textInputAction: TextInputAction.next,
+                                          decoration: _authInputDecoration(
+                                            hintText: 'e.g. 03-xxxx xxxx',
+                                            prefixIcon:
+                                                Icons.phone_in_talk_outlined,
+                                          ),
+                                          validator: (value) =>
+                                              (value == null ||
+                                                  value.trim().isEmpty)
+                                              ? 'Enter the office contact number.'
+                                              : null,
+                                        ),
+                                        const SizedBox(height: 12),
+                                        const _AuthFieldLabel(
+                                          'Workplace email',
+                                        ),
+                                        const SizedBox(height: 6),
+                                        TextFormField(
+                                          key: const Key(
+                                            'register-company-email',
+                                          ),
+                                          controller: _companyEmailController,
+                                          keyboardType:
+                                              TextInputType.emailAddress,
+                                          autocorrect: false,
+                                          textInputAction: TextInputAction.next,
+                                          decoration: _authInputDecoration(
+                                            hintText: 'internship@company.my',
+                                            prefixIcon:
+                                                Icons.alternate_email_rounded,
+                                          ),
+                                          validator: (value) {
+                                            final v = value?.trim() ?? '';
+                                            if (v.isEmpty) {
+                                              return 'Enter the workplace email.';
+                                            }
+                                            if (!v.contains('@') ||
+                                                !v.contains('.')) {
+                                              return 'Enter a valid email address.';
+                                            }
+                                            return null;
+                                          },
+                                        ),
+                                        const SizedBox(height: 16),
+                                        Container(
+                                          padding: const EdgeInsets.all(14),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFF8FAFC),
+                                            borderRadius:
+                                                BorderRadius.circular(16),
+                                            border: Border.all(
+                                              color: _authBorder,
+                                            ),
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              Row(
+                                                children: [
+                                                  Container(
+                                                    width: 28,
+                                                    height: 28,
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(
+                                                        0xFFDBEAFE,
+                                                      ),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            8,
+                                                          ),
+                                                    ),
+                                                    child: const Icon(
+                                                      Icons.badge_outlined,
+                                                      size: 15,
+                                                      color: _authPrimary,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  const Expanded(
+                                                    child: Wrap(
+                                                      crossAxisAlignment:
+                                                          WrapCrossAlignment
+                                                              .center,
+                                                      spacing: 6,
+                                                      runSpacing: 4,
+                                                      children: [
+                                                        Text(
+                                                          'Industry supervisor',
+                                                          style: TextStyle(
+                                                            color: _authInk,
+                                                            fontSize: 13.5,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                          ),
+                                                        ),
+                                                        DecoratedBox(
+                                                          decoration: BoxDecoration(
+                                                            color: Color(
+                                                              0xFFEFF6FF,
+                                                            ),
+                                                            borderRadius:
+                                                                BorderRadius.all(
+                                                                  Radius.circular(
+                                                                    999,
+                                                                  ),
+                                                                ),
+                                                          ),
+                                                          child: Padding(
+                                                            padding:
+                                                                EdgeInsets.symmetric(
+                                                                  horizontal: 8,
+                                                                  vertical: 2,
+                                                                ),
+                                                            child: Text(
+                                                              'Optional',
+                                                              style: TextStyle(
+                                                                color:
+                                                                    _authPrimary,
+                                                                fontSize: 11,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w600,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                  TextButton(
+                                                    key: const Key(
+                                                      'register-toggle-supervisor',
+                                                    ),
+                                                    onPressed: () => setState(
+                                                      () =>
+                                                          _supervisorExpanded =
+                                                              !_supervisorExpanded,
+                                                    ),
+                                                    style: TextButton.styleFrom(
+                                                      minimumSize: Size.zero,
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 8,
+                                                            vertical: 4,
+                                                          ),
+                                                      tapTargetSize:
+                                                          MaterialTapTargetSize
+                                                              .shrinkWrap,
+                                                    ),
+                                                    child: Text(
+                                                      _supervisorExpanded
+                                                          ? 'Hide'
+                                                          : 'Add details',
+                                                      style: const TextStyle(
+                                                        fontSize: 12,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                              if (_supervisorExpanded) ...[
+                                                const SizedBox(height: 12),
+                                                const _AuthFieldLabel(
+                                                  "Supervisor's full name",
+                                                ),
+                                                const SizedBox(height: 6),
+                                                TextFormField(
+                                                  key: const Key(
+                                                    'register-svo-name',
+                                                  ),
+                                                  controller:
+                                                      _svoNameController,
+                                                  textCapitalization:
+                                                      TextCapitalization.words,
+                                                  textInputAction:
+                                                      TextInputAction.next,
+                                                  decoration:
+                                                      _authInputDecoration(
+                                                        hintText:
+                                                            'e.g. Encik Farid Hakim',
+                                                        prefixIcon: Icons
+                                                            .contact_mail_outlined,
+                                                      ),
+                                                ),
+                                                const SizedBox(height: 10),
+                                                const _AuthFieldLabel(
+                                                  'Position',
+                                                ),
+                                                const SizedBox(height: 6),
+                                                TextFormField(
+                                                  key: const Key(
+                                                    'register-svo-position',
+                                                  ),
+                                                  controller:
+                                                      _svoPositionController,
+                                                  textCapitalization:
+                                                      TextCapitalization.words,
+                                                  textInputAction:
+                                                      TextInputAction.next,
+                                                  decoration:
+                                                      _authInputDecoration(
+                                                        hintText:
+                                                            'e.g. Tech Lead, Product Lead',
+                                                        prefixIcon: Icons
+                                                            .account_tree_outlined,
+                                                      ),
+                                                ),
+                                                const SizedBox(height: 10),
+                                                const _AuthFieldLabel(
+                                                  'Direct mobile / ext.',
+                                                ),
+                                                const SizedBox(height: 6),
+                                                TextFormField(
+                                                  key: const Key(
+                                                    'register-svo-phone',
+                                                  ),
+                                                  controller:
+                                                      _svoPhoneController,
+                                                  keyboardType:
+                                                      TextInputType.phone,
+                                                  textInputAction:
+                                                      TextInputAction.next,
+                                                  decoration:
+                                                      _authInputDecoration(
+                                                        hintText:
+                                                            'e.g. 019-xxx xxxx',
+                                                        prefixIcon: Icons
+                                                            .smartphone_outlined,
+                                                      ),
+                                                ),
+                                                const SizedBox(height: 10),
+                                                const _AuthFieldLabel(
+                                                  'Work email',
+                                                ),
+                                                const SizedBox(height: 6),
+                                                TextFormField(
+                                                  key: const Key(
+                                                    'register-svo-email',
+                                                  ),
+                                                  controller:
+                                                      _svoEmailController,
+                                                  keyboardType: TextInputType
+                                                      .emailAddress,
+                                                  autocorrect: false,
+                                                  textInputAction:
+                                                      TextInputAction.done,
+                                                  decoration:
+                                                      _authInputDecoration(
+                                                        hintText:
+                                                            'work@company.my',
+                                                        prefixIcon:
+                                                            Icons.send_outlined,
+                                                      ),
+                                                  validator: (value) {
+                                                    final v =
+                                                        value?.trim() ?? '';
+                                                    if (v.isEmpty) return null;
+                                                    if (!v.contains('@') ||
+                                                        !v.contains('.')) {
+                                                      return 'Enter a valid email address.';
+                                                    }
+                                                    return null;
+                                                  },
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
+                                        if (_error != null) ...[
+                                          const SizedBox(height: 14),
+                                          _AuthErrorBanner(message: _error!),
+                                        ],
+                                        const SizedBox(height: 18),
+                                        Row(
+                                          children: [
+                                            OutlinedButton.icon(
+                                              key: const Key('register-back'),
+                                              onPressed: _busy
+                                                  ? null
+                                                  : _backToStep1,
+                                              icon: const Icon(
+                                                Icons.arrow_back_rounded,
+                                                size: 16,
+                                              ),
+                                              label: const Text('Back'),
+                                              style: OutlinedButton.styleFrom(
+                                                minimumSize: const Size(0, 50),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 16,
+                                                    ),
+                                                foregroundColor: _authInk,
+                                                side: const BorderSide(
+                                                  color: _authBorder,
+                                                ),
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(14),
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: FilledButton(
+                                                key: const Key(
+                                                  'register-submit',
+                                                ),
+                                                onPressed:
+                                                    _busy ? null : _submit,
+                                                style: FilledButton.styleFrom(
+                                                  minimumSize: const Size(
+                                                    0,
+                                                    50,
+                                                  ),
+                                                  backgroundColor: _authPrimary,
+                                                  foregroundColor: Colors.white,
+                                                  elevation: 0,
+                                                  shape: RoundedRectangleBorder(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          14,
+                                                        ),
+                                                  ),
+                                                  textStyle: const TextStyle(
+                                                    fontSize: 15,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                                child: _busy
+                                                    ? const SizedBox(
+                                                        height: 22,
+                                                        width: 22,
+                                                        child: CircularProgressIndicator(
+                                                          strokeWidth: 2.2,
+                                                          color: Colors.white,
+                                                        ),
+                                                      )
+                                                    : const Text(
+                                                        'Create account',
+                                                      ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ],
-                              ),
+                                const SizedBox(height: 14),
+                                Wrap(
+                                  alignment: WrapAlignment.center,
+                                  crossAxisAlignment:
+                                      WrapCrossAlignment.center,
+                                  children: [
+                                    const Text(
+                                      'Already registered? ',
+                                      style: TextStyle(
+                                        color: _authMute,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                    GestureDetector(
+                                      key: const Key('back-to-sign-in'),
+                                      onTap: _busy
+                                          ? null
+                                          : () => Navigator.of(context).pop(),
+                                      child: const Padding(
+                                        padding: EdgeInsets.symmetric(
+                                          vertical: 4,
+                                          horizontal: 2,
+                                        ),
+                                        child: Text(
+                                          'Sign in',
+                                          style: TextStyle(
+                                            color: _authPrimary,
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -1352,11 +1936,13 @@ class _RegisterStepProgressCard extends StatelessWidget {
   const _RegisterStepProgressCard({
     required this.loginDone,
     required this.detailsDone,
+    required this.placementDone,
     required this.completedSteps,
   });
 
   final bool loginDone;
   final bool detailsDone;
+  final bool placementDone;
   final int completedSteps;
 
   @override
@@ -1388,11 +1974,17 @@ class _RegisterStepProgressCard extends StatelessWidget {
             title: 'Add your details',
             done: detailsDone,
           ),
+          const SizedBox(height: 8),
+          _RegisterStepRow(
+            number: 4,
+            title: 'Internship workplace',
+            done: placementDone,
+          ),
           const SizedBox(height: 10),
           ClipRRect(
             borderRadius: BorderRadius.circular(999),
             child: LinearProgressIndicator(
-              value: completedSteps / 3,
+              value: completedSteps / 4,
               minHeight: 5,
               backgroundColor: Colors.white.withValues(alpha: 0.2),
               valueColor: const AlwaysStoppedAnimation<Color>(
@@ -1402,7 +1994,7 @@ class _RegisterStepProgressCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            '$completedSteps of 3 steps done',
+            '$completedSteps of 4 steps done',
             style: const TextStyle(
               color: Color(0xFFDDE8FF),
               fontSize: 11.5,
