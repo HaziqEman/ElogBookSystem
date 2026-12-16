@@ -177,6 +177,7 @@ class MobileAuthController extends Controller
             'name' => $student->name,
             'email' => $student->email,
             'matric_no' => $student->matric_no,
+            'phone_no' => $student->phone_no,
             'course' => $student->course,
             'internship_role' => $student->internship_role,
             'internship_start' => $student->internship_start?->toDateString(),
@@ -184,6 +185,16 @@ class MobileAuthController extends Controller
             'lecturer' => $student->lecturer?->name,
             'supervisor' => $student->supervisor?->name,
             'university' => $student->university?->name,
+            'profile_photo_url' => $student->profile_photo_path
+                ? (\Illuminate\Support\Str::startsWith($student->profile_photo_path, ['http://', 'https://'])
+                    ? $student->profile_photo_path
+                    : '/'.ltrim($student->profile_photo_path, '/'))
+                : null,
+            'cover_photo_url' => $student->banner_image_path
+                ? (\Illuminate\Support\Str::startsWith($student->banner_image_path, ['http://', 'https://'])
+                    ? $student->banner_image_path
+                    : '/'.ltrim($student->banner_image_path, '/'))
+                : null,
             'company_name' => $student->company_name,
             'organization_address' => $student->organization_address,
             'company_phone' => $student->company_phone,

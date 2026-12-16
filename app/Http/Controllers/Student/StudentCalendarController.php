@@ -263,7 +263,7 @@ class StudentCalendarController extends Controller
             'note_date' => 'required|date_format:Y-m-d',
             'body' => 'nullable|string|max:5000',
             'images' => 'nullable|array|max:5',
-            'images.*' => 'required|image|mimes:jpg,jpeg,png,gif,webp,heic,heif|max:10240',
+            'images.*' => 'required|file|mimes:jpg,jpeg,png,gif,webp,heic,heif|max:10240',
         ], [
             'images.max' => 'You can upload up to 5 images at a time.',
             'images.*.image' => 'Daily note attachments must be image files.',

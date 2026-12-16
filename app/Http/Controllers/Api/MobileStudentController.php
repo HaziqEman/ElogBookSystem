@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ChatMessageRequest;
+use App\Models\Attachment;
 use App\Models\Attendance;
+use App\Models\CalendarDailyNoteImage;
 use App\Models\Conversation;
 use App\Models\Logbook;
 use App\Models\Message;
@@ -12,6 +14,7 @@ use App\Models\Student;
 use App\Models\Todo;
 use App\Models\University;
 use App\Models\UserNotification;
+use App\Services\AttachmentStorage;
 use App\Services\ChatService;
 use App\Services\ChatUploader;
 use App\Services\CloudinaryUploader;
@@ -22,6 +25,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class MobileStudentController extends Controller
@@ -555,6 +559,232 @@ class MobileStudentController extends Controller
             ],
             'universities' => $universities,
         ];
+    }
+
+    public function profile(Request $request): JsonResponse
+    {
+        $student = $this->student($request);
+        $student->loadMissing(['lecturer', 'supervisor', 'university']);
+
+        $logbookCount = $student->logbooks()->count();
+        $dayNumbers = WeekPlanner::parseDays($student->working_days);
+        $workingDaysLabel = collect($dayNumbers)
+            ->map(fn (int $day) => WeekPlanner::DAY_NAMES[$day] ?? null)
+            ->filter()
+            ->implode(', ');
+
+        $memories = collect();
+
+        Attachment::whereHas('logbook', fn ($query) => $query->where('student_id', $student->student_id))
+            ->with('logbook')
+            ->orderByDesc('attachment_id')
+            ->get()
+            ->filter(fn (Attachment $attachment) => $attachment->kind() === 'image')
+            ->each(function (Attachment $attachment) use ($memories): void {
+                $entry = $attachment->logbook;
+                $date = $entry?->activity_date ?? $attachment->created_at;
+                $weekNo = $entry?->week_no;
+                $memories->push([
+                    'id' => 'logbook-'.$attachment->attachment_id,
+                    'source' => 'logbook',
+                    'label' => trim(($weekNo ? 'Week '.$weekNo : 'Logbook').($date ? ' · '.$date->format('d M') : '')),
+                    'title' => trim((string) ($entry?->title ?? '')) !== ''
+                        ? (string) $entry->title
+                        : (Str::limit(trim((string) ($entry?->description ?? '')), 70) ?: $attachment->file_name),
+                    'date' => $date?->toDateString(),
+                    'url' => $attachment->url,
+                    'name' => $attachment->file_name,
+                    'sort_ts' => $date?->timestamp ?? (int) $attachment->attachment_id,
+                ]);
+            });
+
+        CalendarDailyNoteImage::whereHas('dailyNote', fn ($query) => $query->where('student_id', $student->student_id))
+            ->with('dailyNote')
+            ->orderByDesc('daily_note_image_id')
+            ->get()
+            ->each(function (CalendarDailyNoteImage $image) use ($memories): void {
+                $note = $image->dailyNote;
+                $date = $note?->note_date ?? $image->created_at;
+                $memories->push([
+                    'id' => 'calendar-'.$image->daily_note_image_id,
+                    'source' => 'calendar',
+                    'label' => 'Calendar'.($date ? ' · '.$date->format('d M') : ''),
+                    'title' => trim((string) ($note?->body ?? '')) !== ''
+                        ? Str::limit(trim((string) $note->body), 70)
+                        : $image->file_name,
+                    'date' => $date?->toDateString(),
+                    'url' => $image->url,
+                    'name' => $image->file_name,
+                    'sort_ts' => $date?->timestamp ?? (int) $image->daily_note_image_id,
+                ]);
+            });
+
+        $conversationIds = Conversation::where('student_id', $student->student_id)->pluck('conversation_id');
+        if ($conversationIds->isNotEmpty()) {
+            Message::whereIn('conversation_id', $conversationIds)
+                ->where('sender_type', Student::class)
+                ->where('sender_id', $student->student_id)
+                ->where('type', 'image')
+                ->whereNotNull('attachment_url')
+                ->where('deleted_for_student', false)
+                ->orderByDesc('message_id')
+                ->get()
+                ->each(function (Message $message) use ($memories): void {
+                    $url = $this->mediaUrl($message->attachment_url);
+                    if ($url === null) {
+                        return;
+                    }
+                    $date = $message->created_at;
+                    $memories->push([
+                        'id' => 'chat-'.$message->message_id,
+                        'source' => 'chat',
+                        'label' => 'Chat'.($date ? ' · '.$date->format('d M') : ''),
+                        'title' => trim((string) $message->message) !== ''
+                            ? Str::limit(trim((string) $message->message), 70)
+                            : ($message->attachment_name ?: 'Chat photo'),
+                        'date' => $date?->toDateString(),
+                        'url' => $url,
+                        'name' => $message->attachment_name ?: 'Chat photo',
+                        'sort_ts' => $date?->timestamp ?? (int) $message->message_id,
+                    ]);
+                });
+        }
+
+        $sortedMemories = $memories
+            ->filter(fn (array $item) => ! empty($item['url']))
+            ->sortByDesc('sort_ts')
+            ->values()
+            ->map(function (array $item): array {
+                unset($item['sort_ts']);
+
+                return $item;
+            })
+            ->all();
+
+        return response()->json([
+            'student' => $this->profileStudentPayload($student, $workingDaysLabel),
+            'stats' => [
+                'entries' => $logbookCount,
+                'photos' => count($sortedMemories),
+                'weeks' => (int) ($student->internship_weeks ?: 0),
+            ],
+            'memories' => $sortedMemories,
+        ]);
+    }
+
+    public function updateProfileMedia(Request $request, AttachmentStorage $storage): JsonResponse
+    {
+        $request->validate([
+            'avatar' => ['nullable', 'file', 'mimes:jpg,jpeg,png,gif,webp,heic,heif', 'max:10240'],
+            'cover' => ['nullable', 'file', 'mimes:jpg,jpeg,png,gif,webp,heic,heif', 'max:10240'],
+        ], [
+            'avatar.max' => 'Profile photo must be 10 MB or smaller.',
+            'cover.max' => 'Cover photo must be 10 MB or smaller.',
+        ]);
+
+        $avatarFile = $request->file('avatar');
+        $coverFile = $request->file('cover');
+
+        if (! $avatarFile && ! $coverFile) {
+            return response()->json(['message' => 'Select a profile or cover photo to upload.'], 422);
+        }
+
+        $student = $this->student($request);
+        $oldPaths = [];
+
+        try {
+            if ($avatarFile && Schema::hasColumn('students', 'profile_photo_path')) {
+                if (filled($student->profile_photo_path)) {
+                    $oldPaths[] = $student->profile_photo_path;
+                }
+                $storedAvatar = $storage->store($avatarFile, 'avatar-'.$student->student_id);
+                $student->profile_photo_path = $storedAvatar['file_path'];
+            }
+
+            if ($coverFile && Schema::hasColumn('students', 'banner_image_path')) {
+                if (filled($student->banner_image_path)) {
+                    $oldPaths[] = $student->banner_image_path;
+                }
+                $storedCover = $storage->store($coverFile, 'cover-'.$student->student_id);
+                $student->banner_image_path = $storedCover['file_path'];
+            }
+
+            $student->save();
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return response()->json(['message' => 'Could not save photo. Please try again.'], 500);
+        }
+
+        foreach ($oldPaths as $oldPath) {
+            $storage->deletePath($oldPath);
+        }
+
+        $student->loadMissing(['lecturer', 'supervisor', 'university']);
+        $workingDaysLabel = collect(WeekPlanner::parseDays($student->working_days))
+            ->map(fn (int $day) => WeekPlanner::DAY_NAMES[$day] ?? null)
+            ->filter()
+            ->implode(', ');
+
+        return response()->json([
+            'profile_photo_url' => $this->mediaUrl($student->profile_photo_path ?? null),
+            'cover_photo_url' => $this->mediaUrl($student->banner_image_path ?? null),
+            'student' => $this->profileStudentPayload($student, $workingDaysLabel),
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function profileStudentPayload(Student $student, string $workingDaysLabel): array
+    {
+        $supervisor = $student->supervisor;
+
+        return [
+            'id' => (int) $student->student_id,
+            'name' => $student->name,
+            'email' => $student->email,
+            'matric_no' => $student->matric_no,
+            'phone_no' => $student->phone_no,
+            'course' => $student->course,
+            'university' => $student->university?->name,
+            'lecturer' => $student->lecturer?->name,
+            'lecturer_email' => $student->lecturer?->email,
+            'lecturer_faculty' => $student->lecturer?->faculty,
+            'supervisor' => $supervisor?->name,
+            'supervisor_email' => $supervisor?->email,
+            'internship_role' => $student->internship_role,
+            'internship_start' => $student->internship_start?->toDateString(),
+            'internship_weeks' => $student->internship_weeks,
+            'working_days' => $workingDaysLabel,
+            'profile_photo_url' => $this->mediaUrl($student->profile_photo_path ?? null),
+            'cover_photo_url' => $this->mediaUrl($student->banner_image_path ?? null),
+            'company' => [
+                'name' => $student->company_name ?: $supervisor?->company_name,
+                'department' => $student->department,
+                'address' => $student->organization_address,
+                'phone' => $student->company_phone,
+                'email' => $student->company_email,
+            ],
+            'industry_supervisor' => [
+                'name' => $student->company_supervisor_name ?: $supervisor?->name,
+                'position' => $student->company_supervisor_position ?: $supervisor?->position,
+                'phone' => $student->company_supervisor_phone ?: $supervisor?->phone,
+                'email' => $student->company_supervisor_email ?: $supervisor?->email,
+            ],
+        ];
+    }
+
+    private function mediaUrl(?string $path): ?string
+    {
+        $trimmed = trim((string) $path);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        return Str::startsWith($trimmed, ['http://', 'https://'])
+            ? $trimmed
+            : '/'.ltrim($trimmed, '/');
     }
 
     private function student(Request $request): Student

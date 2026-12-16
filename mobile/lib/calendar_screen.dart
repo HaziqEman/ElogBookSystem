@@ -8,6 +8,7 @@ import 'dashboard_skeleton_loader.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'data/mobile_api.dart';
+import 'services/chat_media_cache.dart';
 import 'widgets/app_feedback_snackbar.dart';
 import 'widgets/apple_motion.dart';
 
@@ -512,11 +513,39 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
     setState(() => _savingNote = true);
     try {
-      await widget.api.saveCalendarNote(
+      final pendingBytes = <Uint8List>[];
+      for (final file in pending) {
+        pendingBytes.add(await file.readAsBytes());
+      }
+      final response = await widget.api.saveCalendarNote(
         date: dayKey,
         body: body,
         images: pending,
       );
+      if (pendingBytes.isNotEmpty) {
+        final note = response['note'];
+        if (note is Map && note['images'] is List) {
+          final rawImages = note['images'] as List;
+          final startIdx = rawImages.length - pendingBytes.length;
+          if (startIdx >= 0) {
+            final baseUri = Uri.tryParse(widget.api.serverUrl);
+            for (var i = 0; i < pendingBytes.length; i++) {
+              final img = rawImages[startIdx + i];
+              if (img is Map && img['url'] is String) {
+                final rawUrl = (img['url'] as String).trim();
+                if (rawUrl.isNotEmpty) {
+                  final parsed = Uri.tryParse(rawUrl);
+                  final resolved = (parsed != null && parsed.hasAuthority) ||
+                          baseUri == null
+                      ? rawUrl
+                      : baseUri.resolve(rawUrl).toString();
+                  await ChatMediaCache.put(resolved, pendingBytes[i]);
+                }
+              }
+            }
+          }
+        }
+      }
       if (!mounted) return;
       await _loadMonth(showLoading: false, syncNoteInput: true);
       if (!mounted) return;
@@ -3410,8 +3439,9 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
         imageQuality: 85,
       );
       if (picked == null || !mounted) return;
-      if (await picked.length() > 10 * 1024 * 1024) {
-        if (!mounted) return;
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+      if (bytes.length > 10 * 1024 * 1024) {
         showAppFeedbackSnackBar(
           context,
           message: '${picked.name} is larger than 10 MB.',
@@ -3430,7 +3460,18 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
       if (note is Map && note['images'] is List) {
         final rawImages = note['images'] as List;
         if (rawImages.isNotEmpty && rawImages.last is Map) {
-          uploadedId = ((rawImages.last as Map)['id'] as num?)?.toInt();
+          final lastImg = rawImages.last as Map;
+          uploadedId = (lastImg['id'] as num?)?.toInt();
+          final rawUrl = (lastImg['url'] as String? ?? '').trim();
+          if (rawUrl.isNotEmpty) {
+            final parsed = Uri.tryParse(rawUrl);
+            final baseUri = Uri.tryParse(widget.api.serverUrl);
+            final resolved = (parsed != null && parsed.hasAuthority) ||
+                    baseUri == null
+                ? rawUrl
+                : baseUri.resolve(rawUrl).toString();
+            await ChatMediaCache.put(resolved, bytes);
+          }
         }
       }
       await widget.onReload();
@@ -4435,7 +4476,7 @@ class _PinPillButton extends StatelessWidget {
   }
 }
 
-class _CalImageRenderer extends StatelessWidget {
+class _CalImageRenderer extends StatefulWidget {
   const _CalImageRenderer({
     required this.api,
     required this.image,
@@ -4451,47 +4492,110 @@ class _CalImageRenderer extends StatelessWidget {
   final bool lightPlaceholder;
 
   @override
-  Widget build(BuildContext context) {
+  State<_CalImageRenderer> createState() => _CalImageRendererState();
+}
+
+class _CalImageRendererState extends State<_CalImageRenderer> {
+  Uint8List? _bytes;
+  bool _failed = false;
+  int _loadToken = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolve();
+  }
+
+  @override
+  void didUpdateWidget(covariant _CalImageRenderer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.image.url != widget.image.url ||
+        oldWidget.image.cachedBytes != widget.image.cachedBytes ||
+        oldWidget.image.localFile?.path != widget.image.localFile?.path) {
+      _resolve();
+    }
+  }
+
+  String _resolvedUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final parsed = Uri.tryParse(trimmed);
+    final baseUri = Uri.tryParse(widget.api.serverUrl);
+    if ((parsed != null && parsed.hasAuthority) || baseUri == null) {
+      return trimmed;
+    }
+    return baseUri.resolve(trimmed).toString();
+  }
+
+  void _resolve() {
+    final image = widget.image;
     if (image.cachedBytes != null) {
+      _bytes = image.cachedBytes;
+      _failed = false;
+      return;
+    }
+    if (image.localFile != null) {
+      _bytes = null;
+      _failed = false;
+      final token = ++_loadToken;
+      image.localFile!.readAsBytes().then((data) {
+        if (!mounted || token != _loadToken) return;
+        setState(() => _bytes = data);
+      }).catchError((_) {
+        if (!mounted || token != _loadToken) return;
+        setState(() => _failed = true);
+      });
+      return;
+    }
+    final resolved = _resolvedUrl(image.url ?? '');
+    if (resolved.isEmpty) {
+      _bytes = null;
+      _failed = true;
+      return;
+    }
+    final cached = ChatMediaCache.peek(resolved);
+    if (cached != null) {
+      _bytes = cached;
+      _failed = false;
+      return;
+    }
+    _bytes = null;
+    _failed = false;
+    final token = ++_loadToken;
+    ChatMediaCache.getOrFetch(resolved, widget.api.attachmentBytes).then((data) {
+      if (!mounted || token != _loadToken) return;
+      setState(() {
+        if (data != null && data.isNotEmpty) {
+          _bytes = data;
+          _failed = false;
+        } else {
+          _failed = true;
+        }
+      });
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_bytes != null) {
+      final decodeWidth = (MediaQuery.devicePixelRatioOf(context) * 320)
+          .round()
+          .clamp(256, 1024);
       return Image.memory(
-        image.cachedBytes!,
-        fit: fit,
-        alignment: alignment,
+        _bytes!,
+        fit: widget.fit,
+        alignment: widget.alignment,
+        cacheWidth: decodeWidth,
+        gaplessPlayback: true,
         errorBuilder: (_, _, _) => _broken(),
       );
     }
-    if (image.localFile != null) {
-      return FutureBuilder<Uint8List>(
-        future: image.localFile!.readAsBytes(),
-        builder: (context, snapshot) {
-          if (snapshot.hasData) {
-            return Image.memory(snapshot.data!, fit: fit, alignment: alignment);
-          }
-          return _loadingBox();
-        },
-      );
-    }
-    final url = image.url ?? '';
-    if (url.isEmpty) return _broken();
-    return FutureBuilder<Uint8List>(
-      future: api.attachmentBytes(url),
-      builder: (context, snapshot) {
-        if (snapshot.hasData) {
-          return Image.memory(
-            snapshot.data!,
-            fit: fit,
-            alignment: alignment,
-            errorBuilder: (_, _, _) => _broken(),
-          );
-        }
-        if (snapshot.hasError) return _broken();
-        return _loadingBox();
-      },
-    );
+    if (_failed) return _broken();
+    return _loadingBox();
   }
 
   Widget _loadingBox() => Container(
-    color: lightPlaceholder ? _surfaceLow : Colors.transparent,
+    color: widget.lightPlaceholder ? _surfaceLow : Colors.transparent,
     alignment: Alignment.center,
     child: const SizedBox(
       width: 20,
@@ -4501,11 +4605,11 @@ class _CalImageRenderer extends StatelessWidget {
   );
 
   Widget _broken() => Container(
-    color: lightPlaceholder ? _surfaceLow : Colors.transparent,
+    color: widget.lightPlaceholder ? _surfaceLow : Colors.transparent,
     alignment: Alignment.center,
     child: Icon(
       Icons.broken_image_outlined,
-      color: lightPlaceholder ? _mute : Colors.white,
+      color: widget.lightPlaceholder ? _mute : Colors.white,
     ),
   );
 }

@@ -3,11 +3,13 @@
 namespace Tests\Feature;
 
 use App\Events\MessageSent;
+use App\Models\CalendarDailyNote;
 use App\Models\Conversation;
 use App\Models\Feedback;
 use App\Models\Lecturer;
 use App\Models\Logbook;
 use App\Models\Student;
+use App\Models\Supervisor;
 use App\Models\University;
 use App\Models\UserNotification;
 use App\Services\ChatUploader;
@@ -519,6 +521,125 @@ class MobileApiTest extends TestCase
             'company_email' => 'hr@petronas.test',
         ])->assertStatus(422)
             ->assertJsonPath('errors.email.0', 'This email is already used by another account.');
+    }
+
+    public function test_mobile_profile_returns_student_company_memories_and_updates_avatar_and_cover(): void
+    {
+        $student = $this->createStudent();
+        $university = University::create([
+            'name' => 'Universiti Teknologi MARA',
+            'is_verified' => true,
+        ]);
+        $supervisor = Supervisor::create([
+            'name' => 'Encik Farid Hakim',
+            'email' => 'farid@petronas.test',
+            'password' => bcrypt('secret'),
+            'company_name' => 'Petronas Digital Sdn Bhd',
+            'position' => 'Tech Lead',
+            'phone' => '019-234 5678',
+            'must_change_password' => false,
+        ]);
+        $student->forceFill([
+            'university_id' => $university->university_id,
+            'supervisor_id' => $supervisor->supervisor_id,
+            'department' => 'Platform Engineering',
+            'organization_address' => 'Tower 1, KLCC, 50088 Kuala Lumpur',
+            'company_name' => 'Petronas Digital Sdn Bhd',
+            'company_phone' => '03-8888 1234',
+            'company_email' => 'internship@petronas.test',
+            'company_supervisor_name' => 'Encik Farid Hakim',
+            'company_supervisor_position' => 'Tech Lead',
+            'company_supervisor_phone' => '019-234 5678',
+            'company_supervisor_email' => 'farid@petronas.test',
+            'internship_weeks' => 14,
+        ])->save();
+
+        $logbook = Logbook::create([
+            'student_id' => $student->student_id,
+            'week_no' => 1,
+            'title' => 'Onboarding & Architecture',
+            'activity_date' => '2026-12-10',
+            'description' => 'Set up workspace',
+            'status' => 'Pending',
+        ]);
+        $logbook->attachments()->create([
+            'file_name' => 'office.jpg',
+            'file_path' => 'uploads/office-sample.jpg',
+            'upload_date' => '2026-12-10',
+        ]);
+        $logbook->attachments()->create([
+            'file_name' => 'report.pdf',
+            'file_path' => 'uploads/report-sample.pdf',
+            'upload_date' => '2026-12-10',
+        ]);
+
+        $note = CalendarDailyNote::create([
+            'student_id' => $student->student_id,
+            'note_date' => '2026-12-11',
+            'body' => 'Team sync photo',
+        ]);
+        $note->images()->create([
+            'file_name' => 'sync.png',
+            'file_path' => 'uploads/sync-sample.png',
+        ]);
+
+        $conversation = Conversation::create([
+            'student_id' => $student->student_id,
+            'lecturer_id' => $student->lecturer_id,
+        ]);
+        $conversation->messages()->create([
+            'sender_type' => Student::class,
+            'sender_id' => $student->student_id,
+            'message' => 'Whiteboard draft',
+            'type' => 'image',
+            'attachment_url' => 'uploads/whiteboard.jpg',
+            'attachment_name' => 'whiteboard.jpg',
+        ]);
+
+        $token = $student->createToken('mobile', ['mobile'])->plainTextToken;
+
+        $this->withToken($token)
+            ->getJson('/api/mobile/profile')
+            ->assertOk()
+            ->assertJsonPath('student.matric_no', 'MOBILE-API-001')
+            ->assertJsonPath('student.university', 'Universiti Teknologi MARA')
+            ->assertJsonPath('student.company.name', 'Petronas Digital Sdn Bhd')
+            ->assertJsonPath('student.company.phone', '03-8888 1234')
+            ->assertJsonPath('student.industry_supervisor.name', 'Encik Farid Hakim')
+            ->assertJsonPath('stats.entries', 1)
+            ->assertJsonPath('stats.photos', 3)
+            ->assertJsonPath('stats.weeks', 14)
+            ->assertJsonCount(3, 'memories');
+
+        $avatar = UploadedFile::fake()->image('avatar.jpg', 100, 100);
+        $cover = UploadedFile::fake()->image('cover.png', 400, 200);
+
+        $mediaRes = $this->withToken($token)
+            ->withHeaders(['Accept' => 'application/json'])
+            ->post('/api/mobile/profile/media', [
+                'avatar' => $avatar,
+                'cover' => $cover,
+            ])
+            ->assertOk()
+            ->assertJsonStructure(['profile_photo_url', 'cover_photo_url', 'student']);
+
+        $this->assertNotEmpty($mediaRes->json('profile_photo_url'));
+        $this->assertNotEmpty($mediaRes->json('cover_photo_url'));
+        $fresh = $student->fresh();
+        $this->assertNotNull($fresh->profile_photo_path);
+        $this->assertNotNull($fresh->banner_image_path);
+
+        // Mobile calendar note upload handles fake mobile filenames/image bytes cleanly.
+        $noteUpload = UploadedFile::fake()->image('note-photo.jpg', 120, 120);
+        $this->withToken($token)
+            ->withHeaders(['Accept' => 'application/json'])
+            ->post('/api/mobile/calendar/notes', [
+                'note_date' => '2026-12-16',
+                'body' => 'Mobile note with image',
+                'images' => [$noteUpload],
+            ])
+            ->assertOk()
+            ->assertJsonCount(1, 'note.images');
     }
 
     private function createStudent(): Student

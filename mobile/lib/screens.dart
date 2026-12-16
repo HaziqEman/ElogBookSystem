@@ -23,8 +23,8 @@ export 'attendance_screen.dart';
 export 'calendar_screen.dart';
 export 'dashboard_screen.dart';
 export 'logbook_screen.dart';
+export 'profile_screen.dart';
 
-const _bg = Color(0xFFF2F2F7);
 const _card = Colors.white;
 const _ink = Color(0xFF1C1C1E);
 const _mute = Color(0xFF636366);
@@ -33,98 +33,6 @@ const _blue = Color(0xFF0058BC);
 const _purple = Color(0xFF4C4ACA);
 const _green = Color(0xFF006E28);
 const _red = Color(0xFFBA1A1A);
-
-class _SectionHeading extends StatelessWidget {
-  const _SectionHeading({required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(2, 20, 2, 9),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(title, style: Theme.of(context).textTheme.titleLarge),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ListRow extends StatelessWidget {
-  const _ListRow({
-    required this.title,
-    required this.subtitle,
-    this.icon,
-    this.iconColor,
-    this.iconBackground,
-    this.divider = false,
-  });
-
-  final String title;
-  final String subtitle;
-  final IconData? icon;
-  final Color? iconColor;
-  final Color? iconBackground;
-  final bool divider;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
-        decoration: BoxDecoration(
-          border: divider
-              ? const Border(bottom: BorderSide(color: _line))
-              : null,
-        ),
-        child: Row(
-          children: [
-            if (icon != null) ...[
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: iconBackground,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(icon, size: 19, color: iconColor),
-              ),
-              const SizedBox(width: 11),
-            ],
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: _ink,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: _mute, fontSize: 11),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
 
 class MessagesScreen extends StatefulWidget {
   const MessagesScreen({
@@ -1031,18 +939,16 @@ class _MessagesScreenState extends State<MessagesScreen>
     }
     if (filtered.accepted.isEmpty || !mounted) return;
 
-    final confirmed = await Navigator.of(
-      context,
-      rootNavigator: true,
-    ).push<List<StagedChatMedia>>(
-      MaterialPageRoute<List<StagedChatMedia>>(
-        builder: (_) => WhatsAppMediaPreviewScreen(
-          initialItems: filtered.accepted,
-          recipientName: _activePartnerName,
-          picker: _mediaPicker,
-        ),
-      ),
-    );
+    final confirmed = await Navigator.of(context, rootNavigator: true)
+        .push<List<StagedChatMedia>>(
+          MaterialPageRoute<List<StagedChatMedia>>(
+            builder: (_) => WhatsAppMediaPreviewScreen(
+              initialItems: filtered.accepted,
+              recipientName: _activePartnerName,
+              picker: _mediaPicker,
+            ),
+          ),
+        );
     if (!mounted || confirmed == null || confirmed.isEmpty) return;
     await _sendStagedMedia(confirmed);
   }
@@ -1053,12 +959,7 @@ class _MessagesScreenState extends State<MessagesScreen>
 
     final nowLabel = TimeOfDay.now().format(context);
     final staged = items
-        .map(
-          (item) => (
-            item: item,
-            clientId: _generateUuidV4(),
-          ),
-        )
+        .map((item) => (item: item, clientId: _generateUuidV4()))
         .toList();
 
     setState(() {
@@ -1114,8 +1015,7 @@ class _MessagesScreenState extends State<MessagesScreen>
             localImageBytes: entry.item.isImage ? entry.item.bytes : null,
             localFileBytes: entry.item.isImage ? null : entry.item.bytes,
           );
-          if (entry.item.isImage &&
-              (sentMsg.attachmentUrl ?? '').isNotEmpty) {
+          if (entry.item.isImage && (sentMsg.attachmentUrl ?? '').isNotEmpty) {
             unawaited(
               ChatMediaCache.put(sentMsg.attachmentUrl, entry.item.bytes),
             );
@@ -1365,298 +1265,326 @@ class _MessagesScreenState extends State<MessagesScreen>
               key: const Key('messages-dismiss-area'),
               behavior: HitTestBehavior.translucent,
               onTap: _dismissKeyboard,
-            child: Stack(
-              children: [
-              if (_loading)
-                const MessagesSkeletonLoader(key: ValueKey('messages-skeleton'))
-              else if (_error != null)
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 52,
-                          height: 52,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFE5F0FF),
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                          child: const Icon(
-                            Icons.chat_bubble_outline_rounded,
-                            color: _blue,
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        const Text(
-                          'Could not load messages',
-                          style: TextStyle(
-                            fontFamily: 'Jost',
-                            color: _ink,
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          '$_error',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontFamily: 'InstrumentSans',
-                            color: _mute,
-                            fontSize: 12,
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        FilledButton.icon(
-                          onPressed: () => _loadConversation(_activeContact),
-                          icon: const Icon(Icons.refresh_rounded),
-                          label: const Text('Try again'),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              else if (_messages.isEmpty)
-                const _MessageEmptyState()
-              else
-                NotificationListener<ScrollNotification>(
-                  onNotification: (notification) {
-                    if (notification is ScrollStartNotification &&
-                        notification.dragDetails != null) {
-                      _userDragging = true;
-                      _pinnedToBottom = false;
-                    } else if (notification is ScrollEndNotification) {
-                      _userDragging = false;
-                      final distance =
-                          notification.metrics.maxScrollExtent -
-                          notification.metrics.pixels;
-                      _pinnedToBottom = distance <= 16;
-                    }
-                    return false;
-                  },
-                  child: NotificationListener<ScrollMetricsNotification>(
-                    onNotification: (notification) {
-                      final viewport = notification.metrics.viewportDimension;
-                      final prevViewport = _lastViewportExtent;
-                      _lastViewportExtent = viewport;
-                      final viewportChanged =
-                          prevViewport != null &&
-                          (viewport - prevViewport).abs() > 1.0;
-                      if (viewportChanged &&
-                          _pinnedToBottom &&
-                          !_userDragging &&
-                          _messageScrollController.hasClients) {
-                        final pos = _messageScrollController.position;
-                        if (pos.maxScrollExtent - pos.pixels > 2) {
-                          _keepMessagesAtBottom();
-                        }
-                      }
-                      return false;
-                    },
-                    child: CustomScrollView(
-                      key: ValueKey('messages-thread-$_activeContact'),
-                      controller: _messageScrollController,
-                      scrollCacheExtent: const ScrollCacheExtent.pixels(600),
-                      keyboardDismissBehavior:
-                          ScrollViewKeyboardDismissBehavior.onDrag,
-                      physics: const BouncingScrollPhysics(
-                        parent: AlwaysScrollableScrollPhysics(),
-                      ),
-                      slivers: [
-                        if (_loadingOlder)
-                          const SliverToBoxAdapter(
-                            key: Key('messages-loading-older'),
-                            child: Padding(
-                              padding: EdgeInsets.symmetric(vertical: 12),
-                              child: Center(
-                                child: SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                ),
+              child: Stack(
+                children: [
+                  if (_loading)
+                    const MessagesSkeletonLoader(
+                      key: ValueKey('messages-skeleton'),
+                    )
+                  else if (_error != null)
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 52,
+                              height: 52,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFE5F0FF),
+                                borderRadius: BorderRadius.circular(18),
+                              ),
+                              child: const Icon(
+                                Icons.chat_bubble_outline_rounded,
+                                color: _blue,
                               ),
                             ),
-                          )
-                        else if (_hasMoreOlder)
-                          SliverToBoxAdapter(
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 10, bottom: 4),
-                              child: Center(
-                                child: TextButton(
-                                  key: const Key('messages-load-older'),
-                                  onPressed: _loadOlderMessages,
-                                  style: TextButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 6,
-                                    ),
-                                    minimumSize: Size.zero,
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                    foregroundColor: _blue,
-                                    backgroundColor: Colors.white,
-                                    shape: const StadiumBorder(
-                                      side: BorderSide(
-                                        color: Color(0xFFE5E5EA),
+                            const SizedBox(height: 14),
+                            const Text(
+                              'Could not load messages',
+                              style: TextStyle(
+                                fontFamily: 'Jost',
+                                color: _ink,
+                                fontSize: 17,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            Text(
+                              '$_error',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontFamily: 'InstrumentSans',
+                                color: _mute,
+                                fontSize: 12,
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            FilledButton.icon(
+                              onPressed: () =>
+                                  _loadConversation(_activeContact),
+                              icon: const Icon(Icons.refresh_rounded),
+                              label: const Text('Try again'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else if (_messages.isEmpty)
+                    const _MessageEmptyState()
+                  else
+                    NotificationListener<ScrollNotification>(
+                      onNotification: (notification) {
+                        if (notification is ScrollStartNotification &&
+                            notification.dragDetails != null) {
+                          _userDragging = true;
+                          _pinnedToBottom = false;
+                        } else if (notification is ScrollEndNotification) {
+                          _userDragging = false;
+                          final distance =
+                              notification.metrics.maxScrollExtent -
+                              notification.metrics.pixels;
+                          _pinnedToBottom = distance <= 16;
+                        }
+                        return false;
+                      },
+                      child: NotificationListener<ScrollMetricsNotification>(
+                        onNotification: (notification) {
+                          final viewport =
+                              notification.metrics.viewportDimension;
+                          final prevViewport = _lastViewportExtent;
+                          _lastViewportExtent = viewport;
+                          final viewportChanged =
+                              prevViewport != null &&
+                              (viewport - prevViewport).abs() > 1.0;
+                          if (viewportChanged &&
+                              _pinnedToBottom &&
+                              !_userDragging &&
+                              _messageScrollController.hasClients) {
+                            final pos = _messageScrollController.position;
+                            if (pos.maxScrollExtent - pos.pixels > 2) {
+                              _keepMessagesAtBottom();
+                            }
+                          }
+                          return false;
+                        },
+                        child: CustomScrollView(
+                          key: ValueKey('messages-thread-$_activeContact'),
+                          controller: _messageScrollController,
+                          scrollCacheExtent: const ScrollCacheExtent.pixels(
+                            600,
+                          ),
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          physics: const BouncingScrollPhysics(
+                            parent: AlwaysScrollableScrollPhysics(),
+                          ),
+                          slivers: [
+                            if (_loadingOlder)
+                              const SliverToBoxAdapter(
+                                key: Key('messages-loading-older'),
+                                child: Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 12),
+                                  child: Center(
+                                    child: SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
                                       ),
                                     ),
                                   ),
-                                  child: const Text(
-                                    'Load earlier messages',
+                                ),
+                              )
+                            else if (_hasMoreOlder)
+                              SliverToBoxAdapter(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(
+                                    top: 10,
+                                    bottom: 4,
+                                  ),
+                                  child: Center(
+                                    child: TextButton(
+                                      key: const Key('messages-load-older'),
+                                      onPressed: _loadOlderMessages,
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 6,
+                                        ),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                        foregroundColor: _blue,
+                                        backgroundColor: Colors.white,
+                                        shape: const StadiumBorder(
+                                          side: BorderSide(
+                                            color: Color(0xFFE5E5EA),
+                                          ),
+                                        ),
+                                      ),
+                                      child: const Text(
+                                        'Load earlier messages',
+                                        style: TextStyle(
+                                          fontFamily: 'InstrumentSans',
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            for (final entry in groupedRenderItems.entries)
+                              SliverMainAxisGroup(
+                                slivers: [
+                                  SliverPersistentHeader(
+                                    key: ValueKey('message-date-${entry.key}'),
+                                    pinned: true,
+                                    delegate: _StickyConversationDateDelegate(
+                                      title: entry.key,
+                                    ),
+                                  ),
+                                  SliverPadding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      16,
+                                      4,
+                                      16,
+                                      4,
+                                    ),
+                                    sliver: SliverList.builder(
+                                      itemCount: entry.value.length,
+                                      itemBuilder: (context, index) {
+                                        final item = entry.value[index];
+                                        if (item is _PhotoAlbumRenderItem) {
+                                          final first = item.photos.first;
+                                          return RepaintBoundary(
+                                            key: ValueKey(
+                                              'chat-album-${first.serverId ?? first.clientId ?? '${entry.key}-$index'}',
+                                            ),
+                                            child: _PhotoAlbumBubble(
+                                              photos: item.photos,
+                                              fetchBytes:
+                                                  widget.api.attachmentBytes,
+                                              isFirstInGroup:
+                                                  item.isFirstInGroup,
+                                              isLastInGroup: item.isLastInGroup,
+                                              showDelivered: item.isLastMine,
+                                              onTapPhoto: (photoIdx) =>
+                                                  _openLightbox(
+                                                    item.photos,
+                                                    photoIdx,
+                                                  ),
+                                            ),
+                                          );
+                                        }
+                                        final single =
+                                            item as _SingleMessageRenderItem;
+                                        final message = single.message;
+                                        return RepaintBoundary(
+                                          key: ValueKey(
+                                            'chat-message-${message.serverId ?? message.clientId ?? '${entry.key}-$index'}',
+                                          ),
+                                          child: _SwipeReplyMessageBubble(
+                                            message: message,
+                                            fetchBytes:
+                                                widget.api.attachmentBytes,
+                                            isFirstInGroup:
+                                                single.isFirstInGroup,
+                                            isLastInGroup: single.isLastInGroup,
+                                            showDelivered: single.isLastMine,
+                                            onReply: () => _replyTo(message),
+                                            onOpenPhoto:
+                                                message.attachmentType ==
+                                                    'image'
+                                                ? () => _openLightbox([
+                                                    message,
+                                                  ], 0)
+                                                : null,
+                                            onOpenDocument:
+                                                (message.attachmentType !=
+                                                        'image' &&
+                                                    ((message.attachmentName ??
+                                                                '')
+                                                            .isNotEmpty ||
+                                                        (message.attachmentUrl ??
+                                                                '')
+                                                            .isNotEmpty))
+                                                ? () => _openDocument(message)
+                                                : null,
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            const SliverToBoxAdapter(
+                              child: SizedBox(height: 6),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  if (!_loading && _error == null && _messages.isNotEmpty)
+                    Positioned(
+                      right: 16,
+                      bottom: 8,
+                      child: ValueListenableBuilder<bool>(
+                        valueListenable: _showJumpToLatest,
+                        builder: (context, showJump, child) => AnimatedSlide(
+                          offset: showJump
+                              ? Offset.zero
+                              : const Offset(0, 0.25),
+                          duration: const Duration(milliseconds: 220),
+                          child: AnimatedOpacity(
+                            opacity: showJump ? 1 : 0,
+                            duration: const Duration(milliseconds: 180),
+                            child: IgnorePointer(
+                              ignoring: !showJump,
+                              child: child,
+                            ),
+                          ),
+                        ),
+                        child: Material(
+                          color: Colors.white.withValues(alpha: 0.96),
+                          elevation: 3,
+                          shadowColor: _ink.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(999),
+                          child: InkWell(
+                            key: const Key('messages-jump-latest'),
+                            onTap: _jumpToLatest,
+                            borderRadius: BorderRadius.circular(999),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: _line.withValues(alpha: 0.7),
+                                ),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 18,
+                                    color: _blue,
+                                  ),
+                                  SizedBox(width: 3),
+                                  Text(
+                                    'Latest',
                                     style: TextStyle(
                                       fontFamily: 'InstrumentSans',
+                                      color: _blue,
                                       fontSize: 12,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
-                                ),
+                                ],
                               ),
                             ),
-                          ),
-                        for (final entry in groupedRenderItems.entries)
-                          SliverMainAxisGroup(
-                            slivers: [
-                              SliverPersistentHeader(
-                                key: ValueKey('message-date-${entry.key}'),
-                                pinned: true,
-                                delegate: _StickyConversationDateDelegate(
-                                  title: entry.key,
-                                ),
-                              ),
-                              SliverPadding(
-                                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-                                sliver: SliverList.builder(
-                                  itemCount: entry.value.length,
-                                  itemBuilder: (context, index) {
-                                    final item = entry.value[index];
-                                    if (item is _PhotoAlbumRenderItem) {
-                                      final first = item.photos.first;
-                                      return RepaintBoundary(
-                                        key: ValueKey(
-                                          'chat-album-${first.serverId ?? first.clientId ?? '${entry.key}-$index'}',
-                                        ),
-                                        child: _PhotoAlbumBubble(
-                                          photos: item.photos,
-                                          fetchBytes:
-                                              widget.api.attachmentBytes,
-                                          isFirstInGroup: item.isFirstInGroup,
-                                          isLastInGroup: item.isLastInGroup,
-                                          showDelivered: item.isLastMine,
-                                          onTapPhoto: (photoIdx) =>
-                                              _openLightbox(
-                                                item.photos,
-                                                photoIdx,
-                                              ),
-                                        ),
-                                      );
-                                    }
-                                    final single =
-                                        item as _SingleMessageRenderItem;
-                                    final message = single.message;
-                                    return RepaintBoundary(
-                                      key: ValueKey(
-                                        'chat-message-${message.serverId ?? message.clientId ?? '${entry.key}-$index'}',
-                                      ),
-                                      child: _SwipeReplyMessageBubble(
-                                        message: message,
-                                        fetchBytes: widget.api.attachmentBytes,
-                                        isFirstInGroup: single.isFirstInGroup,
-                                        isLastInGroup: single.isLastInGroup,
-                                        showDelivered: single.isLastMine,
-                                        onReply: () => _replyTo(message),
-                                        onOpenPhoto:
-                                            message.attachmentType == 'image'
-                                            ? () => _openLightbox([message], 0)
-                                            : null,
-                                        onOpenDocument:
-                                            (message.attachmentType !=
-                                                    'image' &&
-                                                ((message.attachmentName ?? '')
-                                                        .isNotEmpty ||
-                                                    (message.attachmentUrl ??
-                                                            '')
-                                                        .isNotEmpty))
-                                            ? () => _openDocument(message)
-                                            : null,
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-                            ],
-                          ),
-                        const SliverToBoxAdapter(child: SizedBox(height: 6)),
-                      ],
-                    ),
-                  ),
-                ),
-              if (!_loading && _error == null && _messages.isNotEmpty)
-                Positioned(
-                  right: 16,
-                  bottom: 8,
-                  child: ValueListenableBuilder<bool>(
-                    valueListenable: _showJumpToLatest,
-                    builder: (context, showJump, child) => AnimatedSlide(
-                      offset: showJump ? Offset.zero : const Offset(0, 0.25),
-                      duration: const Duration(milliseconds: 220),
-                      child: AnimatedOpacity(
-                        opacity: showJump ? 1 : 0,
-                        duration: const Duration(milliseconds: 180),
-                        child: IgnorePointer(ignoring: !showJump, child: child),
-                      ),
-                    ),
-                    child: Material(
-                      color: Colors.white.withValues(alpha: 0.96),
-                      elevation: 3,
-                      shadowColor: _ink.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(999),
-                      child: InkWell(
-                        key: const Key('messages-jump-latest'),
-                        onTap: _jumpToLatest,
-                        borderRadius: BorderRadius.circular(999),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: _line.withValues(alpha: 0.7),
-                            ),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.keyboard_arrow_down_rounded,
-                                size: 18,
-                                color: _blue,
-                              ),
-                              SizedBox(width: 3),
-                              Text(
-                                'Latest',
-                                style: TextStyle(
-                                  fontFamily: 'InstrumentSans',
-                                  color: _blue,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ),
-            ],
+                ],
+              ),
             ),
-          ),
           ),
         ),
         Padding(
@@ -1689,89 +1617,86 @@ class _MessagesScreenState extends State<MessagesScreen>
                     ),
                   ],
                 ),
-                    child: Row(
-                      children: [
-                        IconButton(
-                          key: const Key('message-attachments'),
-                          tooltip: 'Attachments',
-                          onPressed: _sendingAttachment
-                              ? null
-                              : _toggleAttachmentTray,
-                          style: IconButton.styleFrom(
-                            backgroundColor: _attachmentTrayOpen
-                                ? _blue.withValues(alpha: 0.12)
-                                : const Color(0xFFF7F7FA),
-                            foregroundColor: _attachmentTrayOpen ? _blue : _mute,
-                            fixedSize: const Size(38, 38),
-                          ),
-                          icon: Icon(
-                            _attachmentTrayOpen
-                                ? Icons.close_rounded
-                                : Icons.add_rounded,
-                            size: 21,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: TextField(
-                            key: const Key('message-input'),
-                            controller: _controller,
-                            focusNode: _messageFocusNode,
-                            textInputAction: TextInputAction.send,
-                            onSubmitted: (_) => _send(),
-                            style: const TextStyle(
-                              fontFamily: 'InstrumentSans',
-                              color: _ink,
-                              fontSize: 14,
-                            ),
-                            decoration: InputDecoration(
-                              hintText: 'Message $_activePartnerName...',
-                              hintStyle: const TextStyle(
-                                fontFamily: 'InstrumentSans',
-                                color: _mute,
-                                fontSize: 14,
-                              ),
-                              border: InputBorder.none,
-                              enabledBorder: InputBorder.none,
-                              focusedBorder: InputBorder.none,
-                              filled: false,
-                              isDense: true,
-                              contentPadding: const EdgeInsets.symmetric(
-                                vertical: 10,
-                              ),
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          key: const Key('message-quick-camera'),
-                          tooltip: 'Camera',
-                          onPressed: _sendingAttachment
-                              ? null
-                              : _captureMessagePhoto,
-                          icon: const Icon(
-                            Icons.photo_camera_outlined,
-                            color: _mute,
-                            size: 21,
-                          ),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        const SizedBox(width: 2),
-                        IconButton.filled(
-                          key: const Key('send-message'),
-                          tooltip: 'Send message',
-                          onPressed: _send,
-                          icon: const Icon(
-                            Icons.arrow_upward_rounded,
-                            size: 19,
-                          ),
-                          style: IconButton.styleFrom(
-                            backgroundColor: _blue,
-                            foregroundColor: Colors.white,
-                            fixedSize: const Size(40, 40),
-                          ),
-                        ),
-                      ],
+                child: Row(
+                  children: [
+                    IconButton(
+                      key: const Key('message-attachments'),
+                      tooltip: 'Attachments',
+                      onPressed: _sendingAttachment
+                          ? null
+                          : _toggleAttachmentTray,
+                      style: IconButton.styleFrom(
+                        backgroundColor: _attachmentTrayOpen
+                            ? _blue.withValues(alpha: 0.12)
+                            : const Color(0xFFF7F7FA),
+                        foregroundColor: _attachmentTrayOpen ? _blue : _mute,
+                        fixedSize: const Size(38, 38),
+                      ),
+                      icon: Icon(
+                        _attachmentTrayOpen
+                            ? Icons.close_rounded
+                            : Icons.add_rounded,
+                        size: 21,
+                      ),
                     ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: TextField(
+                        key: const Key('message-input'),
+                        controller: _controller,
+                        focusNode: _messageFocusNode,
+                        textInputAction: TextInputAction.send,
+                        onSubmitted: (_) => _send(),
+                        style: const TextStyle(
+                          fontFamily: 'InstrumentSans',
+                          color: _ink,
+                          fontSize: 14,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: 'Message $_activePartnerName...',
+                          hintStyle: const TextStyle(
+                            fontFamily: 'InstrumentSans',
+                            color: _mute,
+                            fontSize: 14,
+                          ),
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          filled: false,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 10,
+                          ),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      key: const Key('message-quick-camera'),
+                      tooltip: 'Camera',
+                      onPressed: _sendingAttachment
+                          ? null
+                          : _captureMessagePhoto,
+                      icon: const Icon(
+                        Icons.photo_camera_outlined,
+                        color: _mute,
+                        size: 21,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    const SizedBox(width: 2),
+                    IconButton.filled(
+                      key: const Key('send-message'),
+                      tooltip: 'Send message',
+                      onPressed: _send,
+                      icon: const Icon(Icons.arrow_upward_rounded, size: 19),
+                      style: IconButton.styleFrom(
+                        backgroundColor: _blue,
+                        foregroundColor: Colors.white,
+                        fixedSize: const Size(40, 40),
+                      ),
+                    ),
+                  ],
+                ),
               ),
               AnimatedSize(
                 duration: const Duration(milliseconds: 220),
@@ -2292,10 +2217,7 @@ class _SwipeReplyMessageBubbleState extends State<_SwipeReplyMessageBubble>
                       ),
                     ),
                   ),
-                Transform.translate(
-                  offset: Offset(offset, 0),
-                  child: child,
-                ),
+                Transform.translate(offset: Offset(offset, 0), child: child),
               ],
             );
           },
@@ -2530,7 +2452,11 @@ class _ChatDocumentCard extends StatelessWidget {
                   ),
                   alignment: Alignment.center,
                   child: message.attachmentType == 'audio'
-                      ? Icon(Icons.graphic_eq_rounded, color: badge.fg, size: 18)
+                      ? Icon(
+                          Icons.graphic_eq_rounded,
+                          color: badge.fg,
+                          size: 18,
+                        )
                       : Text(
                           badge.label,
                           style: TextStyle(
@@ -2750,10 +2676,7 @@ List<_ChatRenderItem> _buildRenderItems(
 }
 
 class _ChatPhotoImage extends StatefulWidget {
-  const _ChatPhotoImage({
-    required this.message,
-    required this.fetchBytes,
-  });
+  const _ChatPhotoImage({required this.message, required this.fetchBytes});
 
   final _ChatMessage message;
   final Future<Uint8List> Function(String url) fetchBytes;
@@ -2962,7 +2885,10 @@ class _PhotoAlbumBubble extends StatelessWidget {
     final fromMe = first.fromMe;
     final caption = last.text.trim();
     final anyPending = photos.any((p) => p.pending);
-    final bubbleWidth = math.min(MediaQuery.sizeOf(context).width * 0.72, 268.0);
+    final bubbleWidth = math.min(
+      MediaQuery.sizeOf(context).width * 0.72,
+      268.0,
+    );
 
     Widget grid;
     if (photos.length == 2) {
@@ -3552,40 +3478,40 @@ class _MessageEmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-          Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
-              color: const Color(0xFFE5F0FF),
-              borderRadius: BorderRadius.circular(20),
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: const Color(0xFFE5F0FF),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: const Icon(
+                Icons.chat_bubble_outline_rounded,
+                color: _blue,
+                size: 25,
+              ),
             ),
-            child: const Icon(
-              Icons.chat_bubble_outline_rounded,
-              color: _blue,
-              size: 25,
+            const SizedBox(height: 12),
+            const Text(
+              'No messages yet',
+              style: TextStyle(
+                fontFamily: 'Jost',
+                color: _ink,
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            'No messages yet',
-            style: TextStyle(
-              fontFamily: 'Jost',
-              color: _ink,
-              fontSize: 17,
-              fontWeight: FontWeight.w600,
+            const SizedBox(height: 4),
+            const Text(
+              'Send a message to start the conversation.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: 'InstrumentSans',
+                color: _mute,
+                fontSize: 12.5,
+              ),
             ),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Send a message to start the conversation.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontFamily: 'InstrumentSans',
-              color: _mute,
-              fontSize: 12.5,
-            ),
-          ),
-        ],
+          ],
         ),
       ),
     );
@@ -3599,141 +3525,6 @@ String _chatInitials(String name) {
       .where((part) => part.isNotEmpty);
   final initials = parts.take(2).map((part) => part[0].toUpperCase()).join();
   return initials.isEmpty ? '?' : initials;
-}
-
-class ProfileScreen extends StatelessWidget {
-  const ProfileScreen({
-    required this.student,
-    required this.onLogout,
-    super.key,
-  });
-
-  final Map<String, dynamic> student;
-  final Future<void> Function() onLogout;
-
-  @override
-  Widget build(BuildContext context) {
-    final name = student['name'] as String? ?? 'Student';
-    final initial = name.trim().isEmpty ? 'S' : name.trim()[0].toUpperCase();
-    return FractionallySizedBox(
-      heightFactor: 0.72,
-      child: Container(
-        decoration: const BoxDecoration(
-          color: _bg,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-            children: [
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Your profile',
-                      style: TextStyle(
-                        color: _ink,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Close profile',
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  CircleAvatar(
-                    radius: 28,
-                    backgroundColor: _blue,
-                    child: Text(
-                      initial,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 19,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name,
-                          style: const TextStyle(
-                            color: _ink,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          student['university'] as String? ??
-                              student['course'] as String? ??
-                              'Student',
-                          style: const TextStyle(color: _mute, fontSize: 13),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                student['email'] as String? ?? '',
-                style: const TextStyle(color: _mute, fontSize: 12),
-              ),
-              const _SectionHeading(title: 'Supervision team'),
-              Container(
-                decoration: _cardDecoration(),
-                child: Column(
-                  children: [
-                    _ListRow(
-                      icon: Icons.school_outlined,
-                      iconColor: _blue,
-                      iconBackground: const Color(0xFFE5F0FF),
-                      title: student['lecturer'] as String? ?? 'Lecturer',
-                      subtitle: 'Faculty evaluator',
-                      divider: true,
-                    ),
-                    _ListRow(
-                      icon: Icons.business_center_outlined,
-                      iconColor: _green,
-                      iconBackground: const Color(0xFFE2F4E8),
-                      title: student['supervisor'] as String? ?? 'Supervisor',
-                      subtitle: 'Industry supervisor',
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 18),
-              FilledButton.icon(
-                onPressed: onLogout,
-                icon: const Icon(Icons.logout_rounded),
-                label: const Text('Log out'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFFBA1A1A),
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size.fromHeight(50),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class DayOffSheet extends StatefulWidget {
@@ -5771,15 +5562,6 @@ class _EntryAttachSourceTile extends StatelessWidget {
     );
   }
 }
-
-BoxDecoration _cardDecoration() => BoxDecoration(
-  color: _card,
-  borderRadius: BorderRadius.circular(22),
-  border: Border.all(color: _line),
-  boxShadow: const [
-    BoxShadow(color: Color(0x17283C8C), blurRadius: 18, offset: Offset(0, 5)),
-  ],
-);
 
 String _dateKey(DateTime date) =>
     '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';

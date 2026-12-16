@@ -23,6 +23,8 @@ Route::prefix('mobile')->group(function (): void {
     Route::middleware(['auth:sanctum', BindMobileStudentGuard::class])->group(function (): void {
         Route::get('/me', [MobileAuthController::class, 'me']);
         Route::post('/logout', [MobileAuthController::class, 'logout']);
+        Route::get('/profile', [MobileStudentController::class, 'profile']);
+        Route::post('/profile/media', [MobileStudentController::class, 'updateProfileMedia']);
         Route::get('/dashboard', [MobileStudentController::class, 'dashboard']);
         Route::get('/logbooks', [MobileStudentController::class, 'logbooks']);
         Route::get('/logbooks/pdf', [LogbookPdfController::class, 'student']);

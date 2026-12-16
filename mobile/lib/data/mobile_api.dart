@@ -219,6 +219,43 @@ class MobileApi {
 
   Future<JsonMap> dashboard() => _request('GET', 'dashboard');
 
+  Future<JsonMap> profile() => _request('GET', 'profile');
+
+  Future<JsonMap> updateProfileMedia({
+    MobileUpload? avatar,
+    MobileUpload? cover,
+  }) async {
+    final request = http.MultipartRequest('POST', _uri('profile/media'));
+    request.headers.addAll(_headers());
+    if (avatar != null) {
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          'avatar',
+          avatar.bytes,
+          filename: _normalizedImageFilename(avatar.name),
+        ),
+      );
+    }
+    if (cover != null) {
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          'cover',
+          cover.bytes,
+          filename: _normalizedImageFilename(cover.name),
+        ),
+      );
+    }
+    return _decode(await http.Response.fromStream(await _client.send(request)));
+  }
+
+  static String _normalizedImageFilename(String rawName) {
+    final trimmed = rawName.trim();
+    if (trimmed.isEmpty) return 'photo.jpg';
+    final dot = trimmed.lastIndexOf('.');
+    if (dot <= 0 || dot == trimmed.length - 1) return '$trimmed.jpg';
+    return trimmed;
+  }
+
   Future<JsonMap> logbooks({int page = 1}) =>
       _request('GET', 'logbooks', query: {'page': '$page'});
 
@@ -674,7 +711,7 @@ class MobileApi {
         http.MultipartFile.fromBytes(
           'images[]',
           await image.readAsBytes(),
-          filename: image.name,
+          filename: _normalizedImageFilename(image.name),
         ),
       );
     }

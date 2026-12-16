@@ -176,6 +176,7 @@ class _StudentShellState extends State<StudentShell>
   final List<int> _tabActivationEpochs = [0, 0, 0, 0, 0];
   final List<bool> _tabVisited = [false, false, true, false, false];
   late final AnimationController _tabTransitionController;
+  late JsonMap _student = Map<String, dynamic>.from(widget.student);
   List<LogbookEntry> _entries = [];
   LogbookPlan _logbookPlan = const LogbookPlan(
     startDate: null,
@@ -307,7 +308,7 @@ class _StudentShellState extends State<StudentShell>
         initialDate: initialDate,
         initialWeek: initialWeek,
         initialAiFocus: aiFocus,
-        initialRole: (widget.student['internship_role'] as String?) ?? '',
+        initialRole: (_student['internship_role'] as String?) ?? '',
       ),
     );
     if (!mounted || (result != true && result is! LogbookEntry)) return;
@@ -358,12 +359,19 @@ class _StudentShellState extends State<StudentShell>
   }
 
   Future<void> _openProfile() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) =>
-          ProfileScreen(student: widget.student, onLogout: _signOut),
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => ProfileScreen(
+          api: widget.api,
+          student: _student,
+          onStudentUpdated: (updated) {
+            if (mounted) {
+              setState(() => _student = Map<String, dynamic>.from(updated));
+            }
+          },
+          onLogout: _signOut,
+        ),
+      ),
     );
   }
 
@@ -703,9 +711,9 @@ class _StudentShellState extends State<StudentShell>
       12.0,
       bottomSafeInset > 0 ? bottomSafeInset - 10.0 : 14.0,
     );
-    final firstName = _firstName(widget.student['name'] as String? ?? '');
+    final firstName = _firstName(_student['name'] as String? ?? '');
     final unreadCount = (stats['unread_messages'] as num? ?? 0).toInt();
-    final studentName = widget.student['name'] as String? ?? 'Student';
+    final studentName = _student['name'] as String? ?? 'Student';
     final profileInitial = studentName.trim().isEmpty
         ? 'S'
         : studentName.trim()[0].toUpperCase();
@@ -720,7 +728,7 @@ class _StudentShellState extends State<StudentShell>
         onProfileTap: _openProfile,
         profileInitial: profileInitial,
         unreadCount: unreadCount,
-        studentRole: (widget.student['internship_role'] as String?) ?? '',
+        studentRole: (_student['internship_role'] as String?) ?? '',
         keyboardOpen: keyboardOpen,
         activationEpoch: _tabActivationEpochs[0],
       ),
@@ -742,7 +750,7 @@ class _StudentShellState extends State<StudentShell>
         onViewEntries: () => _selectTab(0),
         onViewCalendar: () => _selectTab(1),
         onOpenChat: () => _selectTab(4),
-        studentName: (widget.student['name'] as String?) ?? '',
+        studentName: (_student['name'] as String?) ?? '',
         stats: stats,
         attendance: todayAtt,
         deadlines: deadlines,
@@ -773,7 +781,7 @@ class _StudentShellState extends State<StudentShell>
       ),
       MessagesScreen(
         api: widget.api,
-        studentId: widget.student['id'] as int,
+        studentId: _student['id'] as int,
         onNotificationsTap: _openNotifications,
         onProfileTap: _openProfile,
         profileInitial: profileInitial,

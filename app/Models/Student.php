@@ -27,6 +27,8 @@ use Laravel\Sanctum\HasApiTokens;
  * @property string|null $company_supervisor_position
  * @property string|null $company_supervisor_phone
  * @property string|null $company_supervisor_email
+ * @property string|null $profile_photo_path
+ * @property string|null $banner_image_path
  * @property string|null $internship_role
  * @property Carbon|null $internship_start
  * @property int|null $internship_weeks
@@ -69,6 +71,7 @@ class Student extends Authenticatable
         'banner_theme',
         'banner_motto',
         'banner_image_path',
+        'profile_photo_path',
         'banner_sticker_style',
         'banner_image_has_alpha',
     ];
