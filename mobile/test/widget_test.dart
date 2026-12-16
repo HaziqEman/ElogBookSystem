@@ -3358,9 +3358,8 @@ void main() {
       // Reduced motion settles immediately on tab change.
       await tester.pumpWidget(
         MediaQuery(
-          data: MediaQueryData.fromView(
-            tester.view,
-          ).copyWith(disableAnimations: true),
+          data: MediaQueryData.fromView(tester.view)
+              .copyWith(disableAnimations: true),
           child: _appWithShell(api),
         ),
       );
@@ -3801,6 +3800,245 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'daily brief top-edge drag resists tightly and settles without hard jump',
+    (tester) async {
+      tester.view.physicalSize = const Size(428, 926);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(_appWithShell(_FakeMobileApi()));
+      await tester.pumpAndSettle();
+
+      final handle = find.byKey(const Key('daily-brief-drag-handle'));
+      expect(handle, findsOneWidget);
+
+      // Drag hard straight to the top edge; rubber-band excursion stays <= 24px
+      // and settles monotonically to topMin without bouncing past it.
+      await tester.drag(handle, const Offset(0, -1200));
+      final maxTopExcursion = 76.0 - tester.getTopLeft(handle).dy;
+      expect(maxTopExcursion, lessThanOrEqualTo(24.0));
+
+      await tester.pump(const Duration(milliseconds: 120));
+      final midSettleY = tester.getTopLeft(handle).dy;
+      await tester.pumpAndSettle();
+      final settledY = tester.getTopLeft(handle).dy;
+      expect(settledY, closeTo(76.0, 1.5));
+      expect(midSettleY, lessThanOrEqualTo(settledY + 1.0));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'messages open at latest bottom on switch, sync incoming messages live with read receipts, and update unread nav badge',
+    (tester) async {
+      final nowUtc = DateTime.now().toUtc();
+      final api = _FakeMobileApi();
+      for (var i = 1; i <= 24; i++) {
+        api.supervisorConversationMessages.add({
+          'id': 100 + i,
+          'message': 'Supervisor msg $i',
+          'type': 'text',
+          'sender_type': r'App\Models\Supervisor',
+          'sender_id': 9,
+          'created_at_iso': nowUtc
+              .subtract(Duration(minutes: 30 - i))
+              .toIso8601String(),
+        });
+      }
+      api.conversationMessages.add({
+        'id': 1,
+        'message': 'Lecturer initial note',
+        'type': 'text',
+        'sender_type': r'App\Models\Lecturer',
+        'sender_id': 4,
+        'created_at_iso': nowUtc
+            .subtract(const Duration(minutes: 40))
+            .toIso8601String(),
+      });
+
+      addTearDown(
+        () => tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        ),
+      );
+      await tester.pumpWidget(_appWithShell(api));
+      await tester.pumpAndSettle();
+
+      // Unread count updates live on Dashboard after 3s poll even in unfocused (inactive) window.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      expect(find.text('3'), findsNothing);
+      api.unreadMessagesOverride = 3;
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(find.text('3'), findsWidgets);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+
+      // Open Messages -> Lecturer, then tap header to switch to Supervisor.
+      await tester.tap(find.byKey(const Key('dock-chat')));
+      await tester.pumpAndSettle();
+      expect(find.text('Lecturer initial note'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('messages-contact-toggle')));
+      await tester.pumpAndSettle();
+
+      // Jumps straight to the latest bottom message instead of starting at top msg 1.
+      expect(find.text('Supervisor msg 24'), findsOneWidget);
+      expect(find.text('Supervisor msg 1'), findsNothing);
+
+      // Simulate split-screen unfocused Chrome window (AppLifecycleState.inactive) while
+      // partner sends 3 new messages from web.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      api.markedReadConversations.clear();
+      api.supervisorConversationMessages.addAll([
+        {
+          'id': 201,
+          'message': 'Live reply 1',
+          'type': 'text',
+          'sender_type': r'App\Models\Supervisor',
+          'sender_id': 9,
+          'created_at_iso': DateTime.now().toUtc().toIso8601String(),
+        },
+        {
+          'id': 202,
+          'message': 'Live reply 2',
+          'type': 'text',
+          'sender_type': r'App\Models\Supervisor',
+          'sender_id': 9,
+          'created_at_iso': DateTime.now().toUtc().toIso8601String(),
+        },
+        {
+          'id': 203,
+          'message': 'Live reply 3',
+          'type': 'text',
+          'sender_type': r'App\Models\Supervisor',
+          'sender_id': 9,
+          'created_at_iso': DateTime.now().toUtc().toIso8601String(),
+        },
+      ]);
+      api.unreadMessagesOverride = 0;
+
+      // Advancing 1.5s triggers active conversation poll while inactive, shows all 3, and marks read.
+      await tester.pump(const Duration(milliseconds: 1500));
+      await tester.pumpAndSettle();
+      expect(find.text('Live reply 1'), findsOneWidget);
+      expect(find.text('Live reply 2'), findsOneWidget);
+      expect(find.text('Live reply 3'), findsOneWidget);
+      expect(api.markedReadConversations, contains(2));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'modern sign-in screen opens registration, tracks 3 steps, validates, and signs in new student',
+    (tester) async {
+      tester.view.physicalSize = const Size(430, 932);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final api = _FakeMobileApi();
+      await tester.pumpWidget(ELogbookApp(api: api));
+      await tester.pumpAndSettle();
+
+      // Upgraded sign-in screen shows Keep me signed in + Create an account link.
+      expect(find.byKey(const Key('keep-signed-in-checkbox')), findsOneWidget);
+      expect(find.byKey(const Key('open-register-btn')), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('open-register-btn')));
+      await tester.tap(find.byKey(const Key('open-register-btn')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('mobile-register-screen')), findsOneWidget);
+      expect(find.text('Your internship\nstory starts here'), findsOneWidget);
+      expect(find.text('1 of 3 steps done'), findsOneWidget);
+
+      // Fill login section -> progress advances cleanly to 2 of 3.
+      await tester.enterText(
+        find.byKey(const Key('register-name')),
+        'Nurul Izzah Azman',
+      );
+      await tester.enterText(
+        find.byKey(const Key('register-email')),
+        'izzah@example.test',
+      );
+      await tester.enterText(
+        find.byKey(const Key('register-password')),
+        'Secret123',
+      );
+      await tester.enterText(
+        find.byKey(const Key('register-password-confirm')),
+        'Secret123',
+      );
+      await tester.pump();
+      expect(find.text('2 of 3 steps done'), findsOneWidget);
+
+      // Fill student details -> progress reaches 3 of 3 and submits to dashboard.
+      await tester.enterText(
+        find.byKey(const Key('register-matric')),
+        '2025110501',
+      );
+      await tester.enterText(
+        find.byKey(const Key('register-phone')),
+        '0123456789',
+      );
+      await tester.enterText(
+        find.byKey(const Key('register-course')),
+        'Computer Science',
+      );
+      await tester.pump();
+      expect(find.text('3 of 3 steps done'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('register-submit')));
+      await tester.tap(find.byKey(const Key('register-submit')));
+      await tester.pumpAndSettle();
+
+      expect(api.registerCalls, 1);
+      expect(find.text('Hi, Nurul'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test('MobileApi fetchLecturers and register call mobile auth endpoints', () async {
+    final requests = <http.Request>[];
+    final store = _MemoryCredentialStore();
+    final api = MobileApi(
+      defaultBaseUrl: 'https://api.example.test',
+      credentialStore: store,
+      client: MockClient((request) async {
+        requests.add(request);
+        if (request.url.path.endsWith('/lecturers')) {
+          return http.Response(
+            '{"lecturers":[{"id":4,"name":"Dr. Aina","faculty":"FSKM"}]}',
+            200,
+          );
+        }
+        return http.Response(
+          '{"token":"reg-token-99","student":{"id":12,"name":"Nurul Izzah"}}',
+          201,
+        );
+      }),
+    );
+
+    final lecturers = await api.fetchLecturers();
+    expect(lecturers, hasLength(1));
+    expect(lecturers.first['name'], 'Dr. Aina');
+
+    final student = await api.register(
+      name: 'Nurul Izzah',
+      email: 'izzah@example.test',
+      password: 'Password123',
+      passwordConfirmation: 'Password123',
+      matricNo: '2025110501',
+      lecturerId: 4,
+    );
+    expect(student['id'], 12);
+    expect(await store.read('mobile_api_token'), 'reg-token-99');
+    expect(requests.last.url.path, '/api/mobile/register');
+    expect(jsonDecode(requests.last.body)['lecturer_id'], 4);
+  });
 }
 
 Widget _appWithShell(
@@ -3879,6 +4117,9 @@ class _FakeMobileApi extends MobileApi {
   int _nextCalendarScheduleId = 700;
   int _nextCalendarTodoId = 800;
   final List<JsonMap> conversationMessages = [];
+  final List<JsonMap> supervisorConversationMessages = [];
+  final List<int> markedReadConversations = [];
+  int unreadMessagesOverride = 0;
   final List<String> sentClientMessageIds = [];
   int conversationCalls = 0;
   int exportPdfCalls = 0;
@@ -3888,6 +4129,7 @@ class _FakeMobileApi extends MobileApi {
   String? lastAiRole;
   String? lastAiBackground;
   int signInCalls = 0;
+  int registerCalls = 0;
   String? dashboardError;
   bool calendarWithNote = false;
   JsonMap? attendanceOverride;
@@ -3927,8 +4169,33 @@ class _FakeMobileApi extends MobileApi {
     required String email,
     required String password,
     String? serverUrl,
+    bool keepSignedIn = true,
   }) async {
     signInCalls++;
+    return student;
+  }
+
+  @override
+  Future<List<JsonMap>> fetchLecturers({String? serverUrl}) async => const [
+    {'id': 4, 'name': 'Dr. Aina Rahman', 'faculty': 'Computing'},
+  ];
+
+  @override
+  Future<JsonMap> register({
+    String? serverUrl,
+    required String name,
+    required String email,
+    required String password,
+    required String passwordConfirmation,
+    required String matricNo,
+    String? phoneNo,
+    String? course,
+    int? lecturerId,
+  }) async {
+    registerCalls++;
+    student['name'] = name.trim();
+    student['email'] = email.trim();
+    student['matric_no'] = matricNo.trim();
     return student;
   }
 
@@ -3975,7 +4242,11 @@ class _FakeMobileApi extends MobileApi {
     return {
       'student': student,
       'attendance': attendanceOverride ?? {'status': 'not_clocked_in'},
-      'stats': {'completed_entries': 0, 'pending_entries': 0},
+      'stats': {
+        'completed_entries': 0,
+        'pending_entries': 0,
+        'unread_messages': unreadMessagesOverride,
+      },
       'deadlines': deadlinesOverride,
       'recent_entries': recentEntriesOverride,
     };
@@ -4172,12 +4443,16 @@ class _FakeMobileApi extends MobileApi {
   @override
   Future<JsonMap> conversation(String role) async {
     conversationCalls++;
+    final messages =
+        role == 'supervisor' && supervisorConversationMessages.isNotEmpty
+        ? supervisorConversationMessages
+        : conversationMessages;
     return {
       'conversation_id': role == 'lecturer' ? 1 : 2,
       'partner': {
         'name': role == 'lecturer' ? 'Faculty Lecturer' : 'Company Supervisor',
       },
-      'messages': List<JsonMap>.from(conversationMessages),
+      'messages': List<JsonMap>.from(messages),
     };
   }
 
@@ -4220,7 +4495,10 @@ class _FakeMobileApi extends MobileApi {
   }
 
   @override
-  Future<JsonMap> markMessagesRead(int conversationId) async => {};
+  Future<JsonMap> markMessagesRead(int conversationId) async {
+    markedReadConversations.add(conversationId);
+    return {};
+  }
 
   @override
   Future<JsonMap> notifications() async => {

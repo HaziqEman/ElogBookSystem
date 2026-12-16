@@ -365,6 +365,68 @@ class MobileApiTest extends TestCase
             ->assertJsonPath('message.attachment.name', 'report.pdf');
     }
 
+    public function test_mobile_lecturers_registration_and_case_insensitive_sign_in(): void
+    {
+        $lecturer = Lecturer::create([
+            'name' => 'Dr. Aina Rahman',
+            'email' => 'aina.reg@example.test',
+            'password' => bcrypt('secret-pass'),
+            'faculty' => 'Computing',
+        ]);
+
+        $this->getJson('/api/mobile/lecturers')
+            ->assertOk()
+            ->assertJsonCount(1, 'lecturers')
+            ->assertJsonPath('lecturers.0.id', $lecturer->lecturer_id)
+            ->assertJsonPath('lecturers.0.name', 'Dr. Aina Rahman');
+
+        $registerRes = $this->postJson('/api/mobile/register', [
+            'name' => 'Nurul Izzah Azman',
+            'email' => 'Izzah@Example.Test',
+            'password' => 'Secret123',
+            'password_confirmation' => 'Secret123',
+            'matric_no' => '2025110501',
+            'phone_no' => '0123456789',
+            'course' => 'Computer Science',
+            'lecturer_id' => $lecturer->lecturer_id,
+        ])->assertCreated()
+            ->assertJsonStructure(['token', 'student' => ['id', 'name', 'email', 'matric_no', 'course']])
+            ->assertJsonPath('student.name', 'Nurul Izzah Azman')
+            ->assertJsonPath('student.email', 'izzah@example.test')
+            ->assertJsonPath('student.lecturer', 'Dr. Aina Rahman');
+
+        $this->withToken($registerRes->json('token'))
+            ->getJson('/api/mobile/me')
+            ->assertOk()
+            ->assertJsonPath('student.matric_no', '2025110501');
+
+        // Case-insensitive login works with newly registered credentials.
+        $this->postJson('/api/mobile/login', [
+            'email' => 'IZZAH@example.test',
+            'password' => 'Secret123',
+        ])->assertOk()
+            ->assertJsonPath('student.name', 'Nurul Izzah Azman');
+
+        // Reject duplicate emails across both student and lecturer tables.
+        $this->postJson('/api/mobile/register', [
+            'name' => 'Duplicate Student',
+            'email' => 'izzah@example.test',
+            'password' => 'Secret123',
+            'password_confirmation' => 'Secret123',
+            'matric_no' => '2025110502',
+        ])->assertStatus(422)
+            ->assertJsonPath('errors.email.0', 'This email is already used by another account.');
+
+        $this->postJson('/api/mobile/register', [
+            'name' => 'Lecturer Email Clash',
+            'email' => 'aina.reg@example.test',
+            'password' => 'Secret123',
+            'password_confirmation' => 'Secret123',
+            'matric_no' => '2025110503',
+        ])->assertStatus(422)
+            ->assertJsonPath('errors.email.0', 'This email is already used by another account.');
+    }
+
     private function createStudent(): Student
     {
         $lecturer = Lecturer::create([

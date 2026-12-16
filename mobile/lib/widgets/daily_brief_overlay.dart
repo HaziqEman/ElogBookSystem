@@ -168,13 +168,13 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
         _rawCardPos.dx,
         _dragClampPadding,
         maxLeft,
-        screenSize.width * 0.4,
+        math.min(screenSize.width * 0.25, 72.0),
       ),
       appleRubberbandClamp(
         _rawCardPos.dy,
         topSafeMargin,
         maxTop,
-        screenSize.height * 0.35,
+        math.min(screenSize.height * 0.06, 24.0),
       ),
     );
   }
@@ -196,8 +196,8 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
         .toDouble();
 
     final current = _cardPos.value;
-    final vx = velocity.pixelsPerSecond.dx.clamp(-1600.0, 1600.0);
-    final vy = velocity.pixelsPerSecond.dy.clamp(-1600.0, 1600.0);
+    final vx = velocity.pixelsPerSecond.dx.clamp(-1400.0, 1400.0);
+    final vy = velocity.pixelsPerSecond.dy.clamp(-1400.0, 1400.0);
     final speed = math.sqrt(vx * vx + vy * vy);
     final projectedX = speed > 450.0
         ? current.dx + appleProject(vx, decelerationRate: 0.990)
@@ -218,6 +218,19 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
       return;
     }
 
+    final outwardX =
+        (current.dx <= _dragClampPadding && vx < 0) ||
+        (current.dx >= maxLeft && vx > 0);
+    final outwardY =
+        (current.dy <= topSafeMargin && vy < 0) ||
+        (current.dy >= maxTop && vy > 0);
+    final effectiveVx = outwardX
+        ? 0.0
+        : (speed > 450.0 ? vx.clamp(-600.0, 600.0) : 0.0);
+    final effectiveVy = outwardY
+        ? 0.0
+        : (speed > 450.0 ? vy.clamp(-420.0, 420.0) : 0.0);
+
     _cardSpringX.value = current.dx;
     _cardSpringY.value = current.dy;
     _cardSpringX.animateWith(
@@ -225,7 +238,7 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
         _gentleSpring,
         current.dx,
         targetX,
-        speed > 450.0 ? vx : 0.0,
+        effectiveVx,
         tolerance: appleSpringTolerance,
       ),
     );
@@ -234,7 +247,7 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
         _gentleSpring,
         current.dy,
         targetY,
-        speed > 450.0 ? vy : 0.0,
+        effectiveVy,
         tolerance: appleSpringTolerance,
       ),
     );
@@ -250,12 +263,12 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
   }) {
     _dragging.value = false;
     final current = _fabPos.value;
-    final vx = velocity.pixelsPerSecond.dx.clamp(-2000.0, 2000.0);
-    final vy = velocity.pixelsPerSecond.dy.clamp(-2000.0, 2000.0);
+    final vx = velocity.pixelsPerSecond.dx.clamp(-1600.0, 1600.0);
+    final vy = velocity.pixelsPerSecond.dy.clamp(-1600.0, 1600.0);
     final projectedX =
-        current.dx + appleProject(vx, decelerationRate: 0.994);
+        current.dx + appleProject(vx, decelerationRate: 0.992);
     final projectedY =
-        current.dy + appleProject(vy, decelerationRate: 0.994);
+        current.dy + appleProject(vy, decelerationRate: 0.992);
     final dockLeft = (projectedX + _fabSize / 2) < maxWidth / 2;
     final targetX = (dockLeft ? _edgeInset : maxWidth - _fabSize - _edgeInset)
         .clamp(_dragClampPadding, maxLeft)
@@ -275,25 +288,53 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
     }
 
     final speed = math.sqrt(vx * vx + vy * vy);
-    final spring = speed >= 350.0 ? _flickSpring : _gentleSpring;
+    final hitEdgeX =
+        current.dx <= _dragClampPadding ||
+        current.dx >= maxLeft ||
+        projectedX <= _dragClampPadding ||
+        projectedX >= maxLeft;
+    final hitEdgeY =
+        current.dy <= topMin ||
+        current.dy >= maxTop ||
+        projectedY <= topMin ||
+        projectedY >= maxTop;
+    final outwardX =
+        (current.dx <= _dragClampPadding && vx < 0) ||
+        (current.dx >= maxLeft && vx > 0);
+    final outwardY =
+        (current.dy <= topMin && vy < 0) || (current.dy >= maxTop && vy > 0);
+
+    final effectiveVx = outwardX
+        ? 0.0
+        : hitEdgeX
+        ? vx.clamp(-320.0, 320.0)
+        : vx;
+    final effectiveVy = outwardY
+        ? 0.0
+        : hitEdgeY
+        ? vy.clamp(-240.0, 240.0)
+        : vy;
+
+    final springX = (!hitEdgeX && speed >= 350.0) ? _flickSpring : _gentleSpring;
+    final springY = (!hitEdgeY && speed >= 350.0) ? _flickSpring : _gentleSpring;
 
     _springXController.value = current.dx;
     _springYController.value = current.dy;
     _springXController.animateWith(
       SpringSimulation(
-        spring,
+        springX,
         current.dx,
         targetX,
-        vx,
+        effectiveVx,
         tolerance: appleSpringTolerance,
       ),
     );
     _springYController.animateWith(
       SpringSimulation(
-        spring,
+        springY,
         current.dy,
         targetY,
-        vy,
+        effectiveVy,
         tolerance: appleSpringTolerance,
       ),
     );
@@ -544,13 +585,13 @@ class _DailyBriefOverlayState extends State<DailyBriefOverlay>
                                 _rawFabPos.dx,
                                 _dragClampPadding,
                                 maxLeft,
-                                constraints.maxWidth * 0.45,
+                                math.min(constraints.maxWidth * 0.25, 72.0),
                               ),
                               appleRubberbandClamp(
                                 _rawFabPos.dy,
                                 topMin,
                                 maxTop,
-                                constraints.maxHeight * 0.35,
+                                math.min(constraints.maxHeight * 0.06, 24.0),
                               ),
                             );
                           },

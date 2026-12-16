@@ -189,6 +189,9 @@ class _StudentShellState extends State<StudentShell>
   int _attendanceRangeRevision = 0;
   bool _loading = true;
   bool _refreshingAttendance = false;
+  bool _refreshingUnread = false;
+  bool _appVisible = true;
+  Timer? _unreadPollTimer;
   Object? _loadError;
   final ValueNotifier<int> _calendarSyncVersion = ValueNotifier<int>(0);
 
@@ -201,6 +204,19 @@ class _StudentShellState extends State<StudentShell>
     )..addStatusListener(_onTabTransitionStatus);
     WidgetsBinding.instance.addObserver(this);
     _refresh();
+    _syncUnreadTimer();
+  }
+
+  void _syncUnreadTimer() {
+    if (!_appVisible) {
+      _unreadPollTimer?.cancel();
+      _unreadPollTimer = null;
+      return;
+    }
+    _unreadPollTimer ??= Timer.periodic(
+      const Duration(seconds: 3),
+      (_) => unawaited(_refreshUnreadCount()),
+    );
   }
 
   void _onTabTransitionStatus(AnimationStatus status) {
@@ -214,13 +230,23 @@ class _StudentShellState extends State<StudentShell>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    final visible =
+        state != AppLifecycleState.paused &&
+        state != AppLifecycleState.hidden &&
+        state != AppLifecycleState.detached;
+    if (visible != _appVisible) {
+      _appVisible = visible;
+      _syncUnreadTimer();
+    }
     if (state == AppLifecycleState.resumed) {
       unawaited(_refreshAttendance());
+      unawaited(_refreshUnreadCount());
     }
   }
 
   @override
   void dispose() {
+    _unreadPollTimer?.cancel();
     _tabTransitionController.removeStatusListener(_onTabTransitionStatus);
     _tabTransitionController.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -341,19 +367,22 @@ class _StudentShellState extends State<StudentShell>
     );
   }
 
-  Future<void> _openNotifications() => showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
-    builder: (_) => _NotificationsSheet(
-      api: widget.api,
-      onNavigateTab: (index) {
-        Navigator.pop(context);
-        _selectTab(index);
-      },
-    ),
-  );
+  Future<void> _openNotifications() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _NotificationsSheet(
+        api: widget.api,
+        onNavigateTab: (index) {
+          Navigator.pop(context);
+          _selectTab(index);
+        },
+      ),
+    );
+    unawaited(_refreshUnreadCount());
+  }
 
   Future<void> _showDayOff({DateTime? initialDate, String? initialType}) async {
     final result = await showGeneralDialog<JsonMap>(
@@ -436,6 +465,33 @@ class _StudentShellState extends State<StudentShell>
       );
     }
     if (index == 2 || index == 3) unawaited(_refreshAttendance());
+    unawaited(_refreshUnreadCount());
+  }
+
+  Future<void> _refreshUnreadCount() async {
+    if (!mounted || _loading || _refreshingUnread || !_appVisible) return;
+    _refreshingUnread = true;
+    try {
+      final latestDashboard = await widget.api.dashboard();
+      if (!mounted) return;
+      final prevStats = _dashboard['stats'];
+      final nextStats = latestDashboard['stats'];
+      final prevUnread = prevStats is Map
+          ? (prevStats['unread_messages'] as num? ?? 0).toInt()
+          : -1;
+      final nextUnread = nextStats is Map
+          ? (nextStats['unread_messages'] as num? ?? 0).toInt()
+          : -1;
+      if (prevUnread != nextUnread ||
+          _dashboard['stats']?.toString() !=
+              latestDashboard['stats']?.toString()) {
+        setState(() => _dashboard = latestDashboard);
+      }
+    } catch (_) {
+      // Background unread poll fails silently.
+    } finally {
+      _refreshingUnread = false;
+    }
   }
 
   Future<void> _refreshAttendance() async {
@@ -724,6 +780,8 @@ class _StudentShellState extends State<StudentShell>
         unreadCount: unreadCount,
         headerCollapsed: keyboardOpen,
         activationEpoch: _tabActivationEpochs[4],
+        isActive: _selectedTab == 4,
+        onMessagesRead: () => unawaited(_refreshUnreadCount()),
       ),
     ];
     final headerTitle = switch (_selectedTab) {

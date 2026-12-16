@@ -93,6 +93,7 @@ class MobileApi {
     String? serverUrl,
     required String email,
     required String password,
+    bool keepSignedIn = true,
   }) async {
     _baseUrl = _normalizeBaseUrl(serverUrl ?? _defaultBaseUrl);
     if (_baseUrl == null) {
@@ -112,6 +113,76 @@ class MobileApi {
     if (token is! String || student is! Map<String, dynamic>) {
       throw const MobileApiException(
         'The server returned an invalid sign-in response.',
+      );
+    }
+
+    _token = token;
+    _supportsClientMessageId = true;
+    if (keepSignedIn) {
+      await _credentialStore.write(_tokenKey, token);
+    } else {
+      await _credentialStore.delete(_tokenKey);
+    }
+
+    return student;
+  }
+
+  Future<List<JsonMap>> fetchLecturers({String? serverUrl}) async {
+    _baseUrl ??= _normalizeBaseUrl(serverUrl ?? _defaultBaseUrl);
+    if (_baseUrl == null) {
+      throw const MobileApiException(
+        'The app server address is invalid. Contact the administrator.',
+      );
+    }
+
+    final response = await _request('GET', 'lecturers', authenticated: false);
+    final raw = response['lecturers'];
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
+  }
+
+  Future<JsonMap> register({
+    String? serverUrl,
+    required String name,
+    required String email,
+    required String password,
+    required String passwordConfirmation,
+    required String matricNo,
+    String? phoneNo,
+    String? course,
+    int? lecturerId,
+  }) async {
+    _baseUrl = _normalizeBaseUrl(serverUrl ?? _defaultBaseUrl);
+    if (_baseUrl == null) {
+      throw const MobileApiException(
+        'The app server address is invalid. Contact the administrator.',
+      );
+    }
+
+    final response = await _request(
+      'POST',
+      'register',
+      body: {
+        'name': name.trim(),
+        'email': email.trim(),
+        'password': password,
+        'password_confirmation': passwordConfirmation,
+        'matric_no': matricNo.trim(),
+        if (phoneNo != null && phoneNo.trim().isNotEmpty)
+          'phone_no': phoneNo.trim(),
+        if (course != null && course.trim().isNotEmpty) 'course': course.trim(),
+        'lecturer_id': ?lecturerId,
+      },
+      authenticated: false,
+    );
+    final token = response['token'];
+    final student = response['student'];
+    if (token is! String || student is! Map<String, dynamic>) {
+      throw const MobileApiException(
+        'The server returned an invalid registration response.',
       );
     }
 

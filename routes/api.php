@@ -17,6 +17,8 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('mobile')->group(function (): void {
     Route::post('/login', [MobileAuthController::class, 'login'])->middleware('throttle:10,1');
+    Route::get('/lecturers', [MobileAuthController::class, 'lecturers'])->middleware('throttle:30,1');
+    Route::post('/register', [MobileAuthController::class, 'register'])->middleware('throttle:10,1');
 
     Route::middleware(['auth:sanctum', BindMobileStudentGuard::class])->group(function (): void {
         Route::get('/me', [MobileAuthController::class, 'me']);

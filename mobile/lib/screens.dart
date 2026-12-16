@@ -135,6 +135,8 @@ class MessagesScreen extends StatefulWidget {
     this.unreadCount = 0,
     this.headerCollapsed = false,
     this.activationEpoch = 0,
+    this.isActive = true,
+    this.onMessagesRead,
     super.key,
   });
 
@@ -146,12 +148,15 @@ class MessagesScreen extends StatefulWidget {
   final int unreadCount;
   final bool headerCollapsed;
   final int activationEpoch;
+  final bool isActive;
+  final VoidCallback? onMessagesRead;
 
   @override
   State<MessagesScreen> createState() => _MessagesScreenState();
 }
 
-class _MessagesScreenState extends State<MessagesScreen> {
+class _MessagesScreenState extends State<MessagesScreen>
+    with WidgetsBindingObserver {
   int _activeContact = 0;
   int? _conversationId;
   String _partnerName = '';
@@ -168,6 +173,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
   bool _wasKeyboardOpen = false;
   double? _lastViewportExtent;
   Timer? _keyboardScrollTimer;
+  Timer? _pollTimer;
+  bool _polling = false;
+  bool _appVisible = true;
   bool _loading = true;
   Object? _error;
   final Map<int, ({int id, String partnerName, List<_ChatMessage> messages})>
@@ -175,7 +183,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
   @override
   void dispose() {
+    _pollTimer?.cancel();
     _keyboardScrollTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _messageFocusNode.removeListener(_onMessageFocusChanged);
     _messageScrollController.removeListener(_onMessageScroll);
     _controller.dispose();
@@ -187,9 +197,39 @@ class _MessagesScreenState extends State<MessagesScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _messageFocusNode.addListener(_onMessageFocusChanged);
     _messageScrollController.addListener(_onMessageScroll);
     _loadConversation(0);
+    _syncPollTimer();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final visible =
+        state != AppLifecycleState.paused &&
+        state != AppLifecycleState.hidden &&
+        state != AppLifecycleState.detached;
+    if (visible != _appVisible) {
+      _appVisible = visible;
+      _syncPollTimer();
+    }
+    if (state == AppLifecycleState.resumed && widget.isActive) {
+      unawaited(_pollActiveConversation());
+    }
+  }
+
+  void _syncPollTimer() {
+    final shouldPoll = widget.isActive && _appVisible;
+    if (!shouldPoll) {
+      _pollTimer?.cancel();
+      _pollTimer = null;
+      return;
+    }
+    _pollTimer ??= Timer.periodic(
+      const Duration(milliseconds: 1500),
+      (_) => unawaited(_pollActiveConversation()),
+    );
   }
 
   void _onMessageFocusChanged() {
@@ -213,6 +253,15 @@ class _MessagesScreenState extends State<MessagesScreen> {
   @override
   void didUpdateWidget(covariant MessagesScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.isActive != oldWidget.isActive) {
+      _syncPollTimer();
+      if (widget.isActive) {
+        unawaited(_pollActiveConversation(forceJumpToBottom: _pinnedToBottom));
+      }
+    } else if (widget.activationEpoch != oldWidget.activationEpoch &&
+        widget.isActive) {
+      unawaited(_pollActiveConversation(forceJumpToBottom: _pinnedToBottom));
+    }
     if (widget.headerCollapsed != oldWidget.headerCollapsed &&
         _pinnedToBottom &&
         !_userDragging) {
@@ -228,6 +277,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
   Future<void> _loadConversation(int contact) async {
     final cached = _conversationCache[contact];
+    _pinnedToBottom = true;
+    _showJumpToLatest = false;
     if (cached != null) {
       setState(() {
         _activeContact = contact;
@@ -237,6 +288,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
         _loading = false;
         _error = null;
       });
+      _jumpMessagesToBottom();
     } else if (_activeContact != contact || !_loading) {
       setState(() {
         _activeContact = contact;
@@ -253,11 +305,15 @@ class _MessagesScreenState extends State<MessagesScreen> {
       final id = conversation['conversation_id'] as int;
       final partner = Map<String, dynamic>.from(conversation['partner'] as Map);
       final partnerName = partner['name'] as String? ?? role;
-      final messages = (conversation['messages'] as List<dynamic>)
+      final serverMessages = (conversation['messages'] as List<dynamic>)
           .map(
             (item) => _messageFromJson(Map<String, dynamic>.from(item as Map)),
           )
           .toList();
+      final messages = _preserveLocalBytes(
+        serverMessages,
+        cached?.messages ?? (_activeContact == contact ? _messages : const []),
+      );
       final pending = await widget.api.pendingMessages(id);
       var repairedOutbox = false;
       for (final item in pending) {
@@ -296,7 +352,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
         _loading = false;
         _error = null;
       });
-      _scrollMessagesToBottom();
+      _jumpMessagesToBottom();
 
       for (final item in pending) {
         await _deliverPending(id, item);
@@ -304,6 +360,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
       try {
         await widget.api.markMessagesRead(id);
+        widget.onMessagesRead?.call();
       } catch (error) {
         if (mounted) {
           showAppFeedbackSnackBar(
@@ -321,6 +378,115 @@ class _MessagesScreenState extends State<MessagesScreen> {
           _loading = false;
         });
       }
+    }
+  }
+
+  List<_ChatMessage> _preserveLocalBytes(
+    List<_ChatMessage> incoming,
+    List<_ChatMessage> previous,
+  ) {
+    if (previous.isEmpty) return incoming;
+    final byUrl = <String, _ChatMessage>{};
+    final byId = <int, _ChatMessage>{};
+    for (final msg in previous) {
+      if (msg.localImageBytes == null && msg.localFileBytes == null) continue;
+      if (msg.serverId != null) byId[msg.serverId!] = msg;
+      final url = (msg.attachmentUrl ?? '').trim();
+      if (url.isNotEmpty) byUrl[url] = msg;
+    }
+    if (byUrl.isEmpty && byId.isEmpty) return incoming;
+    return incoming.map((msg) {
+      final match =
+          (msg.serverId != null ? byId[msg.serverId!] : null) ??
+          byUrl[(msg.attachmentUrl ?? '').trim()];
+      if (match == null) return msg;
+      return msg.copyWith(
+        localImageBytes: match.localImageBytes,
+        localFileBytes: match.localFileBytes,
+      );
+    }).toList();
+  }
+
+  bool _messagesListChanged(
+    List<_ChatMessage> previousServer,
+    List<_ChatMessage> nextServer,
+  ) {
+    if (previousServer.length != nextServer.length) return true;
+    for (var i = 0; i < nextServer.length; i++) {
+      final a = previousServer[i];
+      final b = nextServer[i];
+      if (a.serverId != b.serverId ||
+          a.text != b.text ||
+          a.fromMe != b.fromMe ||
+          a.attachmentUrl != b.attachmentUrl) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Future<void> _pollActiveConversation({bool forceJumpToBottom = false}) async {
+    if (!mounted ||
+        !widget.isActive ||
+        !_appVisible ||
+        _loading ||
+        _polling ||
+        _sendingAttachment) {
+      return;
+    }
+    _polling = true;
+    final contact = _activeContact;
+    final role = contact == 0 ? 'lecturer' : 'supervisor';
+    try {
+      final conversation = await widget.api.conversation(role);
+      if (!mounted || _activeContact != contact) return;
+      final id = conversation['conversation_id'] as int;
+      final partner = Map<String, dynamic>.from(conversation['partner'] as Map);
+      final partnerName = partner['name'] as String? ?? role;
+      final rawServer = (conversation['messages'] as List<dynamic>)
+          .map(
+            (item) => _messageFromJson(Map<String, dynamic>.from(item as Map)),
+          )
+          .toList();
+      final nextServer = _preserveLocalBytes(rawServer, _messages);
+      final previousServer = _messages.where((m) => !m.pending).toList();
+      final changed = _messagesListChanged(previousServer, nextServer);
+      final prevIncomingCount = previousServer.where((m) => !m.fromMe).length;
+      final nextIncomingCount = nextServer.where((m) => !m.fromMe).length;
+      final hasNewIncoming = nextIncomingCount > prevIncomingCount || id != _conversationId;
+
+      if (changed) {
+        final pendingMsgs = _messages.where((m) => m.pending).toList();
+        final merged = [...nextServer, ...pendingMsgs];
+        _conversationCache[contact] = (
+          id: id,
+          partnerName: partnerName,
+          messages: List<_ChatMessage>.from(merged),
+        );
+        setState(() {
+          _conversationId = id;
+          _partnerName = partnerName;
+          _messages = merged;
+        });
+        if (forceJumpToBottom) {
+          _jumpMessagesToBottom();
+        } else if (_pinnedToBottom && !_userDragging) {
+          _scrollMessagesToBottom();
+        }
+      } else if (forceJumpToBottom) {
+        _jumpMessagesToBottom();
+      }
+
+      if (hasNewIncoming) {
+        try {
+          await widget.api.markMessagesRead(id);
+          widget.onMessagesRead?.call();
+        } catch (_) {}
+      }
+    } catch (_) {
+      // Background sync retries silently on the next tick.
+    } finally {
+      _polling = false;
     }
   }
 
@@ -360,6 +526,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
     );
 
     return _ChatMessage(
+      serverId: ((json['id'] ?? json['message_id']) as num?)?.toInt(),
       text: (message == null || message.trim().isEmpty)
           ? (hasAttachment ? '' : 'Message unavailable')
           : message,
@@ -516,6 +683,29 @@ class _MessagesScreenState extends State<MessagesScreen> {
         tone: AppFeedbackTone.warning,
       );
     }
+  }
+
+  void _jumpMessagesToBottom() {
+    _pinnedToBottom = true;
+    _showJumpToLatest = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_messageScrollController.hasClients) return;
+      final target = _messageScrollController.position.maxScrollExtent;
+      _messageScrollController.jumpTo(target);
+      // Verify once more after sliver/image heights settle on first layout.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            !_pinnedToBottom ||
+            _userDragging ||
+            !_messageScrollController.hasClients) {
+          return;
+        }
+        final pos = _messageScrollController.position;
+        if (pos.maxScrollExtent - pos.pixels > 2) {
+          _messageScrollController.jumpTo(pos.maxScrollExtent);
+        }
+      });
+    });
   }
 
   void _scrollMessagesToBottom() {
@@ -2063,6 +2253,7 @@ class _ChatDocumentCard extends StatelessWidget {
 
 class _ChatMessage {
   const _ChatMessage({
+    this.serverId,
     this.clientId,
     required this.text,
     required this.fromMe,
@@ -2080,6 +2271,7 @@ class _ChatMessage {
     this.localFileBytes,
   });
 
+  final int? serverId;
   final String? clientId;
   final String text;
   final bool fromMe;
@@ -2104,6 +2296,7 @@ class _ChatMessage {
     Uint8List? localImageBytes,
     Uint8List? localFileBytes,
   }) => _ChatMessage(
+    serverId: serverId,
     clientId: clientId,
     text: text,
     fromMe: fromMe,
