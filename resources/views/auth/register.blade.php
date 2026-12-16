@@ -180,6 +180,9 @@
             'company_supervisor_position',
             'company_supervisor_phone',
             'company_supervisor_email',
+            'internship_start',
+            'internship_weeks',
+            'working_days',
         ];
         $step1Fields = ['name', 'email', 'password', 'matric_no', 'phone_no', 'course', 'lecturer_id', 'role'];
         $startOnStep2 = $role === 'student'
@@ -824,6 +827,85 @@
                             </div>
                         </fieldset>
 
+                        {{-- Internship dates --}}
+                        <fieldset
+                            id="placement-dates-fields"
+                            class="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-white p-4"
+                            @disabled($role !== 'student')
+                        >
+                            <legend class="sr-only">Internship dates</legend>
+                            <div class="flex items-start gap-2.5">
+                                <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-xs text-blue-700 ring-1 ring-blue-100">
+                                    <i
+                                        class="fa-regular fa-calendar-days"
+                                        aria-hidden="true"
+                                    ></i>
+                                </span>
+                                <div>
+                                    <h3 class="text-sm font-bold text-slate-900">Internship dates</h3>
+                                    <p class="text-xs text-slate-500">Your weeks, reminders and weekly review notices are worked out from these.</p>
+                                </div>
+                            </div>
+
+                            <div class="grid gap-3 sm:grid-cols-2">
+                                <div>
+                                    <label
+                                        for="internship_start"
+                                        class="mb-1 block text-[13px] font-semibold text-slate-700"
+                                    >Internship start date</label>
+                                    <input
+                                        id="internship_start"
+                                        type="date"
+                                        name="internship_start"
+                                        value="{{ old('internship_start') }}"
+                                        class="{{ $errors->has('internship_start') ? 'border-rose-300 focus:border-rose-400 focus:ring-rose-500/15' : 'border-slate-200 focus:border-blue-500 focus:ring-blue-500/15' }} w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition focus:outline-none focus:ring-4"
+                                    >
+                                    @error('internship_start')
+                                        <p class="mt-1 text-xs font-medium text-rose-600">{{ $message }}</p>
+                                    @enderror
+                                </div>
+                                <div>
+                                    <label
+                                        for="internship_weeks"
+                                        class="mb-1 block text-[13px] font-semibold text-slate-700"
+                                    >Total weeks</label>
+                                    <input
+                                        id="internship_weeks"
+                                        type="number"
+                                        name="internship_weeks"
+                                        min="1"
+                                        max="52"
+                                        value="{{ old('internship_weeks', 14) }}"
+                                        class="{{ $errors->has('internship_weeks') ? 'border-rose-300 focus:border-rose-400 focus:ring-rose-500/15' : 'border-slate-200 focus:border-blue-500 focus:ring-blue-500/15' }} w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition focus:outline-none focus:ring-4"
+                                    >
+                                    @error('internship_weeks')
+                                        <p class="mt-1 text-xs font-medium text-rose-600">{{ $message }}</p>
+                                    @enderror
+                                </div>
+                            </div>
+
+                            <div>
+                                <p class="mb-2 text-[13px] font-semibold text-slate-700">Working days (none ticked means Mon to Fri)</p>
+                                <div class="flex flex-wrap gap-2">
+                                    @foreach (\App\Services\WeekPlanner::DAY_NAMES as $number => $dayName)
+                                        <label class="relative inline-flex cursor-pointer">
+                                            <input
+                                                type="checkbox"
+                                                name="working_days[]"
+                                                value="{{ $number }}"
+                                                class="peer absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
+                                                @checked(in_array($number, old('working_days', \App\Services\WeekPlanner::DEFAULT_DAYS)))
+                                            >
+                                            <span class="flex min-h-10 min-w-[48px] items-center justify-center rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-600 transition peer-checked:border-blue-500 peer-checked:bg-blue-50 peer-checked:text-blue-700 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500/40">{{ $dayName }}</span>
+                                        </label>
+                                    @endforeach
+                                </div>
+                                @error('working_days')
+                                    <p class="mt-1 text-xs font-medium text-rose-600">{{ $message }}</p>
+                                @enderror
+                            </div>
+                        </fieldset>
+
                         {{-- Industry supervisor (Optional) --}}
                         <div class="space-y-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5">
                             <div class="flex items-center justify-between gap-2">
@@ -1024,6 +1106,7 @@
             const toggleSupervisorBtn = document.getElementById('toggle-supervisor-btn');
             const supervisorFields = document.getElementById('company-supervisor-fields');
             const placementRequiredFieldset = document.getElementById('placement-required-fields');
+            const placementDatesFieldset = document.getElementById('placement-dates-fields');
             const requiredPlacementInputs = placementRequiredFieldset ?
                 [...placementRequiredFieldset.querySelectorAll('[required]')] :
                 [];
@@ -1042,6 +1125,9 @@
                 if (placementRequiredFieldset) {
                     placementRequiredFieldset.disabled = !(currentRole() === 'student' &&
                         currentWizardStep === 2);
+                }
+                if (placementDatesFieldset) {
+                    placementDatesFieldset.disabled = currentRole() !== 'student';
                 }
             };
 

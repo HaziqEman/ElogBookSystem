@@ -53,7 +53,14 @@ void main() {
       );
       expect(requests.last.url.path, '/api/mobile/logbook/ai-help');
       expect(requests.last.body, contains('name="use_file"'));
+      expect(requests.last.body, contains('name="format"\r\n\r\nfree'));
       expect(requests.last.body, contains('filename="evidence.pdf"'));
+
+      await api.aiHelp(
+        description: '1. Fixed redirect route\n2. Tested on phone',
+        activityDate: '2026-12-13',
+      );
+      expect(requests.last.body, contains('name="format"\r\n\r\nnumbered'));
 
       await api.createLogbook(
         date: '2026-12-13',
@@ -4208,6 +4215,18 @@ void main() {
         find.byKey(const Key('register-company-email')),
         'internship@company.my',
       );
+      await tester.ensureVisible(
+        find.byKey(const Key('register-internship-weeks')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('register-internship-weeks')),
+        '16',
+      );
+      await tester.ensureVisible(find.byKey(const Key('register-day-6')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('register-day-6')));
+      await tester.pump();
+      await tester.ensureVisible(find.byKey(const Key('register-svo-name')));
       await tester.enterText(
         find.byKey(const Key('register-svo-name')),
         'Encik Farid Hakim',
@@ -4221,6 +4240,8 @@ void main() {
 
       expect(api.registerCalls, 1);
       expect(api.student['company_name'], 'Petronas Digital Sdn Bhd');
+      expect(api.student['internship_weeks'], 16);
+      expect(api.student['working_days'], [1, 2, 3, 4, 5, 6]);
       expect(find.text('Hi, Nurul'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -4264,6 +4285,9 @@ void main() {
         organizationAddress: 'KLCC, Kuala Lumpur',
         companyPhone: '03-8888 1234',
         companyEmail: 'internship@company.my',
+        internshipStart: '2026-10-05',
+        internshipWeeks: 16,
+        workingDays: [1, 2, 3, 4, 5, 6],
       );
       expect(student['id'], 12);
       expect(await store.read('mobile_api_token'), 'reg-token-99');
@@ -4272,6 +4296,9 @@ void main() {
       expect(sentBody['lecturer_id'], 4);
       expect(sentBody['company_name'], 'Petronas Digital Sdn Bhd');
       expect(sentBody['company_email'], 'internship@company.my');
+      expect(sentBody['internship_start'], '2026-10-05');
+      expect(sentBody['internship_weeks'], 16);
+      expect(sentBody['working_days'], [1, 2, 3, 4, 5, 6]);
     },
   );
 
@@ -4693,93 +4720,94 @@ void main() {
     expect(find.byKey(const Key('notifications-sheet')), findsNothing);
   });
 
-  testWidgets('editing entry from pass pager saves, closes pager, and shows Entry Updated card', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets(
+    'editing entry from pass pager saves, closes pager, and shows Entry Updated card',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-    final api = _FakeMobileApi()
-      ..plannerResponse = {
-        'start_date': '2026-12-07',
-        'total_weeks': 1,
-        'working_days': [1, 2, 3, 4, 5],
-        'weeks': [
-          {
-            'number': 1,
-            'start': '2026-12-07',
-            'end': '2026-12-13',
-            'required': 5,
-            'done': 1,
-            'missing': 0,
-            'percent': 20,
-            'status': 'current',
-            'is_current': true,
-            'days': [
-              {
-                'date': '2026-12-07',
-                'state': 'done',
-                'extra': false,
-                'entry_ids': [1],
-              },
-            ],
-          },
-        ],
-      };
-    api.createdEntries.add({
-      'id': 1,
-      'date': '2026-12-07',
-      'description': 'Initial Monday logbook entry text.',
-      'supervisor_status': 'pending',
-      'week': 1,
-      'editable': true,
-      'attachments': <JsonMap>[],
-    });
+      final api = _FakeMobileApi()
+        ..plannerResponse = {
+          'start_date': '2026-12-07',
+          'total_weeks': 1,
+          'working_days': [1, 2, 3, 4, 5],
+          'weeks': [
+            {
+              'number': 1,
+              'start': '2026-12-07',
+              'end': '2026-12-13',
+              'required': 5,
+              'done': 1,
+              'missing': 0,
+              'percent': 20,
+              'status': 'current',
+              'is_current': true,
+              'days': [
+                {
+                  'date': '2026-12-07',
+                  'state': 'done',
+                  'extra': false,
+                  'entry_ids': [1],
+                },
+              ],
+            },
+          ],
+        };
+      api.createdEntries.add({
+        'id': 1,
+        'date': '2026-12-07',
+        'description': 'Initial Monday logbook entry text.',
+        'supervisor_status': 'pending',
+        'week': 1,
+        'editable': true,
+        'attachments': <JsonMap>[],
+      });
 
-    await tester.pumpWidget(_appWithShell(api));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('dock-logbook')));
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(_appWithShell(api));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('dock-logbook')));
+      await tester.pumpAndSettle();
 
-    // Open Pass Pager for 2026-12-07 (already active -> single tap opens pager).
-    await tester.tap(find.byKey(const ValueKey('logbook-day-2026-12-07')));
-    await tester.pumpAndSettle();
-    expect(find.text('Edit entry'), findsOneWidget);
+      // Open Pass Pager for 2026-12-07 (already active -> single tap opens pager).
+      await tester.tap(find.byKey(const ValueKey('logbook-day-2026-12-07')));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit entry'), findsOneWidget);
 
-    await tester.tap(find.text('Edit entry'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit entry'));
+      await tester.pumpAndSettle();
 
-    await tester.enterText(
-      find.byKey(const Key('description-field')),
-      'Updated Monday entry saved from pass pager.',
-    );
-    await tester.pump();
+      await tester.enterText(
+        find.byKey(const Key('description-field')),
+        'Updated Monday entry saved from pass pager.',
+      );
+      await tester.pump();
 
-    final updateBtn = find.text('Update Entry');
-    await tester.ensureVisible(updateBtn);
-    await tester.tap(updateBtn);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 600));
+      final updateBtn = find.text('Update Entry');
+      await tester.ensureVisible(updateBtn);
+      await tester.tap(updateBtn);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
 
-    // Pager closes, updated text renders on the stack card, and Entry Updated modal appears.
-    expect(find.text('Back'), findsNothing);
-    expect(
-      find.text('Updated Monday entry saved from pass pager.'),
-      findsAtLeastNWidgets(1),
-    );
-    expect(find.byKey(const Key('app-status-dialog')), findsOneWidget);
-    expect(find.byKey(const Key('app-status-icon-success')), findsOneWidget);
-    expect(find.text('Entry Updated'), findsOneWidget);
+      // Pager closes, updated text renders on the stack card, and Entry Updated modal appears.
+      expect(find.text('Back'), findsNothing);
+      expect(
+        find.text('Updated Monday entry saved from pass pager.'),
+        findsAtLeastNWidgets(1),
+      );
+      expect(find.byKey(const Key('app-status-dialog')), findsOneWidget);
+      expect(find.byKey(const Key('app-status-icon-success')), findsOneWidget);
+      expect(find.text('Entry Updated'), findsOneWidget);
 
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('app-status-dialog')), findsNothing);
-    expect(
-      api.createdEntries.first['description'],
-      'Updated Monday entry saved from pass pager.',
-    );
-  });
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('app-status-dialog')), findsNothing);
+      expect(
+        api.createdEntries.first['description'],
+        'Updated Monday entry saved from pass pager.',
+      );
+    },
+  );
 }
 
 Widget _appWithShell(
@@ -4944,6 +4972,9 @@ class _FakeMobileApi extends MobileApi {
     String? companySupervisorPosition,
     String? companySupervisorPhone,
     String? companySupervisorEmail,
+    String? internshipStart,
+    int? internshipWeeks,
+    List<int>? workingDays,
   }) async {
     registerCalls++;
     student['name'] = name.trim();
@@ -4956,6 +4987,15 @@ class _FakeMobileApi extends MobileApi {
     if (companySupervisorName != null &&
         companySupervisorName.trim().isNotEmpty) {
       student['company_supervisor_name'] = companySupervisorName.trim();
+    }
+    if (internshipStart != null && internshipStart.trim().isNotEmpty) {
+      student['internship_start'] = internshipStart.trim();
+    }
+    if (internshipWeeks != null) {
+      student['internship_weeks'] = internshipWeeks;
+    }
+    if (workingDays != null && workingDays.isNotEmpty) {
+      student['working_days'] = workingDays;
     }
     return student;
   }

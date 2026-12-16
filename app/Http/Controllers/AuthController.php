@@ -7,6 +7,7 @@ use App\Models\Admin;
 use App\Models\Lecturer;
 use App\Models\Student;
 use App\Models\Supervisor;
+use App\Services\WeekPlanner;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -125,6 +126,10 @@ class AuthController extends Controller
             $rules['company_supervisor_position'] = 'nullable|string|max:255';
             $rules['company_supervisor_phone'] = 'nullable|string|max:50';
             $rules['company_supervisor_email'] = 'nullable|email|max:255';
+            $rules['internship_start'] = 'nullable|date|after_or_equal:2020-01-01|before_or_equal:2100-12-31';
+            $rules['internship_weeks'] = 'nullable|integer|between:1,52';
+            $rules['working_days'] = 'nullable|array';
+            $rules['working_days.*'] = 'integer|between:1,7';
         }
 
         $data = $request->validate($rules);
@@ -188,6 +193,28 @@ class AuthController extends Controller
                         'company_supervisor_phone' => $trimmedOrNull($data['company_supervisor_phone'] ?? null),
                         'company_supervisor_email' => $svoEmail !== null ? strtolower($svoEmail) : null,
                     ];
+                }
+
+                $days = collect($data['working_days'] ?? [])
+                    ->map(fn ($day) => (int) $day)
+                    ->filter(fn ($day) => $day >= 1 && $day <= 7)
+                    ->unique()
+                    ->sort()
+                    ->values()
+                    ->all();
+                $workingDaysCsv = implode(',', $days ?: WeekPlanner::DEFAULT_DAYS);
+
+                if (Schema::hasColumn('students', 'internship_start')) {
+                    $attributes['internship_start'] = $data['internship_start'] ?? null;
+                }
+                if (Schema::hasColumn('students', 'internship_weeks')) {
+                    $attributes['internship_weeks'] = (int) ($data['internship_weeks'] ?? 14);
+                }
+                if (Schema::hasColumn('students', 'working_days')) {
+                    $attributes['working_days'] = $workingDaysCsv;
+                }
+                if (Schema::hasColumn('students', 'working_schedule')) {
+                    $attributes['working_schedule'] = json_encode([['from' => '1970-01-01', 'days' => $workingDaysCsv]]);
                 }
 
                 $model = Student::create($attributes);

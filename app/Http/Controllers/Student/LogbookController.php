@@ -87,12 +87,13 @@ class LogbookController extends Controller
             ->where('activity_date', '<', $date->toDateString())
             ->orderByDesc('activity_date')
             ->orderByDesc('logbook_id')
-            ->take(2)
+            ->take(3)
             ->pluck('description')
             ->map(fn ($text) => Str::limit(trim((string) $text), 250, '...'))
             ->all();
 
         $result = $gemini->draft([
+            'student_name' => $student->name,
             'role' => $role,
             'company' => trim((string) ($student->company_name ?: optional($student->supervisor)->company_name)),
             'department' => $student->department,
@@ -104,6 +105,7 @@ class LogbookController extends Controller
             'about' => trim((string) ($data['background'] ?? '')),
             'notes' => $notes,
             'format' => $data['format'] ?? null,
+            'style' => $data['style'] ?? null,
             'week' => $week,
             'date' => $date,
             'previous' => $previous,

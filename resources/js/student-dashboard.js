@@ -1246,12 +1246,12 @@ document.addEventListener('keydown', function (event) {
             body.append('role', roleInput ? roleInput.value : '');
             body.append('background', backgroundInput ? backgroundInput.value : '');
             var formatInput = aiForm.querySelector('[data-ai-format]:checked');
-            var numberedTaskCount = (sourceText.match(/^\s*(?:\d+[.)]|[-*•])\s*/gm) || []).length;
+            var isNumbered = /^\s*\d+[.)]\s*/m.test(sourceText);
             var outputFormat = itemCard
                 ? 'task'
-                : (numberedTaskCount > 1
+                : (isNumbered
                     ? (formatInput ? formatInput.value : 'numbered')
-                    : 'paragraph');
+                    : 'free');
             body.append('format', outputFormat);
 
             if (chosen.length) {

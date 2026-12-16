@@ -46,7 +46,7 @@ class LogbookAiHelpTest extends TestCase
     {
         Http::fake(function ($request) {
             $prompt = $request->data()['contents'][0]['parts'][0]['text'];
-            $this->assertStringContainsString('Requested output format: paragraph', $prompt);
+            $this->assertStringContainsString('- Format of the notes: free', $prompt);
 
             return Http::response([
                 'candidates' => [
@@ -80,8 +80,8 @@ class LogbookAiHelpTest extends TestCase
             $prompt = $request->data()['contents'][0]['parts'][0]['text'];
             $instructions = $request->data()['systemInstruction']['parts'][0]['text'];
 
-            $this->assertStringContainsString('Requested output format: numbered', $prompt);
-            $this->assertStringContainsString('Return exactly one numbered line per task', $instructions);
+            $this->assertStringContainsString('- Format of the notes: numbered', $prompt);
+            $this->assertStringContainsString('write one numbered item per task', $instructions);
 
             return Http::response([
                 'candidates' => [
@@ -107,7 +107,7 @@ class LogbookAiHelpTest extends TestCase
     {
         Http::fake(function ($request) {
             $prompt = $request->data()['contents'][0]['parts'][0]['text'];
-            $this->assertStringContainsString('Requested output format: numbered', $prompt);
+            $this->assertStringContainsString('- Format of the notes: numbered', $prompt);
 
             return Http::response([
                 'candidates' => [
@@ -129,13 +129,34 @@ class LogbookAiHelpTest extends TestCase
 
     public function test_ai_help_sends_multiple_files_in_one_request_with_task_labels(): void
     {
-        Http::fake(function ($request) {
+        $step = 0;
+        Http::fake(function ($request) use (&$step) {
+            $step++;
             $parts = $request->data()['contents'][0]['parts'];
             $textParts = array_values(array_filter($parts, static fn (array $part): bool => isset($part['text'])));
 
-            $this->assertStringContainsString('Attachment 1 (task-one.png) belongs to Task 1:', implode("\n", array_column($textParts, 'text')));
-            $this->assertStringContainsString('Attachment 2 (manual.pdf) is a general attachment', implode("\n", array_column($textParts, 'text')));
-            $this->assertSame(2, count(array_filter($parts, static fn (array $part): bool => isset($part['inline_data']))));
+            if ($step === 1) {
+                $joined = implode("\n", array_column($textParts, 'text'));
+                $this->assertStringContainsString('Describe what this screenshot or photo shows in 2-3 factual sentences. Do not guess.', $joined);
+                $this->assertStringContainsString('Attachment 1 (task-one.png) belongs to Task 1:', $joined);
+                $this->assertStringContainsString('Attachment 2 (manual.pdf) is a general attachment', $joined);
+                $this->assertSame(2, count(array_filter($parts, static fn (array $part): bool => isset($part['inline_data']))));
+
+                return Http::response([
+                    'candidates' => [[
+                        'content' => [
+                            'parts' => [['text' => 'Attachment 1 shows the task screen. Attachment 2 is a 2-page PDF manual.']],
+                        ],
+                    ]],
+                ], 200);
+            }
+
+            $prompt = $textParts[0]['text'];
+            $this->assertStringContainsString('- Format of the notes: numbered', $prompt);
+            $this->assertStringContainsString(
+                '- Attachment content (summary of what the files show): Attachment 1 shows the task screen. Attachment 2 is a 2-page PDF manual.',
+                $prompt
+            );
 
             return Http::response([
                 'candidates' => [
@@ -172,10 +193,10 @@ class LogbookAiHelpTest extends TestCase
 
         Http::fake(function ($request) {
             $prompt = $request->data()['contents'][0]['parts'][0]['text'];
-            $this->assertStringContainsString('Student role: Junior Developer', $prompt);
-            $this->assertStringContainsString('Department / team: IT Department', $prompt);
-            $this->assertStringContainsString('Student programme: Software Engineering', $prompt);
-            $this->assertStringContainsString('Other background from the student: Final-year project', $prompt);
+            $this->assertStringContainsString('- Name: Test Student', $prompt);
+            $this->assertStringContainsString('- Role: Junior Developer', $prompt);
+            $this->assertStringContainsString('- Department: IT Department', $prompt);
+            $this->assertStringContainsString('- Team / project background: Final-year project · Software Engineering', $prompt);
 
             return Http::response([
                 'candidates' => [['content' => ['parts' => [['text' => 'Configured the test environment professionally.']]]]],
@@ -203,17 +224,16 @@ class LogbookAiHelpTest extends TestCase
             $prompt = $body['contents'][0]['parts'][0]['text'];
             $instructions = $body['systemInstruction']['parts'][0]['text'];
 
-            $this->assertStringContainsString("Student's notes:", $prompt);
-            $this->assertStringContainsString('Requested output format: numbered', $prompt);
-            $this->assertStringContainsString('Return exactly one numbered line per task', $instructions);
-            $this->assertStringContainsString('Never invent a tool, method, result', $instructions);
-            $this->assertStringContainsString('Do NOT begin sentences or items with "Today"', $instructions);
-            $this->assertStringContainsString('Examine EVERY attachment separately', $instructions);
-            $this->assertStringContainsString('Describe the student\'s WORK, not the appearance of the image.', $instructions);
-            $this->assertStringContainsString('Do not claim the student created, designed, built or fixed something', $instructions);
-            $this->assertStringContainsString('return one short question asking the student to describe what they did', $instructions);
-            $this->assertSame(1200, $body['generationConfig']['maxOutputTokens']);
-            $this->assertSame(0.8, $body['generationConfig']['temperature']);
+            $this->assertStringContainsString("- Student's notes:", $prompt);
+            $this->assertStringContainsString('- Format of the notes: numbered', $prompt);
+            $this->assertStringContainsString('- Style for this entry:', $prompt);
+            $this->assertStringContainsString('write one numbered item per task', $instructions);
+            $this->assertStringContainsString('Use ONLY facts found in the inputs. Never invent tools, clients, numbers, results or colleagues.', $instructions);
+            $this->assertStringContainsString('Never start with "Today" or "I worked on".', $instructions);
+            $this->assertStringContainsString('Elaborate on the attachment:', $instructions);
+            $this->assertStringContainsString('3-4 sentences (40-70 words)', $instructions);
+            $this->assertSame(1400, $body['generationConfig']['maxOutputTokens']);
+            $this->assertSame(0.7, $body['generationConfig']['temperature']);
             $this->assertSame(0, $body['generationConfig']['thinkingConfig']['thinkingBudget']);
 
             return Http::response([
@@ -268,15 +288,33 @@ class LogbookAiHelpTest extends TestCase
             'company_supervisor_name' => 'Encik Farid Hakim',
         ])->save();
 
-        Http::fake(function ($request) {
+        $step = 0;
+        Http::fake(function ($request) use (&$step) {
+            $step++;
             $body = $request->data();
             $prompt = $body['contents'][0]['parts'][0]['text'];
+
+            if ($step === 1) {
+                $this->assertStringContainsString('Describe what this screenshot or photo shows in 2-3 factual sentences. Do not guess.', $prompt);
+
+                return Http::response([
+                    'candidates' => [[
+                        'content' => [
+                            'parts' => [['text' => 'Screenshot of the portal architecture diagram and login validation flow.']],
+                        ],
+                    ]],
+                ], 200);
+            }
+
             $instructions = $body['systemInstruction']['parts'][0]['text'];
 
-            $this->assertStringContainsString('NEVER ask clarifying questions', $instructions);
-            $this->assertStringContainsString('Avoid repetitive filler such as "today"', $instructions);
-            $this->assertStringContainsString('Workplace: Petronas Digital Sdn Bhd', $prompt);
-            $this->assertStringContainsString('Supervisor: Encik Farid Hakim', $prompt);
+            $this->assertStringContainsString('with no commentary, preamble, or clarifying questions', $instructions);
+            $this->assertStringContainsString('Never start with "Today" or "I worked on".', $instructions);
+            $this->assertStringContainsString('- Company: Petronas Digital Sdn Bhd', $prompt);
+            $this->assertStringContainsString(
+                '- Attachment content (summary of what the files show): Screenshot of the portal architecture diagram and login validation flow.',
+                $prompt
+            );
 
             return Http::response([
                 'candidates' => [[
@@ -414,5 +452,44 @@ class LogbookAiHelpTest extends TestCase
                 'fallback' => true,
                 'text' => 'Sort water hydrant point data in ArcGIS. Configure FPV flight controller.',
             ]);
+    }
+
+    public function test_ai_help_preserves_multi_paragraph_free_format_and_recent_entries(): void
+    {
+        $student = auth('student')->user();
+        \App\Models\Logbook::create([
+            'student_id' => $student->student_id,
+            'week_no' => 9,
+            'activity_date' => '2026-12-13',
+            'description' => 'Reviewed database schema for student module.',
+        ]);
+
+        Http::fake(function ($request) {
+            $prompt = $request->data()['contents'][0]['parts'][0]['text'];
+            $this->assertStringContainsString('- Format of the notes: free', $prompt);
+            $this->assertStringContainsString('Reviewed database schema for student module.', $prompt);
+
+            return Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => "Investigated a redirect loop that sent users back to the sign-in screen.\n\nTested the corrected flow on a mobile browser and confirmed the dashboard loaded cleanly.",
+                        ]],
+                    ],
+                ]],
+            ], 200);
+        });
+
+        $response = $this->post('/student/logbook/ai-help', [
+            'week_no' => 10,
+            'activity_date' => '2026-12-14',
+            'description' => 'fixed login redirect bug, tested on phone',
+        ]);
+
+        $response->assertOk();
+        $this->assertSame(
+            "Investigated a redirect loop that sent users back to the sign-in screen.\n\nTested the corrected flow on a mobile browser and confirmed the dashboard loaded cleanly.",
+            $response->json('text')
+        );
     }
 }

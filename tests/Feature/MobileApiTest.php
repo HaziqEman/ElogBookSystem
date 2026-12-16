@@ -450,6 +450,9 @@ class MobileApiTest extends TestCase
             'company_supervisor_position' => 'Tech Lead',
             'company_supervisor_phone' => '019-234 5678',
             'company_supervisor_email' => 'farid@petronas.test',
+            'internship_start' => '2026-10-05',
+            'internship_weeks' => 16,
+            'working_days' => [1, 2, 3, 4, 5, 6],
         ])->assertCreated()
             ->assertJsonStructure([
                 'token',
@@ -470,7 +473,10 @@ class MobileApiTest extends TestCase
             ->assertJsonPath('student.lecturer', 'Dr. Aina Rahman')
             ->assertJsonPath('student.company_name', 'Petronas Digital Sdn Bhd')
             ->assertJsonPath('student.company_email', 'internship@petronas.test')
-            ->assertJsonPath('student.company_supervisor_name', 'Encik Farid Hakim');
+            ->assertJsonPath('student.company_supervisor_name', 'Encik Farid Hakim')
+            ->assertJsonPath('student.internship_start', '2026-10-05')
+            ->assertJsonPath('student.internship_weeks', 16)
+            ->assertJsonPath('student.working_days', [1, 2, 3, 4, 5, 6]);
 
         $this->assertDatabaseHas('students', [
             'email' => 'izzah@example.test',
@@ -482,7 +488,13 @@ class MobileApiTest extends TestCase
             'company_supervisor_position' => 'Tech Lead',
             'company_supervisor_phone' => '019-234 5678',
             'company_supervisor_email' => 'farid@petronas.test',
+            'internship_weeks' => 16,
+            'working_days' => '1,2,3,4,5,6',
         ]);
+        $this->assertSame(
+            '2026-10-05',
+            Student::where('email', 'izzah@example.test')->first()?->internship_start?->toDateString()
+        );
 
         $this->withToken($registerRes->json('token'))
             ->getJson('/api/mobile/me')
@@ -522,6 +534,52 @@ class MobileApiTest extends TestCase
             'company_email' => 'hr@petronas.test',
         ])->assertStatus(422)
             ->assertJsonPath('errors.email.0', 'This email is already used by another account.');
+    }
+
+    public function test_web_student_registration_persists_internship_dates_and_working_days(): void
+    {
+        $lecturer = Lecturer::create([
+            'name' => 'Dr. Siti Aminah',
+            'email' => 'siti.webreg@example.test',
+            'password' => bcrypt('secret'),
+            'faculty' => 'Computing',
+        ]);
+
+        $this->get('/register')
+            ->assertOk()
+            ->assertSee('Internship dates')
+            ->assertSee('Internship start date')
+            ->assertSee('Total weeks')
+            ->assertSee('Working days');
+
+        $this->post('/register', [
+            'role' => 'student',
+            'name' => 'Aiman Web',
+            'email' => 'web.dates@example.test',
+            'password' => 'Secret123',
+            'password_confirmation' => 'Secret123',
+            'matric_no' => '2025110999',
+            'phone_no' => '011-1234567',
+            'course' => 'Information Systems',
+            'lecturer_id' => $lecturer->lecturer_id,
+            'company_name' => 'TM Research',
+            'organization_address' => 'Cyberjaya',
+            'company_phone' => '03-8318 0000',
+            'company_email' => 'hr@tmresearch.test',
+            'internship_start' => '2026-10-12',
+            'internship_weeks' => 18,
+            'working_days' => [1, 3, 5],
+        ])->assertRedirect('/student/dashboard');
+
+        $this->assertDatabaseHas('students', [
+            'email' => 'web.dates@example.test',
+            'internship_weeks' => 18,
+            'working_days' => '1,3,5',
+        ]);
+        $this->assertSame(
+            '2026-10-12',
+            Student::where('email', 'web.dates@example.test')->first()?->internship_start?->toDateString()
+        );
     }
 
     public function test_mobile_profile_returns_student_company_memories_and_updates_avatar_and_cover(): void

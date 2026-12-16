@@ -492,6 +492,9 @@ class _MobileRegisterScreenState extends State<MobileRegisterScreen> {
   final _svoPositionController = TextEditingController();
   final _svoPhoneController = TextEditingController();
   final _svoEmailController = TextEditingController();
+  final _internshipWeeksController = TextEditingController(text: '14');
+  DateTime? _internshipStart;
+  final Set<int> _workingDays = {1, 2, 3, 4, 5};
 
   int _wizardStep = 1;
   bool _supervisorExpanded = true;
@@ -541,6 +544,7 @@ class _MobileRegisterScreenState extends State<MobileRegisterScreen> {
     _svoPositionController.dispose();
     _svoPhoneController.dispose();
     _svoEmailController.dispose();
+    _internshipWeeksController.dispose();
     super.dispose();
   }
 
@@ -648,6 +652,19 @@ class _MobileRegisterScreenState extends State<MobileRegisterScreen> {
     }
   }
 
+  Future<void> _pickInternshipStart() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _internshipStart ?? DateTime.now(),
+      firstDate: DateTime(2020, 1, 1),
+      lastDate: DateTime(2100, 12, 31),
+    );
+    if (picked != null && mounted) {
+      setState(() => _internshipStart = picked);
+    }
+  }
+
   Future<void> _submit() async {
     if (!(_step2FormKey.currentState?.validate() ?? false)) return;
     if (_lecturers.isNotEmpty && _selectedLecturerId == null) {
@@ -664,6 +681,16 @@ class _MobileRegisterScreenState extends State<MobileRegisterScreen> {
     });
 
     try {
+      final parsedWeeks = int.tryParse(
+        _internshipWeeksController.text.trim(),
+      );
+      final formattedStart = _internshipStart == null
+          ? null
+          : '${_internshipStart!.year.toString().padLeft(4, '0')}-'
+              '${_internshipStart!.month.toString().padLeft(2, '0')}-'
+              '${_internshipStart!.day.toString().padLeft(2, '0')}';
+      final sortedDays = _workingDays.toList()..sort();
+
       final student = await widget.api.register(
         name: _nameController.text,
         email: _emailController.text,
@@ -681,6 +708,9 @@ class _MobileRegisterScreenState extends State<MobileRegisterScreen> {
         companySupervisorPosition: _svoPositionController.text,
         companySupervisorPhone: _svoPhoneController.text,
         companySupervisorEmail: _svoEmailController.text,
+        internshipStart: formattedStart,
+        internshipWeeks: parsedWeeks,
+        workingDays: sortedDays,
       );
       if (!mounted) return;
       widget.onAuthenticated(student);
@@ -1404,6 +1434,361 @@ class _MobileRegisterScreenState extends State<MobileRegisterScreen> {
                                             }
                                             return null;
                                           },
+                                        ),
+                                        const SizedBox(height: 16),
+                                        Container(
+                                          padding: const EdgeInsets.all(14),
+                                          decoration: BoxDecoration(
+                                            color: Colors.white,
+                                            borderRadius:
+                                                BorderRadius.circular(16),
+                                            border: Border.all(
+                                              color: _authBorder,
+                                            ),
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              Row(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Container(
+                                                    width: 30,
+                                                    height: 30,
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(
+                                                        0xFFEFF6FF,
+                                                      ),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            8,
+                                                          ),
+                                                      border: Border.all(
+                                                        color: const Color(
+                                                          0xFFDBEAFE,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    child: const Icon(
+                                                      Icons
+                                                          .calendar_today_rounded,
+                                                      size: 14,
+                                                      color: _authPrimary,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 10),
+                                                  const Expanded(
+                                                    child: Column(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .start,
+                                                      children: [
+                                                        Text(
+                                                          'Internship dates',
+                                                          style: TextStyle(
+                                                            color: _authInk,
+                                                            fontSize: 13.5,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                          ),
+                                                        ),
+                                                        SizedBox(height: 2),
+                                                        Text(
+                                                          'Your weeks, reminders and weekly review notices are worked out from these.',
+                                                          style: TextStyle(
+                                                            color: _authMute,
+                                                            fontSize: 11.5,
+                                                            height: 1.35,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                              const SizedBox(height: 14),
+                                              Row(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Expanded(
+                                                    flex: 3,
+                                                    child: Column(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .start,
+                                                      children: [
+                                                        const _AuthFieldLabel(
+                                                          'Internship start date',
+                                                        ),
+                                                        const SizedBox(
+                                                          height: 6,
+                                                        ),
+                                                        InkWell(
+                                                          key: const Key(
+                                                            'register-internship-start',
+                                                          ),
+                                                          onTap: _busy
+                                                              ? null
+                                                              : _pickInternshipStart,
+                                                          borderRadius:
+                                                              BorderRadius.circular(
+                                                                12,
+                                                              ),
+                                                          child: Container(
+                                                            height: 48,
+                                                            padding:
+                                                                const EdgeInsets.symmetric(
+                                                                  horizontal:
+                                                                      12,
+                                                                ),
+                                                            decoration:
+                                                                BoxDecoration(
+                                                                  color: Colors
+                                                                      .white,
+                                                                  borderRadius:
+                                                                      BorderRadius.circular(
+                                                                        12,
+                                                                      ),
+                                                                  border: Border.all(
+                                                                    color:
+                                                                        _authBorder,
+                                                                  ),
+                                                                ),
+                                                            child: Row(
+                                                              children: [
+                                                                Expanded(
+                                                                  child: Text(
+                                                                    _internshipStart ==
+                                                                            null
+                                                                        ? 'dd/mm/yyyy'
+                                                                        : '${_internshipStart!.day.toString().padLeft(2, '0')}/${_internshipStart!.month.toString().padLeft(2, '0')}/${_internshipStart!.year}',
+                                                                    maxLines: 1,
+                                                                    overflow:
+                                                                        TextOverflow
+                                                                            .ellipsis,
+                                                                    style: TextStyle(
+                                                                      color:
+                                                                          _internshipStart ==
+                                                                              null
+                                                                          ? _authMute
+                                                                          : _authInk,
+                                                                      fontSize:
+                                                                          13.5,
+                                                                    ),
+                                                                  ),
+                                                                ),
+                                                                if (_internshipStart !=
+                                                                    null)
+                                                                  GestureDetector(
+                                                                    onTap: () =>
+                                                                        setState(
+                                                                          () => _internshipStart = null,
+                                                                        ),
+                                                                    child: const Padding(
+                                                                      padding: EdgeInsets.only(
+                                                                        right:
+                                                                            4,
+                                                                      ),
+                                                                      child: Icon(
+                                                                        Icons
+                                                                            .close_rounded,
+                                                                        size:
+                                                                            16,
+                                                                        color:
+                                                                            _authMute,
+                                                                      ),
+                                                                    ),
+                                                                  ),
+                                                                const Icon(
+                                                                  Icons
+                                                                      .calendar_month_outlined,
+                                                                  size: 18,
+                                                                  color:
+                                                                      _authMute,
+                                                                ),
+                                                              ],
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 10),
+                                                  Expanded(
+                                                    flex: 2,
+                                                    child: Column(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .start,
+                                                      children: [
+                                                        const _AuthFieldLabel(
+                                                          'Total weeks',
+                                                        ),
+                                                        const SizedBox(
+                                                          height: 6,
+                                                        ),
+                                                        TextFormField(
+                                                          key: const Key(
+                                                            'register-internship-weeks',
+                                                          ),
+                                                          controller:
+                                                              _internshipWeeksController,
+                                                          keyboardType:
+                                                              TextInputType
+                                                                  .number,
+                                                          textInputAction:
+                                                              TextInputAction
+                                                                  .next,
+                                                          decoration:
+                                                              _authInputDecoration(
+                                                                hintText: '14',
+                                                                prefixIcon: Icons
+                                                                    .timelapse_rounded,
+                                                              ),
+                                                          validator: (value) {
+                                                            final raw =
+                                                                value?.trim() ??
+                                                                '';
+                                                            if (raw.isEmpty) {
+                                                              return null;
+                                                            }
+                                                            final n =
+                                                                int.tryParse(
+                                                                  raw,
+                                                                );
+                                                            if (n == null ||
+                                                                n < 1 ||
+                                                                n > 52) {
+                                                              return '1–52 weeks';
+                                                            }
+                                                            return null;
+                                                          },
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                              const SizedBox(height: 14),
+                                              const _AuthFieldLabel(
+                                                'Working days (none ticked means Mon to Fri)',
+                                              ),
+                                              const SizedBox(height: 8),
+                                              Wrap(
+                                                spacing: 8,
+                                                runSpacing: 8,
+                                                children: [
+                                                  for (final entry in const [
+                                                    (1, 'Mon'),
+                                                    (2, 'Tue'),
+                                                    (3, 'Wed'),
+                                                    (4, 'Thu'),
+                                                    (5, 'Fri'),
+                                                    (6, 'Sat'),
+                                                    (7, 'Sun'),
+                                                  ])
+                                                    Builder(
+                                                      builder: (context) {
+                                                        final dayNum = entry.$1;
+                                                        final label = entry.$2;
+                                                        final selected =
+                                                            _workingDays
+                                                                .contains(
+                                                                  dayNum,
+                                                                );
+                                                        return Material(
+                                                          color:
+                                                              Colors.transparent,
+                                                          borderRadius:
+                                                              BorderRadius.circular(
+                                                                10,
+                                                              ),
+                                                          child: InkWell(
+                                                            key: Key(
+                                                              'register-day-$dayNum',
+                                                            ),
+                                                            onTap: _busy
+                                                                ? null
+                                                                : () => setState(() {
+                                                                    if (selected) {
+                                                                      _workingDays
+                                                                          .remove(
+                                                                            dayNum,
+                                                                          );
+                                                                    } else {
+                                                                      _workingDays
+                                                                          .add(
+                                                                            dayNum,
+                                                                          );
+                                                                    }
+                                                                  }),
+                                                            borderRadius:
+                                                                BorderRadius.circular(
+                                                                  10,
+                                                                ),
+                                                            child: AnimatedContainer(
+                                                              duration:
+                                                                  const Duration(
+                                                                    milliseconds:
+                                                                        140,
+                                                                  ),
+                                                              constraints:
+                                                                  const BoxConstraints(
+                                                                    minWidth:
+                                                                        48,
+                                                                    minHeight:
+                                                                        40,
+                                                                  ),
+                                                              padding:
+                                                                  const EdgeInsets.symmetric(
+                                                                    horizontal:
+                                                                        11,
+                                                                    vertical: 8,
+                                                                  ),
+                                                              decoration: BoxDecoration(
+                                                                color: selected
+                                                                    ? const Color(
+                                                                        0xFFEFF6FF,
+                                                                      )
+                                                                    : Colors
+                                                                          .white,
+                                                                borderRadius:
+                                                                    BorderRadius.circular(
+                                                                      10,
+                                                                    ),
+                                                                border: Border.all(
+                                                                  color: selected
+                                                                      ? _authPrimary
+                                                                      : _authBorder,
+                                                                ),
+                                                              ),
+                                                              child: Text(
+                                                                label,
+                                                                textAlign:
+                                                                    TextAlign
+                                                                        .center,
+                                                                style: TextStyle(
+                                                                  color: selected
+                                                                      ? _authPrimary
+                                                                      : _authInk,
+                                                                  fontSize: 13,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w600,
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        );
+                                                      },
+                                                    ),
+                                                ],
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                         const SizedBox(height: 16),
                                         Container(

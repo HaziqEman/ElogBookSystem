@@ -162,6 +162,9 @@ class MobileApi {
     String? companySupervisorPosition,
     String? companySupervisorPhone,
     String? companySupervisorEmail,
+    String? internshipStart,
+    int? internshipWeeks,
+    List<int>? workingDays,
   }) async {
     _baseUrl = _normalizeBaseUrl(serverUrl ?? _defaultBaseUrl);
     if (_baseUrl == null) {
@@ -199,6 +202,11 @@ class MobileApi {
         if (companySupervisorEmail != null &&
             companySupervisorEmail.trim().isNotEmpty)
           'company_supervisor_email': companySupervisorEmail.trim(),
+        if (internshipStart != null && internshipStart.trim().isNotEmpty)
+          'internship_start': internshipStart.trim(),
+        'internship_weeks': ?internshipWeeks,
+        if (workingDays != null && workingDays.isNotEmpty)
+          'working_days': workingDays,
       },
       authenticated: false,
     );
@@ -586,12 +594,16 @@ class MobileApi {
     MobileUpload? file,
     List<MobileUpload> attachments = const [],
   }) async {
+    final isNumbered = RegExp(
+      r'^\s*\d+[.)]\s*',
+      multiLine: true,
+    ).hasMatch(description);
     final request = http.MultipartRequest('POST', _uri('logbook/ai-help'));
     request.headers.addAll(_headers());
     request.fields.addAll({
       'description': description,
       'activity_date': activityDate,
-      'format': 'numbered',
+      'format': isNumbered ? 'numbered' : 'free',
     });
     if (weekNo != null && weekNo > 0) request.fields['week_no'] = '$weekNo';
     if (role != null && role.trim().isNotEmpty) {
