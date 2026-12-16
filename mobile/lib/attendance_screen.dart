@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'services/clock_in_location.dart';
+import 'widgets/apple_motion.dart';
 
 const _card = Colors.white;
 const _surfaceLow = Color(0xFFF7F7FA);
@@ -39,6 +40,7 @@ class AttendanceScreen extends StatefulWidget {
     required this.onWeekChange,
     required this.onRefresh,
     this.onOpenLeave,
+    this.activationEpoch = 0,
     super.key,
   });
 
@@ -49,6 +51,7 @@ class AttendanceScreen extends StatefulWidget {
   final Future<void> Function() onRefresh;
   final Future<void> Function({DateTime? initialDate, String? initialType})?
   onOpenLeave;
+  final int activationEpoch;
 
   @override
   State<AttendanceScreen> createState() => _AttendanceScreenState();
@@ -202,61 +205,73 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 132),
         children: [
-          _AttendanceHeroCard(
-            todayRecord: todayRecord,
-            clockedIn: widget.clockedIn,
-            workMode: _workMode,
-            elapsed: _elapsed,
-            onSelectMode: (mode) => setState(() => _workMode = mode),
-            onOpenLeave: () =>
-                _openLeaveSheet(date: DateTime.now(), type: 'MC'),
-            onClockAction: () {
-              final clockingOut = widget.clockedIn;
-              widget.onClockChange(!clockingOut, workMode: _workMode);
-              ScaffoldMessenger.of(context)
-                ..hideCurrentSnackBar()
-                ..showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      clockingOut ? 'Saving clock-out…' : 'Saving clock-in…',
+          AppleChoreographedItem(
+            activationEpoch: widget.activationEpoch,
+            order: 0,
+            child: _AttendanceHeroCard(
+              todayRecord: todayRecord,
+              clockedIn: widget.clockedIn,
+              workMode: _workMode,
+              elapsed: _elapsed,
+              onSelectMode: (mode) => setState(() => _workMode = mode),
+              onOpenLeave: () =>
+                  _openLeaveSheet(date: DateTime.now(), type: 'MC'),
+              onClockAction: () {
+                final clockingOut = widget.clockedIn;
+                widget.onClockChange(!clockingOut, workMode: _workMode);
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        clockingOut ? 'Saving clock-out…' : 'Saving clock-in…',
+                      ),
+                      behavior: SnackBarBehavior.floating,
+                      duration: const Duration(seconds: 2),
                     ),
-                    behavior: SnackBarBehavior.floating,
-                    duration: const Duration(seconds: 2),
-                  ),
-                );
-            },
+                  );
+              },
+            ),
           ),
           const SizedBox(height: 14),
-          _AttendanceKpiGrid(
-            presentCount: presentCount,
-            totalMinutes: totalMinutes,
-            leaveCount: leaveCount,
-            missedCount: missedCount,
+          AppleChoreographedItem(
+            activationEpoch: widget.activationEpoch,
+            order: 1,
+            child: _AttendanceKpiGrid(
+              presentCount: presentCount,
+              totalMinutes: totalMinutes,
+              leaveCount: leaveCount,
+              missedCount: missedCount,
+            ),
           ),
           const SizedBox(height: 16),
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Attendance log',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: _ink,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
+          AppleChoreographedItem(
+            activationEpoch: widget.activationEpoch,
+            order: 2,
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Attendance log',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: _ink,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
-              Text(
-                '${filteredRecords.length} ${filteredRecords.length == 1 ? 'record' : 'records'}',
-                style: const TextStyle(
-                  color: _mute,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w500,
+                Text(
+                  '${filteredRecords.length} ${filteredRecords.length == 1 ? 'record' : 'records'}',
+                  style: const TextStyle(
+                    color: _mute,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           const SizedBox(height: 10),
           if (weekOptions.isNotEmpty) ...[
@@ -402,6 +417,7 @@ class _AttendanceHeroCard extends StatelessWidget {
 
     final isMc = dayOffType.toUpperCase() == 'MC';
     final isPublicHoliday = dayOffType.toLowerCase() == 'public holiday';
+    final isGreenHero = !isDayOff && (isActive || isCompleted);
 
     final gradientColors = isDayOff
         ? (isMc
@@ -409,9 +425,17 @@ class _AttendanceHeroCard extends StatelessWidget {
               : isPublicHoliday
               ? const [_blue, _blue]
               : const [_blue, _blueContainer])
-        : isActive || isCompleted
-        ? const [_blue, _blueContainer]
+        : isCompleted
+        ? const [Color(0xFF005A2B), Color(0xFF007A33), Color(0xFF16A34A)]
+        : isActive
+        ? const [Color(0xFF006E28), Color(0xFF129A49)]
         : const [_blue, _blue, _green];
+    final heroSubColor = isGreenHero
+        ? const Color(0xFFE6FAEE)
+        : const Color(0xFFDCE7FF);
+    final heroMetaColor = isGreenHero
+        ? const Color(0xFFE8FCF0)
+        : const Color(0xFFE6EEFF);
 
     final statusLabel = isActive
         ? 'Shift active'
@@ -463,10 +487,10 @@ class _AttendanceHeroCard extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        const Text(
+                        Text(
                           "Today's shift",
                           style: TextStyle(
-                            color: Color(0xFFDCE7FF),
+                            color: heroSubColor,
                             fontSize: 12,
                             fontWeight: FontWeight.w500,
                           ),
@@ -476,8 +500,8 @@ class _AttendanceHeroCard extends StatelessWidget {
                             ' · ${_formatCompactDate(DateTime.now())}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Color(0xFFDCE7FF),
+                            style: TextStyle(
+                              color: heroSubColor,
                               fontSize: 12,
                               fontWeight: FontWeight.w500,
                             ),
@@ -562,6 +586,7 @@ class _AttendanceHeroCard extends StatelessWidget {
                       icon: Icons.apartment_rounded,
                       label: 'On-site',
                       selected: !isRemote,
+                      selectedColor: isGreenHero ? _green : _blue,
                       onTap: () => onSelectMode('Workplace'),
                     ),
                   ),
@@ -572,6 +597,7 @@ class _AttendanceHeroCard extends StatelessWidget {
                       icon: Icons.home_work_outlined,
                       label: 'Remote',
                       selected: isRemote,
+                      selectedColor: isGreenHero ? _green : _blue,
                       onTap: () => onSelectMode('Home'),
                     ),
                   ),
@@ -597,7 +623,7 @@ class _AttendanceHeroCard extends StatelessWidget {
                   isRemote
                       ? Icons.lock_outline_rounded
                       : Icons.location_on_outlined,
-                  color: const Color(0xFFE6EEFF),
+                  color: heroMetaColor,
                   size: 15,
                 ),
                 const SizedBox(width: 4),
@@ -610,8 +636,8 @@ class _AttendanceHeroCard extends StatelessWidget {
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFFE6EEFF),
+                    style: TextStyle(
+                      color: heroMetaColor,
                       fontSize: 12,
                       fontWeight: FontWeight.w500,
                     ),
@@ -620,8 +646,8 @@ class _AttendanceHeroCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Text(
                   shiftWindow,
-                  style: const TextStyle(
-                    color: Color(0xFFE6EEFF),
+                  style: TextStyle(
+                    color: heroMetaColor,
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
                   ),
@@ -651,9 +677,9 @@ class _AttendanceHeroCard extends StatelessWidget {
                 ),
                 style: FilledButton.styleFrom(
                   backgroundColor: Colors.white,
-                  disabledBackgroundColor: Colors.white.withValues(alpha: 0.72),
+                  disabledBackgroundColor: Colors.white.withValues(alpha: 0.92),
                   foregroundColor: isActive ? _red : _blue,
-                  disabledForegroundColor: _blue,
+                  disabledForegroundColor: isCompleted ? _green : _blue,
                   minimumSize: const Size.fromHeight(48),
                   elevation: 0,
                   shape: RoundedRectangleBorder(
@@ -679,6 +705,7 @@ class _WorkModeSegment extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.selectedColor = _blue,
     this.highlightedDark = false,
     super.key,
   });
@@ -686,6 +713,7 @@ class _WorkModeSegment extends StatelessWidget {
   final IconData icon;
   final String label;
   final bool selected;
+  final Color selectedColor;
   final bool highlightedDark;
   final VoidCallback onTap;
 
@@ -696,7 +724,7 @@ class _WorkModeSegment extends StatelessWidget {
         : highlightedDark
         ? Colors.white.withValues(alpha: 0.16)
         : Colors.transparent;
-    final foreground = selected ? _blue : Colors.white;
+    final foreground = selected ? selectedColor : Colors.white;
 
     return Material(
       color: background,

@@ -8,6 +8,8 @@ import 'dashboard_skeleton_loader.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'data/mobile_api.dart';
+import 'widgets/app_feedback_snackbar.dart';
+import 'widgets/apple_motion.dart';
 
 const _card = Colors.white;
 const _surfaceLow = Color(0xFFF7F7FA);
@@ -70,6 +72,7 @@ class CalendarScreen extends StatefulWidget {
     this.unreadCount = 0,
     this.syncVersion,
     this.onTasksChanged,
+    this.activationEpoch = 0,
     super.key,
   });
 
@@ -80,6 +83,7 @@ class CalendarScreen extends StatefulWidget {
   final int unreadCount;
   final ValueListenable<int>? syncVersion;
   final VoidCallback? onTasksChanged;
+  final int activationEpoch;
 
   @override
   State<CalendarScreen> createState() => _CalendarScreenState();
@@ -148,15 +152,13 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   void _showRetrySnackBar(String message, VoidCallback onRetry) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          behavior: SnackBarBehavior.floating,
-          action: SnackBarAction(label: 'Retry', onPressed: onRetry),
-        ),
-      );
+    showAppFeedbackSnackBar(
+      context,
+      message: message,
+      tone: AppFeedbackTone.error,
+      actionLabel: 'Retry',
+      onAction: onRetry,
+    );
   }
 
   Future<void> _loadMonth({
@@ -440,8 +442,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
   Future<void> _pickImages(int existingCount) async {
     final remaining = (5 - existingCount).clamp(0, 5);
     if (remaining == 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('You can attach up to 5 images per day.')),
+      showAppFeedbackSnackBar(
+        context,
+        message: 'You can attach up to 5 images per day.',
+        tone: AppFeedbackTone.warning,
       );
       return;
     }
@@ -457,8 +461,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
         }
         if (await file.length() > 10 * 1024 * 1024) {
           if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('${file.name} is larger than 10 MB.')),
+          showAppFeedbackSnackBar(
+            context,
+            message: '${file.name} is larger than 10 MB.',
+            tone: AppFeedbackTone.warning,
           );
           continue;
         }
@@ -469,10 +475,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
         addedCount++;
       }
       if (hitImageLimit && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Only 5 images can be attached to a day.'),
-          ),
+        showAppFeedbackSnackBar(
+          context,
+          message: 'Only 5 images can be attached to a day.',
+          tone: AppFeedbackTone.warning,
         );
       }
       setState(() {
@@ -481,8 +487,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
       });
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not select photos: $error')),
+        showAppFeedbackSnackBar(
+          context,
+          message: 'Could not select photos: $error',
+          tone: AppFeedbackTone.error,
         );
       }
     }
@@ -688,8 +696,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final title = _editTaskController.text.trim();
     if (_updatingTask) return;
     if (title.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Task title cannot be empty.')),
+      showAppFeedbackSnackBar(
+        context,
+        message: 'Task title cannot be empty.',
+        tone: AppFeedbackTone.warning,
       );
       return;
     }
@@ -809,15 +819,19 @@ class _CalendarScreenState extends State<CalendarScreen> {
         _calendarDays[dayKey] ?? const <String, dynamic>{},
       );
       if (imageIndex < 0 || imageIndex >= serverImages.length) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Save this image before pinning it.')),
+        showAppFeedbackSnackBar(
+          context,
+          message: 'Save this image before pinning it.',
+          tone: AppFeedbackTone.info,
         );
         return;
       }
       imageId = (serverImages[imageIndex]['id'] as num?)?.toInt();
       if (imageId == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Save this image before pinning it.')),
+        showAppFeedbackSnackBar(
+          context,
+          message: 'Save this image before pinning it.',
+          tone: AppFeedbackTone.info,
         );
         return;
       }
@@ -1035,18 +1049,25 @@ class _CalendarScreenState extends State<CalendarScreen> {
                               onNext: () => _stepCalendar(1),
                             ),
                             const SizedBox(height: 16),
-                            _InteractiveCalendarCard(
-                              api: widget.api,
-                              month: _month,
-                              selectedDate: _selectedDate,
-                              format: _format,
-                              eventFilter: _eventFilter,
-                              calendarDays: calendarDays,
-                              pins: _pins,
-                              stripController: _stripController,
-                              slideDir: _slideDir,
-                              onSelectDate: _selectDate,
-                              onSwipeStep: _stepCalendar,
+                            AppleChoreographedItem(
+                              activationEpoch: widget.activationEpoch,
+                              order: 0,
+                              startOffset: const Offset(0, -14),
+                              startScale: 0.97,
+                              child: _InteractiveCalendarCard(
+                                api: widget.api,
+                                month: _month,
+                                selectedDate: _selectedDate,
+                                format: _format,
+                                eventFilter: _eventFilter,
+                                calendarDays: calendarDays,
+                                pins: _pins,
+                                stripController: _stripController,
+                                slideDir: _slideDir,
+                                activationEpoch: widget.activationEpoch,
+                                onSelectDate: _selectDate,
+                                onSwipeStep: _stepCalendar,
+                              ),
                             ),
                             const SizedBox(height: 16),
                             Wrap(
@@ -1156,7 +1177,13 @@ class _CalendarScreenState extends State<CalendarScreen> {
                             ),
                           ),
                           const SizedBox(height: 14),
-                          inspector,
+                          AppleChoreographedItem(
+                            activationEpoch: widget.activationEpoch,
+                            order: 2,
+                            startOffset: const Offset(0, 20),
+                            startScale: 0.975,
+                            child: inspector,
+                          ),
                         ],
                       ),
                     ),
@@ -1582,6 +1609,7 @@ class _InteractiveCalendarCard extends StatelessWidget {
     required this.slideDir,
     required this.onSelectDate,
     required this.onSwipeStep,
+    this.activationEpoch = 0,
   });
 
   final MobileApi api;
@@ -1595,6 +1623,7 @@ class _InteractiveCalendarCard extends StatelessWidget {
   final int slideDir;
   final ValueChanged<DateTime> onSelectDate;
   final ValueChanged<int> onSwipeStep;
+  final int activationEpoch;
 
   @override
   Widget build(BuildContext context) {
@@ -1729,8 +1758,10 @@ class _InteractiveCalendarCard extends StatelessWidget {
                   itemBuilder: (context, index) {
                     final cell = visibleCells[index];
                     final date = cell.date;
+                    final rowIndex = index ~/ 7;
+                    Widget cellWidget;
                     if (date == null) {
-                      return Align(
+                      cellWidget = Align(
                         alignment: Alignment.topCenter,
                         child: Padding(
                           padding: const EdgeInsets.only(top: 4),
@@ -1753,29 +1784,39 @@ class _InteractiveCalendarCard extends StatelessWidget {
                           ),
                         ),
                       );
-                    }
-                    final key = _dateKey(date);
-                    final dayInfo =
-                        calendarDays[key] ?? const <String, dynamic>{};
-                    final isToday = _sameDay(date, DateTime.now());
-                    final isSelected = _sameDay(date, selectedDate);
-                    final pin = pins[key];
-                    final images = _extractNoteImages(dayInfo);
+                    } else {
+                      final key = _dateKey(date);
+                      final dayInfo =
+                          calendarDays[key] ?? const <String, dynamic>{};
+                      final isToday = _sameDay(date, DateTime.now());
+                      final isSelected = _sameDay(date, selectedDate);
+                      final pin = pins[key];
+                      final images = _extractNoteImages(dayInfo);
 
-                    return _CalendarGridCell(
-                      api: api,
-                      date: date,
-                      isToday: isToday,
-                      isSelected: isSelected,
-                      pin: pin,
-                      images: images,
-                      dots: _buildDayDots(
-                        date,
-                        dayInfo,
-                        eventFilter,
-                        onBlueSurface: true,
-                      ),
-                      onTap: () => onSelectDate(date),
+                      cellWidget = _CalendarGridCell(
+                        api: api,
+                        date: date,
+                        isToday: isToday,
+                        isSelected: isSelected,
+                        pin: pin,
+                        images: images,
+                        dots: _buildDayDots(
+                          date,
+                          dayInfo,
+                          eventFilter,
+                          onBlueSurface: true,
+                        ),
+                        onTap: () => onSelectDate(date),
+                      );
+                    }
+                    return AppleChoreographedItem(
+                      activationEpoch: activationEpoch,
+                      order: rowIndex,
+                      startOffset: const Offset(0, 10),
+                      startScale: 0.96,
+                      stagger: const Duration(milliseconds: 24),
+                      duration: const Duration(milliseconds: 260),
+                      child: cellWidget,
                     );
                   },
                 ),
@@ -2957,6 +2998,7 @@ class _SelectedDayInspectorCard extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   body,
+                  textAlign: TextAlign.justify,
                   style: const TextStyle(
                     color: _mute,
                     fontSize: 13,
@@ -3370,8 +3412,10 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
       if (picked == null || !mounted) return;
       if (await picked.length() > 10 * 1024 * 1024) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${picked.name} is larger than 10 MB.')),
+        showAppFeedbackSnackBar(
+          context,
+          message: '${picked.name} is larger than 10 MB.',
+          tone: AppFeedbackTone.warning,
         );
         return;
       }
@@ -3403,8 +3447,10 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _uploadingImage = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not upload image: $error')),
+      showAppFeedbackSnackBar(
+        context,
+        message: 'Could not upload image: $error',
+        tone: AppFeedbackTone.error,
       );
     }
   }
@@ -4022,6 +4068,7 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
                           padding: const EdgeInsets.only(left: 28),
                           child: Text(
                             item['body'] as String,
+                            textAlign: TextAlign.justify,
                             style: const TextStyle(
                               color: _mute,
                               fontSize: 13,

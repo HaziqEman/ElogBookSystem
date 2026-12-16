@@ -12,6 +12,9 @@ import 'data/mobile_api.dart';
 import 'models/logbook_entry.dart';
 import 'models/logbook_plan.dart';
 import 'dashboard_skeleton_loader.dart';
+import 'services/chat_media_cache.dart';
+import 'widgets/app_feedback_snackbar.dart';
+import 'widgets/apple_motion.dart';
 import 'widgets/apple_physics.dart';
 import 'widgets/whatsapp_media_preview.dart';
 
@@ -131,6 +134,7 @@ class MessagesScreen extends StatefulWidget {
     this.profileInitial = 'S',
     this.unreadCount = 0,
     this.headerCollapsed = false,
+    this.activationEpoch = 0,
     super.key,
   });
 
@@ -141,6 +145,7 @@ class MessagesScreen extends StatefulWidget {
   final String profileInitial;
   final int unreadCount;
   final bool headerCollapsed;
+  final int activationEpoch;
 
   @override
   State<MessagesScreen> createState() => _MessagesScreenState();
@@ -301,10 +306,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
         await widget.api.markMessagesRead(id);
       } catch (error) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Messages could not be marked read: $error'),
-            ),
+          showAppFeedbackSnackBar(
+            context,
+            message: 'Messages could not be marked read: $error',
+            tone: AppFeedbackTone.error,
           );
         }
       }
@@ -323,8 +328,12 @@ class _MessagesScreenState extends State<MessagesScreen> {
     final isStudent = (json['sender_type'] as String? ?? '').endsWith(
       r'\Student',
     );
+    final createdAtIso = json['created_at_iso'] as String?;
     final createdAtValue = json['created_at'] as String? ?? '';
-    final createdAt = DateTime.tryParse(createdAtValue);
+    final createdAt = _parseMessageTimestamp(
+      iso: createdAtIso,
+      raw: createdAtValue,
+    );
     final time = createdAt == null
         ? createdAtValue.split(' ').last
         : TimeOfDay.fromDateTime(createdAt.toLocal()).format(context);
@@ -391,6 +400,44 @@ class _MessagesScreenState extends State<MessagesScreen> {
       return 'audio';
     }
     return 'file';
+  }
+
+  static DateTime? _parseMessageTimestamp({String? iso, String? raw}) {
+    final isoTrimmed = iso?.trim() ?? '';
+    if (isoTrimmed.isNotEmpty) {
+      final parsed = DateTime.tryParse(isoTrimmed);
+      if (parsed != null) return parsed;
+    }
+    final rawTrimmed = raw?.trim() ?? '';
+    if (rawTrimmed.isEmpty) return null;
+    final direct = DateTime.tryParse(rawTrimmed);
+    if (direct != null) return direct;
+
+    final match = RegExp(
+      r'^(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})\s+(\d{1,2}):(\d{2})$',
+    ).firstMatch(rawTrimmed);
+    if (match == null) return null;
+    const months = {
+      'jan': 1,
+      'feb': 2,
+      'mar': 3,
+      'apr': 4,
+      'may': 5,
+      'jun': 6,
+      'jul': 7,
+      'aug': 8,
+      'sep': 9,
+      'oct': 10,
+      'nov': 11,
+      'dec': 12,
+    };
+    final month = months[match.group(2)!.toLowerCase()];
+    if (month == null) return null;
+    final day = int.parse(match.group(1)!);
+    final year = int.parse(match.group(3)!);
+    final hour = int.parse(match.group(4)!);
+    final minute = int.parse(match.group(5)!);
+    return DateTime.utc(year, month, day, hour, minute);
   }
 
   String _messageDateGroup(DateTime? date) {
@@ -463,8 +510,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
       await _deliverPending(conversationId, pending);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Message saved on this device: $error')),
+      showAppFeedbackSnackBar(
+        context,
+        message: 'Message saved on this device: $error',
+        tone: AppFeedbackTone.warning,
       );
     }
   }
@@ -631,8 +680,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
     final filtered = ChatMediaPicker.filterMaxSize(rawItems);
     if (filtered.skippedOversized.isNotEmpty && mounted) {
       final firstSkipped = filtered.skippedOversized.first;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$firstSkipped is larger than 10 MB.')),
+      showAppFeedbackSnackBar(
+        context,
+        message: '$firstSkipped is larger than 10 MB.',
+        tone: AppFeedbackTone.warning,
       );
     }
     if (filtered.accepted.isEmpty || !mounted) return;
@@ -717,6 +768,12 @@ class _MessagesScreenState extends State<MessagesScreen> {
             localImageBytes: entry.item.isImage ? entry.item.bytes : null,
             localFileBytes: entry.item.isImage ? null : entry.item.bytes,
           );
+          if (entry.item.isImage &&
+              (sentMsg.attachmentUrl ?? '').isNotEmpty) {
+            unawaited(
+              ChatMediaCache.put(sentMsg.attachmentUrl, entry.item.bytes),
+            );
+          }
           setState(() {
             final idx = _messages.indexWhere(
               (m) => m.clientId == entry.clientId,
@@ -739,8 +796,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
           setState(() {
             _messages.removeWhere((m) => m.clientId == entry.clientId);
           });
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Could not send ${entry.item.name}: $error')),
+          showAppFeedbackSnackBar(
+            context,
+            message: 'Could not send ${entry.item.name}: $error',
+            tone: AppFeedbackTone.error,
           );
         }
       }
@@ -758,8 +817,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
       await _openWhatsAppPreview(picked);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not pick photos: $error')),
+      showAppFeedbackSnackBar(
+        context,
+        message: 'Could not pick photos: $error',
+        tone: AppFeedbackTone.error,
       );
     }
   }
@@ -772,8 +833,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
       await _openWhatsAppPreview([captured]);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not open camera: $error')),
+      showAppFeedbackSnackBar(
+        context,
+        message: 'Could not open camera: $error',
+        tone: AppFeedbackTone.error,
       );
     }
   }
@@ -786,8 +849,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
       await _openWhatsAppPreview(picked);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not select document: $error')),
+      showAppFeedbackSnackBar(
+        context,
+        message: 'Could not select document: $error',
+        tone: AppFeedbackTone.error,
       );
     }
   }
@@ -820,8 +885,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
         message.localFileBytes != null ||
         (message.attachmentUrl ?? '').trim().isNotEmpty;
     if (!hasData) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('File preview is not ready yet.')),
+      showAppFeedbackSnackBar(
+        context,
+        message: 'File preview is not ready yet.',
+        tone: AppFeedbackTone.info,
       );
       return;
     }
@@ -856,8 +923,12 @@ class _MessagesScreenState extends State<MessagesScreen> {
         message,
       ).copyWith(pending: false, replyQuote: pending['reply_quote'] as String?);
       setState(() {
-        _messages.removeWhere((item) => item.clientId == clientId);
-        _messages.add(sentMessage);
+        final idx = _messages.indexWhere((item) => item.clientId == clientId);
+        if (idx >= 0) {
+          _messages[idx] = sentMessage;
+        } else {
+          _messages.add(sentMessage);
+        }
         if (_conversationId == conversationId) {
           _conversationCache[_activeContact] = (
             id: conversationId,
@@ -885,10 +956,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
           );
         }
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Message saved on this device; will retry: $error'),
-        ),
+      showAppFeedbackSnackBar(
+        context,
+        message: 'Message saved on this device; will retry: $error',
+        tone: AppFeedbackTone.warning,
       );
     }
   }
@@ -928,10 +999,15 @@ class _MessagesScreenState extends State<MessagesScreen> {
           ),
         ),
         Expanded(
-          child: GestureDetector(
-            key: const Key('messages-dismiss-area'),
-            behavior: HitTestBehavior.translucent,
-            onTap: _dismissKeyboard,
+          child: AppleChoreographedItem(
+            activationEpoch: widget.activationEpoch,
+            order: 0,
+            startOffset: const Offset(0, 12),
+            startScale: 0.985,
+            child: GestureDetector(
+              key: const Key('messages-dismiss-area'),
+              behavior: HitTestBehavior.translucent,
+              onTap: _dismissKeyboard,
             child: Stack(
               children: [
               if (_loading)
@@ -1060,6 +1136,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                               'chat-album-${entry.key}-$index',
                                             ),
                                             photos: item.photos,
+                                            fetchBytes:
+                                                widget.api.attachmentBytes,
                                             isFirstInGroup: item.isFirstInGroup,
                                             isLastInGroup: item.isLastInGroup,
                                             showDelivered: item.isLastMine,
@@ -1078,6 +1156,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                             'chat-message-${message.clientId ?? '${entry.key}-$index'}',
                                           ),
                                           message: message,
+                                          fetchBytes:
+                                              widget.api.attachmentBytes,
                                           isFirstInGroup: single.isFirstInGroup,
                                           isLastInGroup: single.isLastInGroup,
                                           showDelivered: single.isLastMine,
@@ -1174,6 +1254,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 ),
             ],
             ),
+          ),
           ),
         ),
         Padding(
@@ -1444,6 +1525,7 @@ class _ReplyComposerPreview extends StatelessWidget {
 class _SwipeReplyMessageBubble extends StatefulWidget {
   const _SwipeReplyMessageBubble({
     required this.message,
+    required this.fetchBytes,
     required this.isFirstInGroup,
     required this.isLastInGroup,
     required this.showDelivered,
@@ -1454,6 +1536,7 @@ class _SwipeReplyMessageBubble extends StatefulWidget {
   });
 
   final _ChatMessage message;
+  final Future<Uint8List> Function(String url) fetchBytes;
   final bool isFirstInGroup;
   final bool isLastInGroup;
   final bool showDelivered;
@@ -1631,7 +1714,10 @@ class _SwipeReplyMessageBubbleState extends State<_SwipeReplyMessageBubble>
                                 maxHeight: 240,
                                 minWidth: 150,
                               ),
-                              child: _ChatPhotoImage(message: message),
+                              child: _ChatPhotoImage(
+                                message: message,
+                                fetchBytes: widget.fetchBytes,
+                              ),
                             ),
                             if (message.text.isEmpty && message.time.isNotEmpty)
                               Positioned(
@@ -2131,52 +2217,134 @@ List<_ChatRenderItem> _buildRenderItems(
   return items;
 }
 
-class _ChatPhotoImage extends StatelessWidget {
-  const _ChatPhotoImage({required this.message});
+class _ChatPhotoImage extends StatefulWidget {
+  const _ChatPhotoImage({
+    required this.message,
+    required this.fetchBytes,
+  });
 
   final _ChatMessage message;
+  final Future<Uint8List> Function(String url) fetchBytes;
+
+  @override
+  State<_ChatPhotoImage> createState() => _ChatPhotoImageState();
+}
+
+class _ChatPhotoImageState extends State<_ChatPhotoImage> {
+  Uint8List? _bytes;
+  bool _failed = false;
+  int _loadToken = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolveBytes();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ChatPhotoImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.message.attachmentUrl != widget.message.attachmentUrl ||
+        oldWidget.message.localImageBytes != widget.message.localImageBytes) {
+      _resolveBytes();
+    }
+  }
+
+  void _resolveBytes() {
+    final msg = widget.message;
+    if (msg.localImageBytes != null) {
+      _bytes = msg.localImageBytes;
+      _failed = false;
+      return;
+    }
+    final url = (msg.attachmentUrl ?? '').trim();
+    if (url.isEmpty) {
+      _bytes = null;
+      _failed = true;
+      return;
+    }
+    final cached = ChatMediaCache.peek(url);
+    if (cached != null) {
+      _bytes = cached;
+      _failed = false;
+      return;
+    }
+    _bytes = null;
+    _failed = false;
+    final token = ++_loadToken;
+    ChatMediaCache.getOrFetch(url, widget.fetchBytes).then((data) {
+      if (!mounted || token != _loadToken) return;
+      setState(() {
+        if (data != null && data.isNotEmpty) {
+          _bytes = data;
+          _failed = false;
+        } else {
+          _failed = true;
+        }
+      });
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    if (message.localImageBytes != null) {
-      return Image.memory(message.localImageBytes!, fit: BoxFit.cover);
+    final message = widget.message;
+    if (_bytes != null) {
+      return Image.memory(
+        _bytes!,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => _fallbackTile(message),
+      );
     }
-    return Image.network(
-      message.attachmentUrl ?? '',
-      fit: BoxFit.cover,
-      errorBuilder: (_, _, _) => Container(
-        color: message.fromMe ? _blue : const Color(0xFFF2F2F7),
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.image_outlined,
-              size: 18,
-              color: message.fromMe ? Colors.white : _blue,
-            ),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                message.attachmentName ?? 'Image',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: message.fromMe ? Colors.white : _ink,
-                  fontSize: 13,
-                ),
-              ),
-            ),
-          ],
-        ),
+    if (_failed) return _fallbackTile(message);
+    return Container(
+      height: 156,
+      color: message.fromMe
+          ? Colors.white.withValues(alpha: 0.14)
+          : const Color(0xFFEBEBF0),
+      alignment: Alignment.center,
+      child: Icon(
+        Icons.image_outlined,
+        size: 28,
+        color: message.fromMe
+            ? Colors.white.withValues(alpha: 0.65)
+            : _mute.withValues(alpha: 0.55),
       ),
     );
   }
+
+  Widget _fallbackTile(_ChatMessage message) => Container(
+    color: message.fromMe ? _blue : const Color(0xFFF2F2F7),
+    padding: const EdgeInsets.all(12),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          Icons.image_outlined,
+          size: 18,
+          color: message.fromMe ? Colors.white : _blue,
+        ),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            message.attachmentName ?? 'Image',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: message.fromMe ? Colors.white : _ink,
+              fontSize: 13,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _PhotoAlbumBubble extends StatelessWidget {
   const _PhotoAlbumBubble({
     required this.photos,
+    required this.fetchBytes,
     required this.isFirstInGroup,
     required this.isLastInGroup,
     required this.showDelivered,
@@ -2185,6 +2353,7 @@ class _PhotoAlbumBubble extends StatelessWidget {
   });
 
   final List<_ChatMessage> photos;
+  final Future<Uint8List> Function(String url) fetchBytes;
   final bool isFirstInGroup;
   final bool isLastInGroup;
   final bool showDelivered;
@@ -2207,7 +2376,7 @@ class _PhotoAlbumBubble extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              _ChatPhotoImage(message: msg),
+              _ChatPhotoImage(message: msg, fetchBytes: fetchBytes),
               if (overflowLabel != null)
                 Container(
                   color: Colors.black.withValues(alpha: 0.52),
@@ -3686,54 +3855,148 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
   }
 
   Future<void> _pickAttachments() async {
-    try {
-      final selected = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: const [
-          'jpg',
-          'jpeg',
-          'png',
-          'gif',
-          'webp',
-          'heic',
-          'heif',
-          'pdf',
-          'doc',
-          'docx',
-        ],
-      );
-      if (!mounted || selected.isEmpty) return;
+    if (_totalAttachmentCount >= 5 || _saving) return;
+    await _showAttachmentSourceSheet();
+  }
 
-      final remaining = 5 - _totalAttachmentCount;
-      for (final file in selected.take(remaining)) {
-        final size = await file.length();
-        if (!mounted) return;
-        if (size != null && size > 10 * 1024 * 1024) {
-          _setFeedback('${file.name} is larger than 10 MB.', tone: 'warning');
-          continue;
-        }
-        final bytes = await file.readAsBytes();
-        if (!mounted) return;
-        if (bytes.isEmpty) {
-          _setFeedback('Could not read ${file.name}.', tone: 'warning');
-          continue;
-        }
-        _attachments.add(
-          _DraftAttachment(
-            upload: MobileUpload(name: file.name, bytes: bytes),
+  Future<void> _showAttachmentSourceSheet() async {
+    final source = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => SafeArea(
+        top: false,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
           ),
-        );
-      }
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: _line,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'Add attachment',
+                style: TextStyle(
+                  fontFamily: 'Jost',
+                  color: _ink,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Up to ${5 - _totalAttachmentCount} more ${5 - _totalAttachmentCount == 1 ? 'file' : 'files'} · max 10 MB each',
+                style: const TextStyle(color: _mute, fontSize: 12),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: _EntryAttachSourceTile(
+                      key: const Key('entry-attach-photos'),
+                      icon: Icons.photo_library_rounded,
+                      label: 'Photos',
+                      color: _blue,
+                      onTap: () => Navigator.pop(sheetCtx, 'photos'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _EntryAttachSourceTile(
+                      key: const Key('entry-attach-camera'),
+                      icon: Icons.camera_alt_rounded,
+                      label: 'Camera',
+                      color: const Color(0xFFD93025),
+                      onTap: () => Navigator.pop(sheetCtx, 'camera'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _EntryAttachSourceTile(
+                      key: const Key('entry-attach-files'),
+                      icon: Icons.description_rounded,
+                      label: 'Files',
+                      color: _purple,
+                      onTap: () => Navigator.pop(sheetCtx, 'files'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || source == null) return;
 
-      if (selected.length > remaining && mounted) {
-        _setFeedback('You can attach up to 5 files total.', tone: 'warning');
+    final picker = ChatMediaPicker.resolve();
+    try {
+      final List<StagedChatMedia> picked;
+      if (source == 'photos') {
+        picked = await picker.pickMultiPhotos();
+      } else if (source == 'camera') {
+        final photo = await picker.capturePhoto();
+        picked = photo == null ? const [] : [photo];
+      } else {
+        picked = await picker.pickDocuments();
       }
-      if (mounted) setState(() {});
+      if (!mounted || picked.isEmpty) return;
+      _appendPickedMedia(picked);
     } catch (error) {
       if (mounted) {
         _setFeedback('Could not select attachments: $error', tone: 'warning');
       }
     }
+  }
+
+  void _appendPickedMedia(List<StagedChatMedia> picked) {
+    final filtered = ChatMediaPicker.filterMaxSize(picked);
+    if (filtered.skippedOversized.isNotEmpty) {
+      _setFeedback(
+        '${filtered.skippedOversized.first} is larger than 10 MB.',
+        tone: 'warning',
+      );
+    }
+    if (filtered.accepted.isEmpty) return;
+
+    final remaining = 5 - _totalAttachmentCount;
+    if (remaining <= 0) {
+      _setFeedback('You can attach up to 5 files total.', tone: 'warning');
+      return;
+    }
+
+    var added = 0;
+    for (final item in filtered.accepted.take(remaining)) {
+      if (item.bytes.isEmpty) {
+        _setFeedback('Could not read ${item.name}.', tone: 'warning');
+        continue;
+      }
+      _attachments.add(
+        _DraftAttachment(
+          upload: MobileUpload(name: item.name, bytes: item.bytes),
+        ),
+      );
+      added++;
+    }
+
+    if (filtered.accepted.length > remaining) {
+      _setFeedback('You can attach up to 5 files total.', tone: 'warning');
+    } else if (added > 0 && filtered.skippedOversized.isEmpty) {
+      _clearFeedback();
+    }
+    if (mounted) setState(() {});
   }
 
   Future<void> _removeExistingAttachment(LogbookAttachment att) async {
@@ -4561,7 +4824,9 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
                         ? null
                         : _pickAttachments,
                     icon: const Icon(Icons.attach_file_rounded, size: 16),
-                    label: const Text('Choose Files'),
+                    label: Text(
+                      _totalAttachmentCount > 0 ? 'Add More' : 'Choose Files',
+                    ),
                     style: FilledButton.styleFrom(
                       backgroundColor: _surfaceContainer,
                       foregroundColor: _blue,
@@ -4613,6 +4878,44 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
                         onRemove: _saving
                             ? null
                             : () => setState(() => _attachments.remove(item)),
+                      ),
+                    if (_totalAttachmentCount < 5 && !_saving)
+                      Material(
+                        color: _surfaceLow,
+                        borderRadius: BorderRadius.circular(12),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: const Key('sheet-add-more-tile'),
+                          onTap: _pickAttachments,
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: _blue.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: const Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  Icons.add_photo_alternate_outlined,
+                                  color: _blue,
+                                  size: 22,
+                                ),
+                                SizedBox(height: 4),
+                                Text(
+                                  'Add more',
+                                  style: TextStyle(
+                                    color: _blue,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
                   ],
                 ),
@@ -4875,6 +5178,60 @@ class _DraftAttachmentTile extends StatelessWidget {
             : isDoc
             ? const Color(0xFF0058B8)
             : const Color(0xFF4F3FB0),
+      ),
+    );
+  }
+}
+
+class _EntryAttachSourceTile extends StatelessWidget {
+  const _EntryAttachSourceTile({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+    super.key,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xFFF7F7FA),
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: color, size: 22),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                label,
+                style: const TextStyle(
+                  color: _ink,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

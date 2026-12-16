@@ -11,6 +11,8 @@ import 'logbook_attachment_viewer.dart';
 import 'models/logbook_entry.dart';
 import 'models/logbook_plan.dart';
 import 'screens.dart';
+import 'widgets/app_feedback_snackbar.dart';
+import 'widgets/apple_motion.dart';
 import 'widgets/university_export_sheet.dart';
 
 const _bg = Color(0xFFF2F2F7);
@@ -79,6 +81,7 @@ class LogbookScreen extends StatefulWidget {
     this.unreadCount = 0,
     this.studentRole = '',
     this.keyboardOpen = false,
+    this.activationEpoch = 0,
     super.key,
   });
 
@@ -93,6 +96,7 @@ class LogbookScreen extends StatefulWidget {
   final int unreadCount;
   final String studentRole;
   final bool keyboardOpen;
+  final int activationEpoch;
 
   @override
   State<LogbookScreen> createState() => _LogbookScreenState();
@@ -153,15 +157,13 @@ class _LogbookScreenState extends State<LogbookScreen> {
 
   void _showRetrySnackBar(String message, VoidCallback onRetry) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          behavior: SnackBarBehavior.floating,
-          action: SnackBarAction(label: 'Retry', onPressed: onRetry),
-        ),
-      );
+    showAppFeedbackSnackBar(
+      context,
+      message: message,
+      tone: AppFeedbackTone.error,
+      actionLabel: 'Retry',
+      onAction: onRetry,
+    );
   }
 
   void _applyOptimisticEntry(LogbookEntry saved) {
@@ -450,6 +452,14 @@ class _LogbookScreenState extends State<LogbookScreen> {
         week: week,
         initialDay: initialDay,
         entries: _entries,
+        onWeekChanged: (weekNumber) {
+          if (!mounted) return;
+          setState(() {
+            _showAllWeeks = false;
+            _selectedWeek = weekNumber;
+            _expandedCardKey = null;
+          });
+        },
         onCreateForDay: (date, weekNo, {bool aiFocus = false}) =>
             _createForDay(date, weekNo, aiFocus: aiFocus),
         onEditEntry: (entry, {bool aiFocus = false}) =>
@@ -654,59 +664,69 @@ class _LogbookScreenState extends State<LogbookScreen> {
             controller: _scrollController,
             padding: EdgeInsets.only(bottom: bottomSafe + 176),
             children: [
-          _ContextLogbookHeroHeader(
-            totalEntries: _entries.length,
-            startDate: startDate,
-            activeWeek: activeWeek,
-            showAllWeeks: _showAllWeeks,
-            selectedWeek: selectedWeek,
-            weeks: weeks,
-            plan: widget.plan,
-            entries: _entries,
-            planWeek: planWeek,
-            plannedDays: plannedDays,
-            loggedCount: loggedCount,
-            weekEntriesCount: weekEntries.length,
-            workingDays: _workingDays,
-            draftWorkingDays: _draftWorkingDays,
-            editingSchedule: _isEditingSchedule,
-            savingSchedule: _savingSchedule,
-            effectiveStateForDay: _effectiveDayState,
-            profileInitial: widget.profileInitial,
-            unreadCount: widget.unreadCount,
-            exportingPdf: _exportingPdf,
-            onExportPdf: _exportLogbookPdf,
-            onNotificationsTap: widget.onNotificationsTap,
-            onProfileTap: widget.onProfileTap,
-            onSelectAllWeeks: () => setState(() {
-              _showAllWeeks = true;
-              _selectedWeek = null;
-              _expandedCardKey = null;
-            }),
-            onSelectWeek: (week) => setState(() {
-              _showAllWeeks = false;
-              _selectedWeek = week;
-              _expandedCardKey = null;
-            }),
-            onEditSchedule: () => setState(() {
-              _draftWorkingDays = Set<int>.from(_workingDays);
-              _isEditingSchedule = true;
-            }),
-            onCancelSchedule: () => setState(() {
-              _draftWorkingDays = Set<int>.from(_workingDays);
-              _isEditingSchedule = false;
-            }),
-            onToggleWorkingDay: (day) => setState(() {
-              if (_draftWorkingDays.contains(day)) {
-                if (_draftWorkingDays.length > 1) _draftWorkingDays.remove(day);
-              } else {
-                _draftWorkingDays.add(day);
-              }
-            }),
-            onSaveSchedule: _saveSchedule,
+          AppleChoreographedItem(
+            activationEpoch: widget.activationEpoch,
+            order: 0,
+            startOffset: const Offset(0, -10),
+            startScale: 0.985,
+            child: _ContextLogbookHeroHeader(
+              totalEntries: _entries.length,
+              startDate: startDate,
+              activeWeek: activeWeek,
+              showAllWeeks: _showAllWeeks,
+              selectedWeek: selectedWeek,
+              weeks: weeks,
+              plan: widget.plan,
+              entries: _entries,
+              planWeek: planWeek,
+              plannedDays: plannedDays,
+              loggedCount: loggedCount,
+              weekEntriesCount: weekEntries.length,
+              workingDays: _workingDays,
+              draftWorkingDays: _draftWorkingDays,
+              editingSchedule: _isEditingSchedule,
+              savingSchedule: _savingSchedule,
+              effectiveStateForDay: _effectiveDayState,
+              profileInitial: widget.profileInitial,
+              unreadCount: widget.unreadCount,
+              exportingPdf: _exportingPdf,
+              onExportPdf: _exportLogbookPdf,
+              onNotificationsTap: widget.onNotificationsTap,
+              onProfileTap: widget.onProfileTap,
+              onSelectAllWeeks: () => setState(() {
+                _showAllWeeks = true;
+                _selectedWeek = null;
+                _expandedCardKey = null;
+              }),
+              onSelectWeek: (week) => setState(() {
+                _showAllWeeks = false;
+                _selectedWeek = week;
+                _expandedCardKey = null;
+              }),
+              onEditSchedule: () => setState(() {
+                _draftWorkingDays = Set<int>.from(_workingDays);
+                _isEditingSchedule = true;
+              }),
+              onCancelSchedule: () => setState(() {
+                _draftWorkingDays = Set<int>.from(_workingDays);
+                _isEditingSchedule = false;
+              }),
+              onToggleWorkingDay: (day) => setState(() {
+                if (_draftWorkingDays.contains(day)) {
+                  if (_draftWorkingDays.length > 1) _draftWorkingDays.remove(day);
+                } else {
+                  _draftWorkingDays.add(day);
+                }
+              }),
+              onSaveSchedule: _saveSchedule,
+            ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          AppleChoreographedItem(
+            activationEpoch: widget.activationEpoch,
+            order: 1,
+            startOffset: const Offset(0, 18),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -906,6 +926,7 @@ class _LogbookScreenState extends State<LogbookScreen> {
                       ),
                 ],
               ],
+            ),
             ),
           ),
         ],
@@ -1705,8 +1726,8 @@ class _RenderContextOverlapColumn extends RenderBox
       if (data.index == 0) {
         y = 0.0;
       } else {
-        final gap = (data.isActive || data.prevActive) ? 10.0 : -20.0;
-        y = math.max(prevY + 12.0, prevBottom + gap);
+        final gap = (data.isActive || data.prevActive) ? 10.0 : -10.0;
+        y = math.max(prevY + 58.0, prevBottom + gap);
       }
       data.offset = Offset(0, y);
       prevY = y;
@@ -2027,6 +2048,14 @@ class _ContextStackDayCardState extends State<_ContextStackDayCard> {
           if (fb.comment.trim().isNotEmpty) fb,
     ];
 
+    final dayBadgeColors = switch (state) {
+      'done' => (_loggedPillBg, _loggedPillFg),
+      'today' => (_amberContainer, _amber),
+      'missing' => (_missingPillBg, _missingPillFg),
+      'dayoff' => (_docBlueBg, _purple),
+      _ => (_bg, _subtleText),
+    };
+
     return AnimatedScale(
       scale: widget.expanded ? 1.01 : 1.0,
       duration: const Duration(milliseconds: 280),
@@ -2057,105 +2086,157 @@ class _ContextStackDayCardState extends State<_ContextStackDayCard> {
             onTap: widget.onToggleExpand,
             borderRadius: BorderRadius.circular(18),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+              padding: EdgeInsets.fromLTRB(
+                14,
+                12,
+                14,
+                widget.expanded ? 14 : 20,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      Expanded(
-                        child: Text(
-                          _formatCardDate(day.date),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontFamily: 'Jost',
-                            color: _ink,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            height: 1.2,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
                       Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 3,
-                        ),
+                        key: Key('logbook-day-badge-${_dateKey(day.date)}'),
+                        width: 44,
+                        height: 44,
                         decoration: BoxDecoration(
-                          color: badge.bg,
-                          borderRadius: BorderRadius.circular(999),
+                          color: dayBadgeColors.$1,
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Icon(badge.icon, size: 14, color: badge.fg),
-                            const SizedBox(width: 4),
                             Text(
-                              badge.label,
+                              _shortWeekday(day.date.weekday).toUpperCase(),
                               style: TextStyle(
                                 fontFamily: 'InstrumentSans',
-                                color: badge.fg,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
+                                color: dayBadgeColors.$2.withValues(alpha: 0.85),
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.6,
+                                height: 1.0,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${day.date.day}',
+                              style: TextStyle(
+                                fontFamily: 'Jost',
+                                color: dayBadgeColors.$2,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                height: 1.15,
                               ),
                             ),
                           ],
                         ),
                       ),
+                      const SizedBox(width: 11),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _formatCardDate(day.date),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontFamily: 'Jost',
+                                color: _ink,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                height: 1.2,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            if (!widget.expanded)
+                              Text(
+                                summaryText,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontFamily: 'InstrumentSans',
+                                  color: _subtleText,
+                                  fontSize: 12,
+                                  height: 1.25,
+                                ),
+                              )
+                            else
+                              Text(
+                                '${day.date.year}$openMetaSuffix',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontFamily: 'InstrumentSans',
+                                  color: _subtleText,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: badge.bg,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(badge.icon, size: 14, color: badge.fg),
+                                const SizedBox(width: 4),
+                                Text(
+                                  badge.label,
+                                  style: TextStyle(
+                                    fontFamily: 'InstrumentSans',
+                                    color: badge.fg,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (!widget.expanded && slideCount > 0) ...[
+                            const SizedBox(height: 4),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 1.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: metaPillBg,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                metaPillText,
+                                style: TextStyle(
+                                  fontFamily: 'InstrumentSans',
+                                  color: metaPillFg,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                     ],
                   ),
-                  if (!widget.expanded) ...[
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            summaryText,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontFamily: 'InstrumentSans',
-                              color: _subtleText,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: metaPillBg,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            metaPillText,
-                            style: TextStyle(
-                              fontFamily: 'InstrumentSans',
-                              color: metaPillFg,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ] else ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      '${day.date.year}$openMetaSuffix',
-                      style: const TextStyle(
-                        fontFamily: 'InstrumentSans',
-                        color: _subtleText,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
                   AnimatedSize(
                     duration: const Duration(milliseconds: 280),
                     curve: Curves.easeOutCubic,
@@ -2179,6 +2260,9 @@ class _ContextStackDayCardState extends State<_ContextStackDayCard> {
                                     children: [
                                       Text(
                                         summaryText,
+                                        textAlign: entries.isNotEmpty
+                                            ? TextAlign.justify
+                                            : TextAlign.start,
                                         style: const TextStyle(
                                           fontFamily: 'InstrumentSans',
                                           color: _ink,
@@ -3039,6 +3123,7 @@ class _LogbookPassPagerModal extends StatefulWidget {
     required this.onCreateForDay,
     required this.onEditEntry,
     required this.onOpenLightbox,
+    this.onWeekChanged,
   });
 
   final MobileApi api;
@@ -3047,6 +3132,7 @@ class _LogbookPassPagerModal extends StatefulWidget {
   final LogbookWeek week;
   final LogbookDay initialDay;
   final List<LogbookEntry> entries;
+  final ValueChanged<int>? onWeekChanged;
   final Future<LogbookEntry?> Function(
     DateTime date,
     int weekNo, {
@@ -3067,27 +3153,24 @@ class _LogbookPassPagerModal extends StatefulWidget {
 }
 
 class _LogbookPassPagerModalState extends State<_LogbookPassPagerModal> {
-  late final PageController _pageController;
+  late LogbookWeek _currentWeek;
+  late PageController _pageController;
+  final List<PageController> _retiredControllers = [];
   late int _dayIndex;
-  late final int? _prevWeekNumber;
-  late final int? _nextWeekNumber;
+  int? _prevWeekNumber;
+  int? _nextWeekNumber;
+  int _weekTransitionDir = 0;
+  bool _switchingWeek = false;
+  bool _hapticFiredForEdge = false;
 
   int get _hasPrevOffset => _prevWeekNumber != null ? 1 : 0;
 
   @override
   void initState() {
     super.initState();
-    final weekIdx = widget.plan.weeks.indexWhere(
-      (w) => w.number == widget.week.number,
-    );
-    _prevWeekNumber = weekIdx > 0
-        ? widget.plan.weeks[weekIdx - 1].number
-        : null;
-    _nextWeekNumber = weekIdx >= 0 && weekIdx < widget.plan.weeks.length - 1
-        ? widget.plan.weeks[weekIdx + 1].number
-        : null;
-
-    final idx = widget.week.days.indexWhere(
+    _currentWeek = widget.week;
+    _computeAdjacentWeeks();
+    final idx = _currentWeek.days.indexWhere(
       (d) => _dateKey(d.date) == _dateKey(widget.initialDay.date),
     );
     _dayIndex = idx >= 0 ? idx : 0;
@@ -3097,8 +3180,55 @@ class _LogbookPassPagerModalState extends State<_LogbookPassPagerModal> {
     );
   }
 
+  void _computeAdjacentWeeks() {
+    final weekIdx = widget.plan.weeks.indexWhere(
+      (w) => w.number == _currentWeek.number,
+    );
+    _prevWeekNumber = weekIdx > 0
+        ? widget.plan.weeks[weekIdx - 1].number
+        : null;
+    _nextWeekNumber = weekIdx >= 0 && weekIdx < widget.plan.weeks.length - 1
+        ? widget.plan.weeks[weekIdx + 1].number
+        : null;
+  }
+
+  void _switchToWeek(int targetWeekNumber, {required int direction}) {
+    if (_switchingWeek || !mounted) return;
+    final targetWeek = widget.plan.weeks
+        .where((w) => w.number == targetWeekNumber)
+        .firstOrNull;
+    if (targetWeek == null) return;
+
+    _switchingWeek = true;
+    _hapticFiredForEdge = false;
+    HapticFeedback.mediumImpact();
+
+    final oldController = _pageController;
+    setState(() {
+      _currentWeek = targetWeek;
+      _weekTransitionDir = direction;
+      _computeAdjacentWeeks();
+      _dayIndex = direction < 0 && targetWeek.days.isNotEmpty
+          ? targetWeek.days.length - 1
+          : 0;
+      _pageController = PageController(
+        initialPage: _dayIndex + _hasPrevOffset,
+        viewportFraction: 0.90,
+      );
+    });
+    _retiredControllers.add(oldController);
+    widget.onWeekChanged?.call(targetWeek.number);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _switchingWeek = false;
+    });
+  }
+
   @override
   void dispose() {
+    for (final controller in _retiredControllers) {
+      controller.dispose();
+    }
+    _retiredControllers.clear();
     _pageController.dispose();
     super.dispose();
   }
@@ -3147,18 +3277,29 @@ class _LogbookPassPagerModalState extends State<_LogbookPassPagerModal> {
       if (mounted) Navigator.of(context).pop(true);
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not remove attachment: $error')),
+        showAppFeedbackSnackBar(
+          context,
+          message: 'Could not remove attachment: $error',
+          tone: AppFeedbackTone.error,
         );
       }
     }
   }
 
+  double _currentPageOrInitial() {
+    if (_pageController.hasClients &&
+        _pageController.position.hasContentDimensions) {
+      return _pageController.page ?? (_dayIndex + _hasPrevOffset).toDouble();
+    }
+    return (_dayIndex + _hasPrevOffset).toDouble();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final days = widget.week.days;
+    final days = _currentWeek.days;
     final totalPages =
         days.length + _hasPrevOffset + (_nextWeekNumber != null ? 1 : 0);
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
 
     return Container(
       height: MediaQuery.sizeOf(context).height * 0.92,
@@ -3168,172 +3309,264 @@ class _LogbookPassPagerModalState extends State<_LogbookPassPagerModal> {
       ),
       child: SafeArea(
         top: false,
-        child: Column(
-          children: [
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  Material(
-                    color: _card,
-                    borderRadius: BorderRadius.circular(999),
-                    child: InkWell(
-                      onTap: () => Navigator.pop(context),
+        child: AnimatedSwitcher(
+          duration: reducedMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 300),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, animation) {
+            if (_weekTransitionDir == 0 || reducedMotion) {
+              return FadeTransition(opacity: animation, child: child);
+            }
+            final isIncoming =
+                child.key == ValueKey('pass-week-${_currentWeek.number}');
+            final offset = isIncoming
+                ? Offset(0.18 * _weekTransitionDir, 0)
+                : Offset(-0.14 * _weekTransitionDir, 0);
+            return FadeTransition(
+              opacity: animation,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: offset,
+                  end: Offset.zero,
+                ).animate(animation),
+                child: child,
+              ),
+            );
+          },
+          child: Column(
+            key: ValueKey('pass-week-${_currentWeek.number}'),
+            children: [
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    Material(
+                      color: _card,
                       borderRadius: BorderRadius.circular(999),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 7,
-                        ),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: _line.withValues(alpha: 0.6),
+                      child: InkWell(
+                        onTap: () => Navigator.pop(context),
+                        borderRadius: BorderRadius.circular(999),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 7,
                           ),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.chevron_left_rounded, size: 17),
-                            SizedBox(width: 2),
-                            Text(
-                              'Back',
-                              style: TextStyle(
-                                color: _ink,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: _line.withValues(alpha: 0.6),
                             ),
-                          ],
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.chevron_left_rounded, size: 17),
+                              SizedBox(width: 2),
+                              Text(
+                                'Back',
+                                style: TextStyle(
+                                  color: _ink,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        Text(
-                          'WEEK ${widget.week.number}',
-                          style: const TextStyle(
-                            color: _blue,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.8,
-                          ),
-                        ),
-                        Text(
-                          '${_formatShortDate(widget.week.start)} – ${_formatShortDate(widget.week.end)}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: _ink,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 64),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  for (var i = 0; i < days.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 6),
                     Expanded(
-                      child: _WeekStripDayButton(
-                        day: days[i],
-                        selected: i == _dayIndex,
-                        onTap: () {
-                          setState(() => _dayIndex = i);
-                          _pageController.animateToPage(
-                            i + _hasPrevOffset,
-                            duration: const Duration(milliseconds: 260),
-                            curve: Curves.easeOutCubic,
-                          );
-                        },
+                      child: Column(
+                        children: [
+                          Text(
+                            'WEEK ${_currentWeek.number}',
+                            style: const TextStyle(
+                              color: _blue,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.8,
+                            ),
+                          ),
+                          Text(
+                            '${_formatShortDate(_currentWeek.start)} – ${_formatShortDate(_currentWeek.end)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: _ink,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
+                    const SizedBox(width: 64),
                   ],
-                ],
+                ),
               ),
-            ),
-            const SizedBox(height: 14),
-            Expanded(
-              child: PageView.builder(
-                controller: _pageController,
-                itemCount: totalPages,
-                onPageChanged: (pageIdx) {
-                  final nextDayIdx = pageIdx - _hasPrevOffset;
-                  if (nextDayIdx >= 0 &&
-                      nextDayIdx < days.length &&
-                      nextDayIdx != _dayIndex) {
-                    setState(() => _dayIndex = nextDayIdx);
-                    HapticFeedback.selectionClick();
-                  }
-                },
-                itemBuilder: (context, pageIdx) {
-                  if (_prevWeekNumber != null && pageIdx == 0) {
-                    return _WeekJumpPassCard(
-                      label: 'Previous week',
-                      weekNumber: _prevWeekNumber,
-                      icon: Icons.arrow_back_rounded,
-                      onJump: () => Navigator.pop(context, _prevWeekNumber),
-                    );
-                  }
-                  final dayIdx = pageIdx - _hasPrevOffset;
-                  if (dayIdx >= days.length && _nextWeekNumber != null) {
-                    return _WeekJumpPassCard(
-                      label: 'Next week',
-                      weekNumber: _nextWeekNumber,
-                      icon: Icons.arrow_forward_rounded,
-                      onJump: () => Navigator.pop(context, _nextWeekNumber),
-                    );
-                  }
-                  final day = days[dayIdx];
-                  final dayEntries = _entriesForDay(day);
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: _DayWalletPassPage(
-                      api: widget.api,
-                      bytesLoader: widget.bytesLoader,
-                      day: day,
-                      entries: dayEntries,
-                      onCreate: (aiFocus) async {
-                        final saved = await widget.onCreateForDay(
-                          day.date,
-                          widget.week.number,
-                          aiFocus: aiFocus,
-                        );
-                        if (saved != null && context.mounted) {
-                          Navigator.pop(context, saved);
-                        }
-                      },
-                      onEdit: (entry, aiFocus) async {
-                        final saved = await widget.onEditEntry(
-                          entry,
-                          aiFocus: aiFocus,
-                        );
-                        if (saved != null && context.mounted) {
-                          Navigator.pop(context, saved);
-                        }
-                      },
-                      onDeleteAttachment: _deleteAttachment,
-                      onOpenLightbox: (atts, idx) =>
-                          widget.onOpenLightbox(day, atts, idx),
-                    ),
-                  );
-                },
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    for (var i = 0; i < days.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 6),
+                      Expanded(
+                        child: _WeekStripDayButton(
+                          day: days[i],
+                          selected: i == _dayIndex,
+                          onTap: () {
+                            setState(() => _dayIndex = i);
+                            _pageController.animateToPage(
+                              i + _hasPrevOffset,
+                              duration: const Duration(milliseconds: 260),
+                              curve: Curves.easeOutCubic,
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-          ],
+              const SizedBox(height: 14),
+              Expanded(
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: (notification) {
+                    if (notification.depth != 0 || _switchingWeek) {
+                      return false;
+                    }
+                    final page = _currentPageOrInitial();
+                    if (notification is ScrollUpdateNotification) {
+                      final prevProgress = _prevWeekNumber != null
+                          ? (1.0 - page).clamp(0.0, 1.0)
+                          : 0.0;
+                      final nextProgress = _nextWeekNumber != null
+                          ? (page - (totalPages - 2)).clamp(0.0, 1.0)
+                          : 0.0;
+                      final edgeProgress = math.max(prevProgress, nextProgress);
+                      if (edgeProgress >= 0.85 && !_hapticFiredForEdge) {
+                        _hapticFiredForEdge = true;
+                        HapticFeedback.selectionClick();
+                      } else if (edgeProgress < 0.5) {
+                        _hapticFiredForEdge = false;
+                      }
+                    } else if (notification is ScrollEndNotification) {
+                      if (_prevWeekNumber != null && page <= 0.12) {
+                        final target = _prevWeekNumber!;
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          _switchToWeek(target, direction: -1);
+                        });
+                      } else if (_nextWeekNumber != null &&
+                          page >= totalPages - 1.12) {
+                        final target = _nextWeekNumber!;
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          _switchToWeek(target, direction: 1);
+                        });
+                      }
+                    }
+                    return false;
+                  },
+                  child: PageView.builder(
+                    controller: _pageController,
+                    itemCount: totalPages,
+                    onPageChanged: (pageIdx) {
+                      final nextDayIdx = pageIdx - _hasPrevOffset;
+                      if (nextDayIdx >= 0 &&
+                          nextDayIdx < days.length &&
+                          nextDayIdx != _dayIndex) {
+                        setState(() => _dayIndex = nextDayIdx);
+                        HapticFeedback.selectionClick();
+                      }
+                    },
+                    itemBuilder: (context, pageIdx) {
+                      if (_prevWeekNumber != null && pageIdx == 0) {
+                        return AnimatedBuilder(
+                          animation: _pageController,
+                          builder: (context, _) {
+                            final pull = (1.0 - _currentPageOrInitial())
+                                .clamp(0.0, 1.0);
+                            return _WeekJumpPassCard(
+                              key: const Key('week-jump-prev'),
+                              label: 'Previous week',
+                              weekNumber: _prevWeekNumber!,
+                              icon: Icons.arrow_back_rounded,
+                              isPrevious: true,
+                              pullProgress: pull,
+                              onJump: () => _switchToWeek(
+                                _prevWeekNumber!,
+                                direction: -1,
+                              ),
+                            );
+                          },
+                        );
+                      }
+                      final dayIdx = pageIdx - _hasPrevOffset;
+                      if (dayIdx >= days.length && _nextWeekNumber != null) {
+                        return AnimatedBuilder(
+                          animation: _pageController,
+                          builder: (context, _) {
+                            final pull =
+                                (_currentPageOrInitial() - (totalPages - 2))
+                                    .clamp(0.0, 1.0);
+                            return _WeekJumpPassCard(
+                              key: const Key('week-jump-next'),
+                              label: 'Next week',
+                              weekNumber: _nextWeekNumber!,
+                              icon: Icons.arrow_forward_rounded,
+                              isPrevious: false,
+                              pullProgress: pull,
+                              onJump: () => _switchToWeek(
+                                _nextWeekNumber!,
+                                direction: 1,
+                              ),
+                            );
+                          },
+                        );
+                      }
+                      final day = days[dayIdx];
+                      final dayEntries = _entriesForDay(day);
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: _DayWalletPassPage(
+                          api: widget.api,
+                          bytesLoader: widget.bytesLoader,
+                          day: day,
+                          entries: dayEntries,
+                          onCreate: (aiFocus) async {
+                            final saved = await widget.onCreateForDay(
+                              day.date,
+                              _currentWeek.number,
+                              aiFocus: aiFocus,
+                            );
+                            if (saved != null && context.mounted) {
+                              Navigator.pop(context, saved);
+                            }
+                          },
+                          onEdit: (entry, aiFocus) async {
+                            final saved = await widget.onEditEntry(
+                              entry,
+                              aiFocus: aiFocus,
+                            );
+                            if (saved != null && context.mounted) {
+                              Navigator.pop(context, saved);
+                            }
+                          },
+                          onDeleteAttachment: _deleteAttachment,
+                          onOpenLightbox: (atts, idx) =>
+                              widget.onOpenLightbox(day, atts, idx),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+          ),
         ),
       ),
     );
@@ -3422,55 +3655,154 @@ class _WeekJumpPassCard extends StatelessWidget {
     required this.label,
     required this.weekNumber,
     required this.icon,
+    required this.isPrevious,
+    required this.pullProgress,
     required this.onJump,
+    super.key,
   });
 
   final String label;
   final int weekNumber;
   final IconData icon;
+  final bool isPrevious;
+  final double pullProgress;
   final VoidCallback onJump;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      child: Container(
-        decoration: BoxDecoration(
-          color: _card.withValues(alpha: 0.88),
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: _line.withValues(alpha: 0.7)),
-        ),
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 28, color: _blue),
-            const SizedBox(height: 10),
-            Text(
-              label,
-              style: const TextStyle(
-                color: _ink,
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
+    final t = pullProgress.clamp(0.0, 1.0);
+    final isReady = t >= 0.78;
+    final dashColor = Color.lerp(_line, _blue, t) ?? _line;
+    final bgColor =
+        Color.lerp(
+          _card.withValues(alpha: 0.72),
+          const Color(0xFFEAF2FF),
+          t,
+        ) ??
+        _card;
+    final arrowShift = (isPrevious ? -1.0 : 1.0) * 8.0 * t;
+
+    return Align(
+      alignment: isPrevious ? Alignment.centerRight : Alignment.centerLeft,
+      child: FractionallySizedBox(
+        widthFactor: 0.50,
+        heightFactor: 1.0,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Transform.scale(
+            scale: 0.95 + 0.05 * t,
+            child: CustomPaint(
+              painter: _DashedRRectPainter(
+                color: dashColor,
+                radius: 26,
+                strokeWidth: 1.3 + 0.4 * t,
               ),
-            ),
-            const SizedBox(height: 12),
-            FilledButton(
-              onPressed: onJump,
-              style: FilledButton.styleFrom(
-                backgroundColor: _surfaceContainer,
-                foregroundColor: _blue,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(999),
+              child: Container(
+                key: Key('week-jump-card-$weekNumber'),
+                decoration: BoxDecoration(
+                  color: bgColor,
+                  borderRadius: BorderRadius.circular(26),
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 20,
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Transform.translate(
+                      offset: Offset(arrowShift, 0),
+                      child: Transform.scale(
+                        scale: 1.0 + 0.16 * t,
+                        child: Icon(icon, size: 26, color: _blue),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: _ink,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: onJump,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: isReady ? _blue : _surfaceContainer,
+                        foregroundColor: isReady ? Colors.white : _blue,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                      child: Text(
+                        'Go to W$weekNumber',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              child: Text('Go to W$weekNumber'),
             ),
-          ],
+          ),
         ),
       ),
     );
   }
+}
+
+class _DashedRRectPainter extends CustomPainter {
+  const _DashedRRectPainter({
+    required this.color,
+    required this.radius,
+    this.strokeWidth = 1.3,
+  });
+
+  final Color color;
+  final double radius;
+  final double strokeWidth;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndRadius(
+      rect.deflate(strokeWidth / 2),
+      Radius.circular(radius),
+    );
+    final path = Path()..addRRect(rrect);
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth;
+
+    const dashLength = 6.0;
+    const dashGap = 5.0;
+    for (final metric in path.computeMetrics()) {
+      var distance = 0.0;
+      while (distance < metric.length) {
+        final next = math.min(distance + dashLength, metric.length);
+        canvas.drawPath(metric.extractPath(distance, next), paint);
+        distance = next + dashGap;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedRRectPainter oldDelegate) =>
+      oldDelegate.color != color ||
+      oldDelegate.radius != radius ||
+      oldDelegate.strokeWidth != strokeWidth;
 }
 
 class _DayWalletPassPage extends StatelessWidget {
@@ -3718,6 +4050,7 @@ class _DayWalletPassPage extends StatelessWidget {
                     for (final entry in entries) ...[
                       Text(
                         entry.description,
+                        textAlign: TextAlign.justify,
                         style: const TextStyle(
                           color: _ink,
                           fontSize: 14,
@@ -4180,6 +4513,9 @@ class _EntryCard extends StatelessWidget {
                   entry.description.isEmpty
                       ? 'No entry description'
                       : entry.description,
+                  textAlign: entry.description.isEmpty
+                      ? TextAlign.start
+                      : TextAlign.justify,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(

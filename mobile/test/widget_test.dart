@@ -11,6 +11,7 @@ import 'package:elogbook_mobile/data/mobile_api.dart';
 import 'package:elogbook_mobile/dashboard_screen.dart';
 import 'package:elogbook_mobile/main.dart';
 import 'package:elogbook_mobile/app_scroll_behavior.dart';
+import 'package:elogbook_mobile/services/chat_media_cache.dart';
 import 'package:elogbook_mobile/services/clock_in_location.dart';
 import 'package:elogbook_mobile/services/pdf_exporter.dart';
 import 'package:elogbook_mobile/widgets/apple_physics.dart';
@@ -1973,6 +1974,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.widget<Checkbox>(taskCheckbox).value, isFalse);
+      expect(find.byKey(const Key('app-feedback-toast')), findsOneWidget);
       expect(find.text('Retry'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -2075,6 +2077,10 @@ void main() {
       find.text('Tested the weekly report flow and documented the results.'),
       findsOneWidget,
     );
+    final savedDesc = tester.widget<Text>(
+      find.text('Tested the weekly report flow and documented the results.'),
+    );
+    expect(savedDesc.textAlign, TextAlign.justify);
     expect(tester.takeException(), isNull);
   });
 
@@ -3261,6 +3267,540 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'dashboard syncs Shift completed from attendance and messages parse created_at_iso as Today local time',
+    (tester) async {
+      final nowLocal = DateTime.now();
+      final api = _FakeMobileApi()
+        ..attendanceResponse = {
+          'today': {
+            'status': 'present',
+            'work_mode': 'Workplace',
+            'check_in': '09:00',
+            'check_out': '17:05',
+            'worked': '8h 05m',
+          },
+          'summary': {'present': 1, 'late': 0, 'absent': 0},
+          'records': const <JsonMap>[],
+        }
+        ..conversationMessages.add({
+          'message': 'Checked in timestamp check',
+          'type': 'text',
+          'sender_type': r'App\Models\Student',
+          'sender_id': 7,
+          'created_at': '01 Jan 2020 25:99',
+          'created_at_iso': nowLocal.toUtc().toIso8601String(),
+        });
+
+      await tester.pumpWidget(_appWithShell(api));
+      await tester.pumpAndSettle();
+
+      // Dashboard syncs completed shift from attendance['today']:
+      // shows "Shift completed" (disabled), worked badge "8h 05m", not "Clock in" / "00:00:00".
+      expect(find.text('Shift completed'), findsOneWidget);
+      expect(find.text('Clock in'), findsNothing);
+      expect(find.text('00:00:00'), findsNothing);
+      expect(find.text('8h 05m'), findsOneWidget);
+      final clockButton = tester.widget<ButtonStyleButton>(
+        find.byKey(const Key('clock-action')),
+      );
+      expect(clockButton.onPressed, isNull);
+      final leaveButton = tester.widget<ButtonStyleButton>(
+        find.byKey(const Key('mark-day-off')),
+      );
+      expect(leaveButton.onPressed, isNull);
+
+      // Switching away and back to Dashboard refreshes attendance just like Attendance tab.
+      final callsBefore = api.attendanceCalls;
+      await tester.tap(find.byKey(const Key('dock-logbook')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('dock-home')));
+      await tester.pumpAndSettle();
+      expect(api.attendanceCalls, greaterThan(callsBefore));
+
+      // Messages parses created_at_iso into local time under Today instead of Recent / raw UTC.
+      await tester.tap(find.byKey(const Key('dock-chat')));
+      await tester.pumpAndSettle();
+      expect(find.text('Today'), findsOneWidget);
+      expect(find.text('Recent'), findsNothing);
+      expect(find.textContaining('25:99'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'tab navigation runs interruptible spatial spring transition and respects reduced motion',
+    (tester) async {
+      final api = _FakeMobileApi();
+      await tester.pumpWidget(_appWithShell(api));
+      await tester.pumpAndSettle();
+
+      // Switch Dashboard -> Calendar and advance partway through the spring:
+      // both outgoing Dashboard and incoming Calendar stay briefly onstage.
+      await tester.tap(find.byKey(const Key('dock-calendar')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byKey(const Key('calendar-view-Month')), findsOneWidget);
+      expect(find.byKey(const Key('clock-action')), findsOneWidget);
+
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('calendar-view-Month')), findsOneWidget);
+      expect(find.byKey(const Key('clock-action')), findsNothing);
+
+      // Interrupt mid-flight: tap Attendance then immediately tap Logbook.
+      await tester.tap(find.byKey(const Key('dock-attendance')));
+      await tester.pump(const Duration(milliseconds: 40));
+      await tester.tap(find.byKey(const Key('dock-logbook')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('logbook-export-pdf')), findsOneWidget);
+
+      // Reduced motion settles immediately on tab change.
+      await tester.pumpWidget(
+        MediaQuery(
+          data: MediaQueryData.fromView(
+            tester.view,
+          ).copyWith(disableAnimations: true),
+          child: _appWithShell(api),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('dock-calendar')));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const Key('calendar-view-Month')), findsOneWidget);
+      expect(find.byKey(const Key('clock-action')), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'completed shift renders green gradient on Dashboard and Attendance hero card',
+    (tester) async {
+      final api = _FakeMobileApi()
+        ..attendanceResponse = {
+          'today': {
+            'status': 'present',
+            'work_mode': 'Workplace',
+            'check_in': '09:00',
+            'check_out': '17:30',
+            'worked': '8h 30m',
+          },
+          'summary': {'present': 1, 'late': 0, 'absent': 0},
+          'records': const <JsonMap>[],
+        };
+
+      await tester.pumpWidget(_appWithShell(api));
+      await tester.pumpAndSettle();
+
+      final dashContainers = tester.widgetList<AnimatedContainer>(
+        find.descendant(
+          of: find.byType(DashboardScreen),
+          matching: find.byType(AnimatedContainer),
+        ),
+      );
+      final hasDashGreenGradient = dashContainers.any((c) {
+        final dec = c.decoration;
+        if (dec is! BoxDecoration || dec.gradient is! LinearGradient) {
+          return false;
+        }
+        final colors = (dec.gradient! as LinearGradient).colors;
+        return colors.length == 3 &&
+            colors[0] == const Color(0xFF005A2B) &&
+            colors[1] == const Color(0xFF007A33) &&
+            colors[2] == const Color(0xFF16A34A);
+      });
+      expect(hasDashGreenGradient, isTrue);
+
+      await tester.tap(find.byKey(const Key('dock-attendance')));
+      await tester.pumpAndSettle();
+
+      final hero = tester.widget<AnimatedContainer>(
+        find
+            .ancestor(
+              of: find.byKey(const Key('attendance-status-pill')),
+              matching: find.byType(AnimatedContainer),
+            )
+            .first,
+      );
+      final heroDec = hero.decoration! as BoxDecoration;
+      final gradient = heroDec.gradient! as LinearGradient;
+      expect(gradient.colors, const [
+        Color(0xFF005A2B),
+        Color(0xFF007A33),
+        Color(0xFF16A34A),
+      ]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'logbook stack renders MON/TUE weekday badges, NewEntrySheet attaches via Photos/Camera/Files + Add More, and half-width week card switches smoothly',
+    (tester) async {
+      final png = Uint8List.fromList([
+        137,
+        80,
+        78,
+        71,
+        13,
+        10,
+        26,
+        10,
+        0,
+        0,
+        0,
+        13,
+        73,
+        72,
+        68,
+        82,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        8,
+        6,
+        0,
+        0,
+        0,
+        31,
+        21,
+        196,
+        137,
+        0,
+        0,
+        0,
+        13,
+        73,
+        68,
+        65,
+        84,
+        120,
+        156,
+        99,
+        248,
+        255,
+        255,
+        63,
+        0,
+        5,
+        254,
+        2,
+        254,
+        167,
+        53,
+        129,
+        132,
+        0,
+        0,
+        0,
+        0,
+        73,
+        69,
+        78,
+        68,
+        174,
+        66,
+        96,
+        130,
+      ]);
+      ChatMediaPicker.testOverride = _TestChatMediaPicker(
+        multiPhotos: [
+          StagedChatMedia(name: 'lab_1.png', bytes: png, isImage: true),
+        ],
+        cameraPhoto: StagedChatMedia(
+          name: 'lab_cam.png',
+          bytes: png,
+          isImage: true,
+        ),
+        documents: [
+          StagedChatMedia(
+            name: 'report.pdf',
+            bytes: Uint8List.fromList([1, 2, 3, 4]),
+            isImage: false,
+          ),
+        ],
+      );
+      addTearDown(() => ChatMediaPicker.testOverride = null);
+
+      final api = _FakeMobileApi()
+        ..plannerResponse = {
+          'start_date': '2026-12-07',
+          'total_weeks': 2,
+          'working_days': [1, 2, 3],
+          'weeks': [
+            {
+              'number': 1,
+              'start': '2026-12-07',
+              'end': '2026-12-09',
+              'done': 1,
+              'total': 3,
+              'days': [
+                {
+                  'date': '2026-12-07',
+                  'state': 'done',
+                  'extra': false,
+                  'entry_ids': [1],
+                },
+                {
+                  'date': '2026-12-08',
+                  'state': 'missing',
+                  'extra': false,
+                  'entry_ids': <int>[],
+                },
+                {
+                  'date': '2026-12-09',
+                  'state': 'today',
+                  'extra': false,
+                  'entry_ids': <int>[],
+                },
+              ],
+            },
+            {
+              'number': 2,
+              'start': '2026-12-14',
+              'end': '2026-12-16',
+              'done': 0,
+              'total': 3,
+              'days': [
+                {
+                  'date': '2026-12-14',
+                  'state': 'today',
+                  'extra': false,
+                  'entry_ids': <int>[],
+                },
+                {
+                  'date': '2026-12-15',
+                  'state': 'upcoming',
+                  'extra': false,
+                  'entry_ids': <int>[],
+                },
+                {
+                  'date': '2026-12-16',
+                  'state': 'upcoming',
+                  'extra': false,
+                  'entry_ids': <int>[],
+                },
+              ],
+            },
+          ],
+        };
+      api.createdEntries.add({
+        'id': 1,
+        'date': '2026-12-07',
+        'description': 'Completed week 1 setup.',
+        'supervisor_status': 'validated',
+        'week': 1,
+        'editable': true,
+        'attachments': <JsonMap>[],
+      });
+
+      await tester.pumpWidget(_appWithShell(api));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('dock-logbook')));
+      await tester.pumpAndSettle();
+
+      // Switch to Week 2 so Monday 14 Dec renders with MON badge and pager has Previous week -> W1.
+      await tester.tap(find.text('W2'));
+      await tester.pumpAndSettle();
+      final monBadge = find.byKey(const Key('logbook-day-badge-2026-12-14'));
+      expect(monBadge, findsOneWidget);
+      expect(
+        find.descendant(of: monBadge, matching: find.text('MON')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: monBadge, matching: find.text('14')),
+        findsOneWidget,
+      );
+
+      // Tap pill bar to focus & scroll Monday below the header, then tap badge to open pass pager.
+      await tester.tap(
+        find.byKey(const ValueKey('logbook-day-pill-2026-12-14')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(monBadge);
+      await tester.pumpAndSettle();
+      expect(find.text('WEEK 2'), findsOneWidget);
+
+      // Hold a partial drag right to reveal the half-width Previous week card cleanly on-screen.
+      final pagerBox = find.byType(PageView);
+      final gesture = await tester.startGesture(tester.getCenter(pagerBox));
+      await gesture.moveBy(const Offset(24, 0));
+      await gesture.moveBy(const Offset(220, 0));
+      await tester.pump();
+      final prevSurface = find.byKey(const Key('week-jump-card-1'));
+      expect(prevSurface, findsOneWidget);
+      final pagerWidth = tester.getSize(pagerBox).width;
+      final prevWidth = tester.getSize(prevSurface).width;
+      expect(prevWidth, lessThan(pagerWidth * 0.55));
+
+      // Continue dragging past the threshold and release to auto-switch smoothly to WEEK 1.
+      await gesture.moveBy(const Offset(260, 0));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(find.text('WEEK 1'), findsOneWidget);
+
+      // Close pager and open NewEntrySheet -> Choose Files opens Photos/Camera/Files and supports Add More.
+      await tester.tap(find.text('Back'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('logbook-day-pill-2026-12-09')),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Write entry'));
+      await tester.tap(find.text('Write entry'));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('sheet-add-file-btn')),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('sheet-add-file-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('entry-attach-photos')), findsOneWidget);
+      expect(find.byKey(const Key('entry-attach-camera')), findsOneWidget);
+      expect(find.byKey(const Key('entry-attach-files')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('entry-attach-photos')));
+      await tester.pumpAndSettle();
+      expect(find.text('lab_1.png'), findsOneWidget);
+      expect(find.text('Add More'), findsOneWidget);
+      expect(find.byKey(const Key('sheet-add-more-tile')), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('sheet-add-more-tile')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('sheet-add-more-tile')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('entry-attach-camera')));
+      await tester.pumpAndSettle();
+      expect(find.text('lab_cam.png'), findsOneWidget);
+      expect(find.text('Bottom attachments (2)'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'messages photo cache loads remote image once and reuses cache across tab switches',
+    (tester) async {
+      ChatMediaCache.clearMemory();
+      ChatMediaCache.disableDiskForTest = true;
+      addTearDown(() {
+        ChatMediaCache.disableDiskForTest = false;
+        ChatMediaCache.clearMemory();
+      });
+
+      final png = Uint8List.fromList([
+        137,
+        80,
+        78,
+        71,
+        13,
+        10,
+        26,
+        10,
+        0,
+        0,
+        0,
+        13,
+        73,
+        72,
+        68,
+        82,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        8,
+        6,
+        0,
+        0,
+        0,
+        31,
+        21,
+        196,
+        137,
+        0,
+        0,
+        0,
+        13,
+        73,
+        68,
+        65,
+        84,
+        120,
+        156,
+        99,
+        248,
+        255,
+        255,
+        63,
+        0,
+        5,
+        254,
+        2,
+        254,
+        167,
+        53,
+        129,
+        132,
+        0,
+        0,
+        0,
+        0,
+        73,
+        69,
+        78,
+        68,
+        174,
+        66,
+        96,
+        130,
+      ]);
+
+      final api = _FakeMobileApi()
+        ..attachmentBytesOverride = png
+        ..conversationMessages.add({
+          'message': 'Site photo check',
+          'type': 'image',
+          'sender_type': r'App\Models\Student',
+          'sender_id': 7,
+          'attachment': {
+            'name': 'site_cached.png',
+            'mime': 'image/png',
+            'url': 'https://cdn.example.test/site_cached.png',
+          },
+          'created_at_iso': DateTime.now().toUtc().toIso8601String(),
+        });
+
+      await tester.pumpWidget(_appWithShell(api));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('dock-chat')));
+      await tester.pumpAndSettle();
+      expect(api.attachmentBytesCalls, 1);
+      expect(ChatMediaCache.memoryEntryCount, 1);
+
+      // Switch away and back to Messages: photo stays cached with 0 extra fetches.
+      await tester.tap(find.byKey(const Key('dock-home')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('dock-chat')));
+      await tester.pumpAndSettle();
+      expect(api.attachmentBytesCalls, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 Widget _appWithShell(
@@ -3367,8 +3907,17 @@ class _FakeMobileApi extends MobileApi {
     'records': <JsonMap>[],
   };
   int attendanceCalls = 0;
+  int attachmentBytesCalls = 0;
+  Uint8List? attachmentBytesOverride;
   final List<String> attendanceWeeks = [];
   final List<({String message, String? attachmentName})> sentMessages = [];
+
+  @override
+  Future<Uint8List> attachmentBytes(String value) async {
+    attachmentBytesCalls++;
+    if (attachmentBytesOverride != null) return attachmentBytesOverride!;
+    return Uint8List(0);
+  }
 
   @override
   Future<JsonMap?> restoreSession() async => null;

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 
@@ -15,6 +16,8 @@ import 'models/logbook_plan.dart';
 import 'screens.dart';
 import 'services/clock_in_location.dart';
 import 'splash_screen.dart';
+import 'widgets/app_feedback_snackbar.dart';
+import 'widgets/apple_physics.dart';
 import 'widgets/daily_brief_overlay.dart';
 
 void main() {
@@ -100,6 +103,23 @@ class ELogbookApp extends StatelessWidget {
             borderSide: const BorderSide(color: primary, width: 1.5),
           ),
         ),
+        snackBarTheme: SnackBarThemeData(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: Colors.white,
+          elevation: 6,
+          insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: Color(0xFFE5E5EA)),
+          ),
+          contentTextStyle: const TextStyle(
+            fontFamily: 'InstrumentSans',
+            color: ink,
+            fontSize: 13.5,
+            fontWeight: FontWeight.w500,
+          ),
+          actionTextColor: primary,
+        ),
       ),
       home: SplashScreen(nextScreenBuilder: _initialAuthScreen),
     );
@@ -143,10 +163,19 @@ class StudentShell extends StatefulWidget {
 }
 
 class _StudentShellState extends State<StudentShell>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, TickerProviderStateMixin {
+  static const Tolerance _normalizedSpringTolerance = Tolerance(
+    distance: 0.001,
+    velocity: 0.01,
+  );
+
   int _selectedTab = 2;
+  int _previousTab = 2;
   int _tabTapEpoch = 0;
+  bool _isTransitioningTabs = false;
+  final List<int> _tabActivationEpochs = [0, 0, 0, 0, 0];
   final List<bool> _tabVisited = [false, false, true, false, false];
+  late final AnimationController _tabTransitionController;
   List<LogbookEntry> _entries = [];
   LogbookPlan _logbookPlan = const LogbookPlan(
     startDate: null,
@@ -166,8 +195,21 @@ class _StudentShellState extends State<StudentShell>
   @override
   void initState() {
     super.initState();
+    _tabTransitionController = AnimationController.unbounded(
+      vsync: this,
+      value: 1.0,
+    )..addStatusListener(_onTabTransitionStatus);
     WidgetsBinding.instance.addObserver(this);
     _refresh();
+  }
+
+  void _onTabTransitionStatus(AnimationStatus status) {
+    if ((status == AnimationStatus.completed ||
+            status == AnimationStatus.dismissed) &&
+        mounted &&
+        _isTransitioningTabs) {
+      setState(() => _isTransitioningTabs = false);
+    }
   }
 
   @override
@@ -179,6 +221,8 @@ class _StudentShellState extends State<StudentShell>
 
   @override
   void dispose() {
+    _tabTransitionController.removeStatusListener(_onTabTransitionStatus);
+    _tabTransitionController.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _calendarSyncVersion.dispose();
     super.dispose();
@@ -367,12 +411,31 @@ class _StudentShellState extends State<StudentShell>
     if (index == _selectedTab) return;
     HapticFeedback.selectionClick();
     FocusManager.instance.primaryFocus?.unfocus();
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    final oldTab = _selectedTab;
     setState(() {
+      _previousTab = oldTab;
       _selectedTab = index;
       _tabTapEpoch++;
+      _tabActivationEpochs[index]++;
       _tabVisited[index] = true;
+      _isTransitioningTabs = !reducedMotion;
     });
-    if (index == 3) unawaited(_refreshAttendance());
+    if (reducedMotion) {
+      _tabTransitionController.value = 1.0;
+    } else {
+      _tabTransitionController.value = 0.0;
+      _tabTransitionController.animateWith(
+        SpringSimulation(
+          appleSpring(response: 0.34, dampingRatio: 1.0),
+          0.0,
+          1.0,
+          0.0,
+          tolerance: _normalizedSpringTolerance,
+        ),
+      );
+    }
+    if (index == 2 || index == 3) unawaited(_refreshAttendance());
   }
 
   Future<void> _refreshAttendance() async {
@@ -603,6 +666,7 @@ class _StudentShellState extends State<StudentShell>
         unreadCount: unreadCount,
         studentRole: (widget.student['internship_role'] as String?) ?? '',
         keyboardOpen: keyboardOpen,
+        activationEpoch: _tabActivationEpochs[0],
       ),
       CalendarScreen(
         api: widget.api,
@@ -611,6 +675,7 @@ class _StudentShellState extends State<StudentShell>
         profileInitial: profileInitial,
         unreadCount: unreadCount,
         syncVersion: _calendarSyncVersion,
+        activationEpoch: _tabActivationEpochs[1],
         onTasksChanged: () {
           _refresh(showLoading: false).catchError((_) {});
         },
@@ -636,8 +701,10 @@ class _StudentShellState extends State<StudentShell>
         plan: _logbookPlan,
         onNotificationsTap: _openNotifications,
         onProfileTap: _openProfile,
+        onRefresh: _refreshAttendance,
         profileInitial: profileInitial,
         unreadCount: unreadCount,
+        activationEpoch: _tabActivationEpochs[2],
       ),
       AttendanceScreen(
         data: attendanceForScreen,
@@ -646,6 +713,7 @@ class _StudentShellState extends State<StudentShell>
         onWeekChange: _changeAttendanceWeek,
         onOpenLeave: _showDayOff,
         onRefresh: _refreshAttendance,
+        activationEpoch: _tabActivationEpochs[3],
       ),
       MessagesScreen(
         api: widget.api,
@@ -655,6 +723,7 @@ class _StudentShellState extends State<StudentShell>
         profileInitial: profileInitial,
         unreadCount: unreadCount,
         headerCollapsed: keyboardOpen,
+        activationEpoch: _tabActivationEpochs[4],
       ),
     ];
     final headerTitle = switch (_selectedTab) {
@@ -718,35 +787,69 @@ class _StudentShellState extends State<StudentShell>
                             ? 0
                             : dockBottom + 68,
                       ),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: List.generate(pages.length, (index) {
-                          final active = index == _selectedTab;
-                          return Offstage(
-                            offstage: !active,
-                            child: IgnorePointer(
-                              ignoring: !active,
-                              child: TickerMode(
-                                enabled: active,
-                                child: AnimatedOpacity(
-                                  opacity: active ? 1 : 0,
-                                  duration: const Duration(milliseconds: 200),
-                                  curve: Curves.easeOutCubic,
-                                  child: AnimatedSlide(
-                                    offset: active
-                                        ? Offset.zero
-                                        : const Offset(0, 0.015),
-                                    duration: const Duration(milliseconds: 220),
-                                    curve: Curves.easeOutCubic,
-                                    child: _tabVisited[index]
-                                        ? pages[index]
-                                        : const SizedBox.shrink(),
+                      child: AnimatedBuilder(
+                        animation: _tabTransitionController,
+                        builder: (context, _) {
+                          final progress = _tabTransitionController.value.clamp(
+                            0.0,
+                            1.0,
+                          );
+                          final dir = (_selectedTab - _previousTab) >= 0
+                              ? 1.0
+                              : -1.0;
+                          return Stack(
+                            fit: StackFit.expand,
+                            children: List.generate(pages.length, (index) {
+                              final isSelected = index == _selectedTab;
+                              final isOutgoing =
+                                  _isTransitioningTabs &&
+                                  index == _previousTab &&
+                                  _previousTab != _selectedTab;
+                              final visible = isSelected || isOutgoing;
+                              final content = _tabVisited[index]
+                                  ? pages[index]
+                                  : const SizedBox.shrink();
+                              double opacity = isSelected ? 1.0 : 0.0;
+                              Offset translate = Offset.zero;
+                              double scale = 1.0;
+                              if (_isTransitioningTabs && isSelected) {
+                                final inv = 1.0 - progress;
+                                opacity = ((progress - 0.04) / 0.96).clamp(
+                                  0.0,
+                                  1.0,
+                                );
+                                translate = Offset(dir * 32.0 * inv, 0);
+                                scale = 0.972 + 0.028 * progress;
+                              } else if (_isTransitioningTabs && isOutgoing) {
+                                opacity = (1.0 - progress * 1.2).clamp(
+                                  0.0,
+                                  1.0,
+                                );
+                                translate = Offset(-dir * 36.0 * progress, 0);
+                                scale = 1.0 - 0.028 * progress;
+                              }
+                              return Offstage(
+                                offstage: !visible,
+                                child: IgnorePointer(
+                                  ignoring: !isSelected,
+                                  child: TickerMode(
+                                    enabled: visible,
+                                    child: Opacity(
+                                      opacity: opacity,
+                                      child: Transform.translate(
+                                        offset: translate,
+                                        child: Transform.scale(
+                                          scale: scale,
+                                          child: content,
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ),
+                              );
+                            }),
                           );
-                        }),
+                        },
                       ),
                     ),
                   ),
@@ -822,15 +925,13 @@ class _StudentShellState extends State<StudentShell>
 
   void _showRetrySnackBar(String message, VoidCallback onRetry) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          behavior: SnackBarBehavior.floating,
-          action: SnackBarAction(label: 'Retry', onPressed: onRetry),
-        ),
-      );
+    showAppFeedbackSnackBar(
+      context,
+      message: message,
+      tone: AppFeedbackTone.error,
+      actionLabel: 'Retry',
+      onAction: onRetry,
+    );
   }
 
   JsonMap? _effectiveTodayAttendance() {
@@ -848,6 +949,12 @@ class _StudentShellState extends State<StudentShell>
 
     if (dashAtt == null) return attToday;
     if (attToday == null) return dashAtt;
+
+    final dashDate = (dashAtt['date'] as String? ?? '').trim();
+    final attDate = (attToday['date'] as String? ?? '').trim();
+    if (dashDate.isNotEmpty && attDate.isNotEmpty && dashDate != attDate) {
+      return dashDate.compareTo(attDate) >= 0 ? dashAtt : attToday;
+    }
 
     final merged = <String, dynamic>{...dashAtt, ...attToday};
     if (hasCheckIn(dashAtt) && !hasCheckIn(attToday)) {

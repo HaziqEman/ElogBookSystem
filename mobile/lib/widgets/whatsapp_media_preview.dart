@@ -8,7 +8,9 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:xml/xml.dart';
 
+import '../services/chat_media_cache.dart';
 import '../services/pdf_exporter.dart';
+import 'app_feedback_snackbar.dart';
 import 'chat_pdf_pane.dart';
 
 const _blue = Color(0xFF0058BC);
@@ -245,8 +247,10 @@ class _WhatsAppMediaPreviewScreenState
     final filtered = ChatMediaPicker.filterMaxSize(raw);
     if (filtered.skippedOversized.isNotEmpty && mounted) {
       final firstSkipped = filtered.skippedOversized.first;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$firstSkipped is larger than 10 MB.')),
+      showAppFeedbackSnackBar(
+        context,
+        message: '$firstSkipped is larger than 10 MB.',
+        tone: AppFeedbackTone.warning,
       );
     }
     if (filtered.accepted.isEmpty || !mounted) return;
@@ -276,8 +280,10 @@ class _WhatsAppMediaPreviewScreenState
       _appendItems(picked);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not pick photos: $error')),
+      showAppFeedbackSnackBar(
+        context,
+        message: 'Could not pick photos: $error',
+        tone: AppFeedbackTone.error,
       );
     } finally {
       if (mounted) setState(() => _pickingMore = false);
@@ -295,8 +301,10 @@ class _WhatsAppMediaPreviewScreenState
       }
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not open camera: $error')),
+      showAppFeedbackSnackBar(
+        context,
+        message: 'Could not open camera: $error',
+        tone: AppFeedbackTone.error,
       );
     } finally {
       if (mounted) setState(() => _pickingMore = false);
@@ -312,8 +320,10 @@ class _WhatsAppMediaPreviewScreenState
       _appendItems(picked);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not select files: $error')),
+      showAppFeedbackSnackBar(
+        context,
+        message: 'Could not select files: $error',
+        tone: AppFeedbackTone.error,
       );
     } finally {
       if (mounted) setState(() => _pickingMore = false);
@@ -860,25 +870,29 @@ class _ChatPhotoLightboxState extends State<ChatPhotoLightbox> {
     final photo = widget.photos[_index];
     setState(() => _sharing = true);
     try {
-      var data = photo.bytes;
+      var data = photo.bytes ?? ChatMediaCache.peek(photo.url);
       if (data == null &&
           photo.url != null &&
           photo.url!.isNotEmpty &&
           widget.fetchBytes != null) {
-        data = await widget.fetchBytes!(photo.url!);
+        data = await ChatMediaCache.getOrFetch(photo.url, widget.fetchBytes!);
       }
       if (data == null) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Photo data is not available to share yet.')),
+        showAppFeedbackSnackBar(
+          context,
+          message: 'Photo data is not available to share yet.',
+          tone: AppFeedbackTone.info,
         );
         return;
       }
       await shareOrDownloadFile(data, photo.name, mimeType: 'image/png');
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not share photo: $error')),
+      showAppFeedbackSnackBar(
+        context,
+        message: 'Could not share photo: $error',
+        tone: AppFeedbackTone.error,
       );
     } finally {
       if (mounted) setState(() => _sharing = false);
@@ -901,17 +915,30 @@ class _ChatPhotoLightboxState extends State<ChatPhotoLightbox> {
               onPageChanged: (i) => setState(() => _index = i),
               itemBuilder: (context, i) {
                 final photo = widget.photos[i];
-                final image = photo.bytes != null
-                    ? Image.memory(photo.bytes!, fit: BoxFit.contain)
-                    : Image.network(
-                        photo.url ?? '',
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, _, _) => const Icon(
-                          Icons.broken_image_outlined,
-                          color: Colors.white54,
-                          size: 48,
-                        ),
-                      );
+                final Widget image;
+                if (photo.bytes != null) {
+                  image = Image.memory(
+                    photo.bytes!,
+                    fit: BoxFit.contain,
+                    gaplessPlayback: true,
+                  );
+                } else if (widget.fetchBytes != null &&
+                    (photo.url ?? '').isNotEmpty) {
+                  image = _CachedLightboxImage(
+                    url: photo.url!,
+                    fetchBytes: widget.fetchBytes!,
+                  );
+                } else {
+                  image = Image.network(
+                    photo.url ?? '',
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => const Icon(
+                      Icons.broken_image_outlined,
+                      color: Colors.white54,
+                      size: 48,
+                    ),
+                  );
+                }
                 return InteractiveViewer(
                   minScale: 1,
                   maxScale: 4,
@@ -1067,8 +1094,10 @@ class _ChatDocumentViewerState extends State<ChatDocumentViewer> {
       );
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not open file: $error')),
+      showAppFeedbackSnackBar(
+        context,
+        message: 'Could not open file: $error',
+        tone: AppFeedbackTone.error,
       );
     }
   }
@@ -1240,6 +1269,78 @@ class _ChatDocumentViewerState extends State<ChatDocumentViewer> {
           return _buildPreview(snapshot.data!);
         },
       ),
+    );
+  }
+}
+
+class _CachedLightboxImage extends StatefulWidget {
+  const _CachedLightboxImage({
+    required this.url,
+    required this.fetchBytes,
+  });
+
+  final String url;
+  final Future<Uint8List> Function(String url) fetchBytes;
+
+  @override
+  State<_CachedLightboxImage> createState() => _CachedLightboxImageState();
+}
+
+class _CachedLightboxImageState extends State<_CachedLightboxImage> {
+  Uint8List? _bytes;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _CachedLightboxImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) _load();
+  }
+
+  void _load() {
+    final mem = ChatMediaCache.peek(widget.url);
+    if (mem != null) {
+      _bytes = mem;
+      _failed = false;
+      return;
+    }
+    _bytes = null;
+    _failed = false;
+    final target = widget.url;
+    ChatMediaCache.getOrFetch(target, widget.fetchBytes).then((data) {
+      if (!mounted || widget.url != target) return;
+      setState(() {
+        if (data != null && data.isNotEmpty) {
+          _bytes = data;
+          _failed = false;
+        } else {
+          _failed = true;
+        }
+      });
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_bytes != null) {
+      return Image.memory(_bytes!, fit: BoxFit.contain, gaplessPlayback: true);
+    }
+    if (_failed) {
+      return const Icon(
+        Icons.broken_image_outlined,
+        color: Colors.white54,
+        size: 48,
+      );
+    }
+    return const SizedBox(
+      width: 36,
+      height: 36,
+      child: CircularProgressIndicator(color: Colors.white70, strokeWidth: 2.5),
     );
   }
 }

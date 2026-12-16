@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'models/logbook_plan.dart';
 import 'services/clock_in_location.dart';
+import 'widgets/apple_motion.dart';
 
 class _DashboardPalette {
   const _DashboardPalette({
@@ -133,8 +134,10 @@ class DashboardScreen extends StatefulWidget {
     this.onCreateAi,
     this.onNotificationsTap,
     this.onProfileTap,
+    this.onRefresh,
     this.profileInitial = 'S',
     this.unreadCount = 0,
+    this.activationEpoch = 0,
     super.key,
   });
 
@@ -156,8 +159,10 @@ class DashboardScreen extends StatefulWidget {
   final LogbookPlan? plan;
   final VoidCallback? onNotificationsTap;
   final VoidCallback? onProfileTap;
+  final Future<void> Function()? onRefresh;
   final String profileInitial;
   final int unreadCount;
+  final int activationEpoch;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -185,7 +190,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (oldWidget.clockedIn != widget.clockedIn ||
         oldWidget.attendance?['check_in'] != widget.attendance?['check_in'] ||
         oldWidget.attendance?['check_in_iso'] !=
-            widget.attendance?['check_in_iso']) {
+            widget.attendance?['check_in_iso'] ||
+        oldWidget.attendance?['check_out'] != widget.attendance?['check_out'] ||
+        oldWidget.attendance?['check_out_iso'] !=
+            widget.attendance?['check_out_iso']) {
       _syncShiftTimer();
     }
   }
@@ -205,9 +213,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  bool get _hasCheckIn =>
+      (widget.attendance?['check_in'] as String? ?? '').trim().isNotEmpty ||
+      (widget.attendance?['check_in_iso'] as String? ?? '').trim().isNotEmpty;
+
+  bool get _hasCheckOut =>
+      (widget.attendance?['check_out'] as String? ?? '').trim().isNotEmpty ||
+      (widget.attendance?['check_out_iso'] as String? ?? '').trim().isNotEmpty;
+
+  bool get _isActivelyClockedIn =>
+      widget.clockedIn || (_hasCheckIn && !_hasCheckOut);
+
   void _syncShiftTimer() {
     _shiftTimer?.cancel();
-    if (!widget.clockedIn) {
+    if (!_isActivelyClockedIn) {
       _elapsed = Duration.zero;
       return;
     }
@@ -285,12 +304,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
       bottomSafe > 0 ? bottomSafe - 10.0 : 14.0,
     );
 
-    return Container(
-      color: p.bg,
-      child: ListView(
-        key: const PageStorageKey('home'),
-        padding: EdgeInsets.only(bottom: dockBottom + 88),
-        children: [
+    final listView = ListView(
+      key: const PageStorageKey('home'),
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.only(bottom: dockBottom + 88),
+      children: [
           _DashboardHeroHeader(
             palette: p,
             firstName: _extractFirstName(widget.studentName),
@@ -311,62 +329,88 @@ class _DashboardScreenState extends State<DashboardScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _LogbookFocusCard(
-                  palette: p,
-                  missingDaysCount: missingDaysCount,
-                  todayLogged: _hasTodayEntry(),
-                  onWriteEntry: widget.onCreate,
-                  onAiDraft: widget.onCreateAi ?? widget.onCreate,
+                AppleChoreographedItem(
+                  activationEpoch: widget.activationEpoch,
+                  order: 0,
+                  child: _LogbookFocusCard(
+                    palette: p,
+                    missingDaysCount: missingDaysCount,
+                    todayLogged: _hasTodayEntry(),
+                    onWriteEntry: widget.onCreate,
+                    onAiDraft: widget.onCreateAi ?? widget.onCreate,
+                  ),
                 ),
                 const SizedBox(height: 10),
-                _ShiftCommandCard(
-                  palette: p,
-                  reducedMotion: reducedMotion,
-                  clockedIn: widget.clockedIn,
-                  attendance: widget.attendance,
-                  workMode: _workMode,
-                  elapsed: _elapsed,
-                  onSelectMode: (mode) {
-                    if (_workMode == mode) return;
-                    HapticFeedback.selectionClick();
-                    setState(() => _workMode = mode);
-                  },
-                  onClockAction: () {
-                    widget.onClockChange(
-                      !widget.clockedIn,
-                      workMode: _workMode,
-                    );
-                  },
-                  onOpenLeave: widget.onLeave,
+                AppleChoreographedItem(
+                  activationEpoch: widget.activationEpoch,
+                  order: 1,
+                  child: _ShiftCommandCard(
+                    palette: p,
+                    reducedMotion: reducedMotion,
+                    clockedIn: widget.clockedIn,
+                    attendance: widget.attendance,
+                    workMode: _workMode,
+                    elapsed: _elapsed,
+                    onSelectMode: (mode) {
+                      if (_workMode == mode) return;
+                      HapticFeedback.selectionClick();
+                      setState(() => _workMode = mode);
+                    },
+                    onClockAction: () {
+                      widget.onClockChange(
+                        !widget.clockedIn,
+                        workMode: _workMode,
+                      );
+                    },
+                    onOpenLeave: widget.onLeave,
+                  ),
                 ),
                 const SizedBox(height: 10),
-                _DashboardBentoRow(
-                  palette: p,
-                  totalEntries: totalEntries,
-                  entriesWithFeedback: entriesWithFeedback,
-                  daysPresent: daysPresent,
-                  daysOff: daysOff,
-                  onTapEntries: widget.onViewEntries,
-                  onTapAttendance: widget.onViewAttendance,
+                AppleChoreographedItem(
+                  activationEpoch: widget.activationEpoch,
+                  order: 2,
+                  child: _DashboardBentoRow(
+                    palette: p,
+                    totalEntries: totalEntries,
+                    entriesWithFeedback: entriesWithFeedback,
+                    daysPresent: daysPresent,
+                    daysOff: daysOff,
+                    onTapEntries: widget.onViewEntries,
+                    onTapAttendance: widget.onViewAttendance,
+                  ),
                 ),
                 const SizedBox(height: 12),
-                _DashboardActivitySection(
-                  palette: p,
-                  reducedMotion: reducedMotion,
-                  showRecentActivities: _showRecentActivities,
-                  deadlines: widget.deadlines,
-                  recentEntries: widget.recentEntries,
-                  onSegmentChanged: (recent) =>
-                      setState(() => _showRecentActivities = recent),
-                  onTaskToggle: widget.onTaskToggle,
-                  onTapDeadline: widget.onViewCalendar,
-                  onTapRecent: widget.onViewEntries,
+                AppleChoreographedItem(
+                  activationEpoch: widget.activationEpoch,
+                  order: 3,
+                  child: _DashboardActivitySection(
+                    palette: p,
+                    reducedMotion: reducedMotion,
+                    showRecentActivities: _showRecentActivities,
+                    deadlines: widget.deadlines,
+                    recentEntries: widget.recentEntries,
+                    onSegmentChanged: (recent) =>
+                        setState(() => _showRecentActivities = recent),
+                    onTaskToggle: widget.onTaskToggle,
+                    onTapDeadline: widget.onViewCalendar,
+                    onTapRecent: widget.onViewEntries,
+                  ),
                 ),
               ],
             ),
           ),
         ],
-      ),
+      );
+
+    return Container(
+      color: p.bg,
+      child: widget.onRefresh != null
+          ? RefreshIndicator(
+              onRefresh: widget.onRefresh!,
+              color: p.blue,
+              child: listView,
+            )
+          : listView,
     );
   }
 }
@@ -925,17 +969,32 @@ class _ShiftCommandCard extends StatelessWidget {
     final checkIn = attendance?['check_in'] as String?;
     final checkOut = attendance?['check_out'] as String?;
     final worked = attendance?['worked'] as String?;
-    final subtitle = clockedIn
+    final hasCheckIn =
+        (checkIn ?? '').trim().isNotEmpty ||
+        (attendance?['check_in_iso'] as String? ?? '').trim().isNotEmpty;
+    final hasCheckOut =
+        (checkOut ?? '').trim().isNotEmpty ||
+        (attendance?['check_out_iso'] as String? ?? '').trim().isNotEmpty;
+    final isActive = clockedIn || (hasCheckIn && !hasCheckOut);
+    final isCompleted = !isActive && hasCheckIn && hasCheckOut;
+    final subtitle = isActive
         ? (checkIn != null && checkIn.isNotEmpty
               ? 'Clocked in · $checkIn'
               : 'Clocked in · Shift active')
-        : (checkOut != null && checkOut.isNotEmpty
-              ? 'Shift completed${worked != null && worked.isNotEmpty ? ' · $worked' : ''}'
-              : 'Not clocked in · MYT');
+        : isCompleted
+        ? ((checkIn ?? '').trim().isNotEmpty &&
+                  (checkOut ?? '').trim().isNotEmpty
+              ? 'Shift completed · $checkIn – $checkOut'
+              : 'Shift completed${worked != null && worked.isNotEmpty ? ' · $worked' : ''}')
+        : 'Not clocked in · MYT';
 
-    final timerText = clockedIn ? _formatDuration(elapsed) : '00:00:00';
+    final timerText = isActive
+        ? _formatDuration(elapsed)
+        : isCompleted
+        ? (worked != null && worked.isNotEmpty ? worked : 'Done')
+        : '00:00:00';
     final isWfh = workMode.toLowerCase() == 'home';
-    final hasShiftRecord = clockedIn || (checkOut != null && checkOut.isNotEmpty);
+    final hasShiftRecord = isActive || isCompleted;
     final effectiveMode =
         hasShiftRecord &&
             (attendance?['work_mode'] as String? ?? '').trim().isNotEmpty
@@ -952,19 +1011,37 @@ class _ShiftCommandCard extends StatelessWidget {
       clockedIn: hasShiftRecord,
     );
 
+    final hasGreenShift = isActive || isCompleted;
+    const greenHeroGradient = [
+      Color(0xFF005A2B),
+      Color(0xFF007A33),
+      Color(0xFF16A34A),
+    ];
+    const activeGreenGradient = [
+      Color(0xFF006E28),
+      Color(0xFF129A49),
+    ];
+
     return AnimatedContainer(
       duration: reducedMotion
           ? Duration.zero
           : const Duration(milliseconds: 240),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: p.card,
+        color: hasGreenShift ? null : p.card,
+        gradient: hasGreenShift
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: isCompleted ? greenHeroGradient : activeGreenGradient,
+              )
+            : null,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: clockedIn
-              ? p.green.withValues(alpha: 0.45)
+          color: hasGreenShift
+              ? Colors.white.withValues(alpha: 0.24)
               : p.cardBorder,
-          width: clockedIn ? 1.5 : 1.0,
+          width: 1.0,
         ),
         boxShadow: p.cardShadow,
       ),
@@ -973,7 +1050,12 @@ class _ShiftCommandCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              _ShiftStatusDot(palette: p, active: clockedIn),
+              _ShiftStatusDot(
+                palette: p,
+                active: isActive,
+                completed: isCompleted,
+                onGreenGradient: hasGreenShift,
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -983,7 +1065,7 @@ class _ShiftCommandCard extends StatelessWidget {
                       "Today's shift",
                       style: TextStyle(
                         fontFamily: 'Jost',
-                        color: p.ink,
+                        color: hasGreenShift ? Colors.white : p.ink,
                         fontSize: 17,
                         fontWeight: FontWeight.w600,
                       ),
@@ -994,7 +1076,9 @@ class _ShiftCommandCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontFamily: 'InstrumentSans',
-                        color: clockedIn ? p.green : p.mute,
+                        color: hasGreenShift
+                            ? const Color(0xFFE6FAEE)
+                            : p.mute,
                         fontSize: 13,
                         fontWeight: FontWeight.w500,
                       ),
@@ -1009,13 +1093,15 @@ class _ShiftCommandCard extends StatelessWidget {
                   vertical: 5,
                 ),
                 decoration: BoxDecoration(
-                  color: clockedIn ? p.greenTint : p.surfaceLow,
+                  color: hasGreenShift
+                      ? Colors.black.withValues(alpha: 0.24)
+                      : p.surfaceLow,
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
                   timerText,
                   style: TextStyle(
-                    color: clockedIn ? p.green : p.ink,
+                    color: hasGreenShift ? Colors.white : p.ink,
                     fontFamily: 'InstrumentSans',
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,
@@ -1031,7 +1117,9 @@ class _ShiftCommandCard extends StatelessWidget {
             constraints: const BoxConstraints(minHeight: 42),
             padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
-              color: p.bg,
+              color: hasGreenShift
+                  ? Colors.black.withValues(alpha: 0.16)
+                  : p.bg,
               borderRadius: BorderRadius.circular(12),
             ),
             child: LayoutBuilder(
@@ -1050,9 +1138,9 @@ class _ShiftCommandCard extends StatelessWidget {
                       width: segmentWidth,
                       child: Container(
                         decoration: BoxDecoration(
-                          color: p.card,
+                          color: hasGreenShift ? Colors.white : p.card,
                           borderRadius: BorderRadius.circular(9),
-                          boxShadow: p.isDark
+                          boxShadow: p.isDark && !hasGreenShift
                               ? const []
                               : const [
                                   BoxShadow(
@@ -1083,7 +1171,15 @@ class _ShiftCommandCard extends StatelessWidget {
                                     Icon(
                                       Icons.apartment_rounded,
                                       size: 16,
-                                      color: !isWfh ? p.blue : p.mute,
+                                      color: !isWfh
+                                          ? (hasGreenShift
+                                                ? const Color(0xFF006E28)
+                                                : p.blue)
+                                          : (hasGreenShift
+                                                ? Colors.white.withValues(
+                                                    alpha: 0.88,
+                                                  )
+                                                : p.mute),
                                     ),
                                     const SizedBox(width: 5),
                                     Flexible(
@@ -1093,7 +1189,15 @@ class _ShiftCommandCard extends StatelessWidget {
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
                                           fontFamily: 'InstrumentSans',
-                                          color: !isWfh ? p.ink : p.mute,
+                                          color: !isWfh
+                                              ? (hasGreenShift
+                                                    ? const Color(0xFF006E28)
+                                                    : p.ink)
+                                              : (hasGreenShift
+                                                    ? Colors.white.withValues(
+                                                        alpha: 0.88,
+                                                      )
+                                                    : p.mute),
                                           fontSize: 13,
                                           fontWeight: FontWeight.w600,
                                         ),
@@ -1122,7 +1226,15 @@ class _ShiftCommandCard extends StatelessWidget {
                                     Icon(
                                       Icons.home_rounded,
                                       size: 16,
-                                      color: isWfh ? p.blue : p.mute,
+                                      color: isWfh
+                                          ? (hasGreenShift
+                                                ? const Color(0xFF006E28)
+                                                : p.blue)
+                                          : (hasGreenShift
+                                                ? Colors.white.withValues(
+                                                    alpha: 0.88,
+                                                  )
+                                                : p.mute),
                                     ),
                                     const SizedBox(width: 5),
                                     Flexible(
@@ -1132,7 +1244,15 @@ class _ShiftCommandCard extends StatelessWidget {
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
                                           fontFamily: 'InstrumentSans',
-                                          color: isWfh ? p.ink : p.mute,
+                                          color: isWfh
+                                              ? (hasGreenShift
+                                                    ? const Color(0xFF006E28)
+                                                    : p.ink)
+                                              : (hasGreenShift
+                                                    ? Colors.white.withValues(
+                                                        alpha: 0.88,
+                                                      )
+                                                    : p.mute),
                                           fontSize: 13,
                                           fontWeight: FontWeight.w600,
                                         ),
@@ -1160,7 +1280,9 @@ class _ShiftCommandCard extends StatelessWidget {
                     ? Icons.lock_outline_rounded
                     : Icons.location_on_outlined,
                 size: 16,
-                color: locationShared ? p.green : p.mute,
+                color: hasGreenShift
+                    ? const Color(0xFFE8FCF0)
+                    : (locationShared ? p.green : p.mute),
               ),
               const SizedBox(width: 6),
               Expanded(
@@ -1170,7 +1292,9 @@ class _ShiftCommandCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: 'InstrumentSans',
-                    color: locationShared ? p.ink : p.mute,
+                    color: hasGreenShift
+                        ? const Color(0xFFE8FCF0)
+                        : (locationShared ? p.ink : p.mute),
                     fontSize: 12.5,
                     fontWeight: FontWeight.w500,
                   ),
@@ -1185,23 +1309,33 @@ class _ShiftCommandCard extends StatelessWidget {
                 flex: 5,
                 child: FilledButton.icon(
                   key: const Key('clock-action'),
-                  onPressed: onClockAction,
+                  onPressed: isCompleted ? null : onClockAction,
                   icon: Icon(
-                    clockedIn ? Icons.logout_rounded : Icons.login_rounded,
+                    isCompleted
+                        ? Icons.check_circle_outline_rounded
+                        : isActive
+                        ? Icons.logout_rounded
+                        : Icons.login_rounded,
                     size: 18,
                   ),
                   label: Text(
-                    clockedIn ? 'Clock out' : 'Clock in',
+                    isCompleted
+                        ? 'Shift completed'
+                        : isActive
+                        ? 'Clock out'
+                        : 'Clock in',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   style: FilledButton.styleFrom(
-                    backgroundColor: clockedIn
-                        ? p.redContainer
+                    backgroundColor: isActive
+                        ? Colors.white
                         : (p.isDark ? p.blue : p.green),
-                    foregroundColor: clockedIn
-                        ? p.onRedContainer
-                        : Colors.white,
+                    foregroundColor: isActive ? p.red : Colors.white,
+                    disabledBackgroundColor: Colors.white.withValues(
+                      alpha: 0.92,
+                    ),
+                    disabledForegroundColor: const Color(0xFF006E28),
                     elevation: 0,
                     minimumSize: const Size(0, 44),
                     padding: const EdgeInsets.symmetric(
@@ -1224,7 +1358,7 @@ class _ShiftCommandCard extends StatelessWidget {
                 flex: 4,
                 child: FilledButton.icon(
                   key: const Key('mark-day-off'),
-                  onPressed: onOpenLeave,
+                  onPressed: isCompleted ? null : onOpenLeave,
                   icon: const Icon(Icons.event_busy_rounded, size: 16),
                   label: const Text(
                     'MC / leave',
@@ -1232,8 +1366,18 @@ class _ShiftCommandCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                   style: FilledButton.styleFrom(
-                    backgroundColor: p.redContainer.withValues(alpha: 0.72),
-                    foregroundColor: p.onRedContainer,
+                    backgroundColor: hasGreenShift
+                        ? Colors.white.withValues(alpha: 0.22)
+                        : p.redContainer.withValues(alpha: 0.72),
+                    foregroundColor: hasGreenShift
+                        ? Colors.white
+                        : p.onRedContainer,
+                    disabledBackgroundColor: Colors.white.withValues(
+                      alpha: 0.18,
+                    ),
+                    disabledForegroundColor: Colors.white.withValues(
+                      alpha: 0.72,
+                    ),
                     elevation: 0,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
@@ -1260,27 +1404,45 @@ class _ShiftCommandCard extends StatelessWidget {
 }
 
 class _ShiftStatusDot extends StatelessWidget {
-  const _ShiftStatusDot({required this.palette, required this.active});
+  const _ShiftStatusDot({
+    required this.palette,
+    required this.active,
+    this.completed = false,
+    this.onGreenGradient = false,
+  });
 
   final _DashboardPalette palette;
   final bool active;
+  final bool completed;
+  final bool onGreenGradient;
 
   @override
   Widget build(BuildContext context) {
-    final dotColor = active ? palette.green : palette.amber;
+    final dotColor = onGreenGradient
+        ? Colors.white
+        : (active || completed)
+        ? palette.green
+        : palette.amber;
     return Container(
       width: 22,
       height: 22,
       decoration: BoxDecoration(
-        color: dotColor.withValues(alpha: 0.18),
+        color: onGreenGradient
+            ? Colors.white.withValues(alpha: 0.22)
+            : dotColor.withValues(alpha: 0.18),
         shape: BoxShape.circle,
       ),
       alignment: Alignment.center,
-      child: Container(
-        width: 10,
-        height: 10,
-        decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
-      ),
+      child: completed
+          ? Icon(Icons.check_rounded, size: 14, color: dotColor)
+          : Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(
+                color: dotColor,
+                shape: BoxShape.circle,
+              ),
+            ),
     );
   }
 }
