@@ -1,9 +1,12 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../data/mobile_api.dart';
 import '../services/pdf_exporter.dart';
+import 'app_status_dialog.dart';
 import 'whatsapp_media_preview.dart';
 
 const _blue = Color(0xFF0058BC);
@@ -147,7 +150,19 @@ class _UniversityExportSheetState extends State<UniversityExportSheet> {
       });
     } catch (err) {
       if (!mounted) return;
-      setState(() => _error = 'Could not select logo: $err');
+      final msg = friendlyErrorMessage(
+        err,
+        fallback: 'Could not select that logo. Please try another image.',
+      );
+      setState(() => _error = msg);
+      unawaited(
+        showAppStatusDialog(
+          context,
+          tone: AppStatusTone.error,
+          title: 'Could not select logo',
+          message: msg,
+        ),
+      );
     }
   }
 
@@ -199,7 +214,6 @@ class _UniversityExportSheetState extends State<UniversityExportSheet> {
       }
 
       if (!mounted) return;
-      final messenger = ScaffoldMessenger.of(context);
       final rootNav = Navigator.of(context, rootNavigator: true);
       Navigator.pop(context, true);
 
@@ -214,18 +228,28 @@ class _UniversityExportSheetState extends State<UniversityExportSheet> {
           ),
         );
       } else {
-        messenger
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            const SnackBar(
-              content: Text('Logbook PDF exported.'),
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
+        unawaited(
+          showAppStatusDialog(
+            rootNav.context,
+            tone: AppStatusTone.success,
+            title: 'PDF Exported',
+            message: 'Logbook PDF exported.',
+            autoDismiss: true,
+          ),
+        );
       }
     } catch (err) {
       if (!mounted) return;
-      setState(() => _error = '$err');
+      final msg = friendlyErrorMessage(err, fallback: 'Could not export PDF.');
+      setState(() => _error = msg);
+      unawaited(
+        showAppStatusDialog(
+          context,
+          tone: AppStatusTone.error,
+          title: 'Export Failed',
+          message: msg,
+        ),
+      );
     } finally {
       if (mounted) setState(() => _submitting = false);
     }

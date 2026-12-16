@@ -260,20 +260,48 @@ class LogbookAiHelpTest extends TestCase
         $this->assertSame('gemini-fallback', $response->json('source'));
     }
 
-    public function test_conflicting_facts_request_a_clarifying_question(): void
+    public function test_ai_help_prompt_builds_directly_from_attachments_without_asking_questions_and_strips_today_openers(): void
     {
-        Http::fake([
-            '*' => Http::response([
-                'candidates' => [['content' => ['parts' => [['text' => 'Was the system completed or is it still in progress?']]]]],
-            ], 200),
-        ]);
+        $student = auth('student')->user();
+        $student->forceFill([
+            'company_name' => 'Petronas Digital Sdn Bhd',
+            'company_supervisor_name' => 'Encik Farid Hakim',
+        ])->save();
+
+        Http::fake(function ($request) {
+            $body = $request->data();
+            $prompt = $body['contents'][0]['parts'][0]['text'];
+            $instructions = $body['systemInstruction']['parts'][0]['text'];
+
+            $this->assertStringContainsString('NEVER ask clarifying questions', $instructions);
+            $this->assertStringContainsString('Avoid repetitive filler such as "today"', $instructions);
+            $this->assertStringContainsString('Workplace: Petronas Digital Sdn Bhd', $prompt);
+            $this->assertStringContainsString('Supervisor: Encik Farid Hakim', $prompt);
+
+            return Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => "1. Today, reviewed the portal architecture diagram.\n2. Today tested login validation.",
+                        ]],
+                    ],
+                ]],
+            ], 200);
+        });
 
         $response = $this->post('/student/logbook/ai-help', [
-            'description' => 'The system is completed, but it is still in progress.',
+            'description' => '',
+            'format' => 'numbered',
+            'use_file' => '1',
+            'attachments' => [
+                UploadedFile::fake()->image('architecture.png'),
+            ],
         ]);
 
         $response->assertOk();
-        $this->assertStringContainsString('?', $response->json('text'));
+        $text = (string) $response->json('text');
+        $this->assertSame("1. Reviewed the portal architecture diagram.\n2. Tested login validation.", $text);
+        $this->assertStringNotContainsString('?', $text);
     }
 
     public function test_ai_help_skips_unsupported_and_over_budget_files(): void

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:lottie/lottie.dart';
 
 import 'data/mobile_api.dart';
+import 'widgets/app_feedback_snackbar.dart';
 
 const _authBg = Color(0xFFF3F5FA);
 const _authInk = Color(0xFF141824);
@@ -566,7 +567,10 @@ class _MobileRegisterScreenState extends State<MobileRegisterScreen> {
       if (!mounted) return;
       setState(() {
         _loadingLecturers = false;
-        _lecturersError = '$error';
+        _lecturersError = friendlyErrorMessage(
+          error,
+          fallback: 'Could not load lecturers. Tap Retry.',
+        );
       });
     }
   }
@@ -2203,7 +2207,13 @@ class _ConnectionErrorScreen extends StatelessWidget {
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 8),
-              Text('$error', textAlign: TextAlign.center),
+              Text(
+                friendlyErrorMessage(
+                  error,
+                  fallback: 'Check your internet connection and try again.',
+                ),
+                textAlign: TextAlign.center,
+              ),
               const SizedBox(height: 16),
               FilledButton(onPressed: onRetry, child: const Text('Try again')),
               TextButton(

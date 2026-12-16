@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -204,7 +205,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       } else {
         setState(() => _refreshingMonth = false);
         _showRetrySnackBar(
-          'Could not refresh calendar: $error',
+          friendlyErrorMessage(error, fallback: 'Could not refresh calendar.'),
           () => _loadMonth(showLoading: false, syncNoteInput: syncNoteInput),
         );
       }
@@ -493,7 +494,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
       if (mounted) {
         showAppFeedbackSnackBar(
           context,
-          message: 'Could not select photos: $error',
+          message: friendlyErrorMessage(
+            error,
+            fallback: 'Could not select photos.',
+          ),
           tone: AppFeedbackTone.error,
         );
       }
@@ -538,8 +542,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 final rawUrl = (img['url'] as String).trim();
                 if (rawUrl.isNotEmpty) {
                   final parsed = Uri.tryParse(rawUrl);
-                  final resolved = (parsed != null && parsed.hasAuthority) ||
-                          baseUri == null
+                  final resolved =
+                      (parsed != null && parsed.hasAuthority) || baseUri == null
                       ? rawUrl
                       : baseUri.resolve(rawUrl).toString();
                   await ChatMediaCache.put(resolved, pendingBytes[i]);
@@ -550,20 +554,23 @@ class _CalendarScreenState extends State<CalendarScreen> {
         }
       }
       if (!mounted) return;
+      unawaited(
+        showAppStatusDialog(
+          context,
+          tone: AppStatusTone.success,
+          title: 'Note Saved',
+          message: 'Calendar note saved.',
+          autoDismiss: true,
+        ),
+      );
       await _loadMonth(showLoading: false, syncNoteInput: true);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text('Calendar note saved.'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
     } catch (error) {
       if (!mounted) return;
       _dataNotifier.value = previous;
-      _showRetrySnackBar('Could not save note: $error', _saveNote);
+      _showRetrySnackBar(
+        friendlyErrorMessage(error, fallback: 'Could not save note.'),
+        _saveNote,
+      );
     } finally {
       if (mounted) setState(() => _savingNote = false);
     }
@@ -626,7 +633,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       if (!mounted) return;
       if (previous != null) _dataNotifier.value = previous;
       _showRetrySnackBar(
-        'Could not delete images: $error',
+        friendlyErrorMessage(error, fallback: 'Could not delete images.'),
         () => _deleteSelectedImages(allImages),
       );
     } finally {
@@ -665,7 +672,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       if (!mounted) return;
       _dataNotifier.value = previous;
       _showRetrySnackBar(
-        'Could not delete image: $error',
+        friendlyErrorMessage(error, fallback: 'Could not delete image.'),
         () => _deleteSingleImage(item),
       );
     } finally {
@@ -704,7 +711,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
       if (!mounted) return;
       _dataNotifier.value = previous;
       _taskController.text = title;
-      _showRetrySnackBar('Could not add task: $error', _addTask);
+      _showRetrySnackBar(
+        friendlyErrorMessage(error, fallback: 'Could not add task.'),
+        _addTask,
+      );
     } finally {
       if (mounted) setState(() => _addingTask = false);
     }
@@ -760,10 +770,13 @@ class _CalendarScreenState extends State<CalendarScreen> {
     } catch (error) {
       if (!mounted) return;
       _dataNotifier.value = previous;
-      _showRetrySnackBar('Could not update task: $error', () {
-        _editTaskController.text = title;
-        _saveTaskEdit(id);
-      });
+      _showRetrySnackBar(
+        friendlyErrorMessage(error, fallback: 'Could not update task.'),
+        () {
+          _editTaskController.text = title;
+          _saveTaskEdit(id);
+        },
+      );
     } finally {
       if (mounted) setState(() => _updatingTask = false);
     }
@@ -799,7 +812,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       if (!mounted) return;
       _dataNotifier.value = previous;
       _showRetrySnackBar(
-        'Could not update task: $error',
+        friendlyErrorMessage(error, fallback: 'Could not update task.'),
         () => _toggleTask(id),
       );
     }
@@ -829,7 +842,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       if (!mounted) return;
       _dataNotifier.value = previous;
       _showRetrySnackBar(
-        'Could not delete task: $error',
+        friendlyErrorMessage(error, fallback: 'Could not delete task.'),
         () => _deleteTask(id),
       );
     }
@@ -900,7 +913,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
           ..addAll(previousPins);
       });
       _showRetrySnackBar(
-        'Could not update day pin: $error',
+        friendlyErrorMessage(error, fallback: 'Could not update day pin.'),
         () => _togglePin(dayKey, type, imageIndex: imageIndex),
       );
     }
@@ -924,7 +937,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
               const Icon(Icons.cloud_off_rounded, size: 36, color: _mute),
               const SizedBox(height: 10),
               Text(
-                'Could not load calendar data.\n$_error',
+                friendlyErrorMessage(
+                  _error!,
+                  fallback: 'Could not load calendar data.',
+                ),
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: _mute),
               ),
@@ -1033,122 +1049,197 @@ class _CalendarScreenState extends State<CalendarScreen> {
         final topInset = MediaQuery.paddingOf(context).top;
         return ColoredBox(
           color: _card,
-          child: CustomScrollView(
-            key: const PageStorageKey('calendar'),
-            slivers: [
-              SliverToBoxAdapter(
-                child: ColoredBox(
-                  color: _blue,
-                  child: Stack(
-                    children: [
-                      if (_refreshingMonth)
-                        Positioned(
-                          top: topInset,
-                          left: 0,
-                          right: 0,
-                          child: LinearProgressIndicator(
-                            minHeight: 2,
-                            backgroundColor: Colors.transparent,
-                            color: Colors.white.withValues(alpha: 0.7),
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+            child: CustomScrollView(
+              key: const PageStorageKey('calendar'),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              slivers: [
+                SliverToBoxAdapter(
+                  child: ColoredBox(
+                    color: _blue,
+                    child: Stack(
+                      children: [
+                        if (_refreshingMonth)
+                          Positioned(
+                            top: topInset,
+                            left: 0,
+                            right: 0,
+                            child: LinearProgressIndicator(
+                              minHeight: 2,
+                              backgroundColor: Colors.transparent,
+                              color: Colors.white.withValues(alpha: 0.7),
+                            ),
+                          ),
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            20,
+                            topInset + 20,
+                            20,
+                            16,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _CalendarHeroCard(
+                                monthLabel: _formatMonth(_month),
+                                entriesCount: '$entriesStat',
+                                presentCount: '$presentStat',
+                                tasksCount: '$tasksStat',
+                                profileInitial: widget.profileInitial,
+                                profilePhotoUrl: widget.profilePhotoUrl,
+                                api: widget.api,
+                                unreadCount: widget.unreadCount,
+                                onNotificationsTap: widget.onNotificationsTap,
+                                onProfileTap: widget.onProfileTap,
+                              ),
+                              const SizedBox(height: 16),
+                              _CalendarControlsRow(
+                                format: _format,
+                                onFormatChanged: _setFormat,
+                                onToday: _goToToday,
+                                onPrev: () => _stepCalendar(-1),
+                                onNext: () => _stepCalendar(1),
+                              ),
+                              const SizedBox(height: 16),
+                              AppleChoreographedItem(
+                                activationEpoch: widget.activationEpoch,
+                                order: 0,
+                                startOffset: const Offset(0, -14),
+                                startScale: 0.97,
+                                child: _InteractiveCalendarCard(
+                                  api: widget.api,
+                                  month: _month,
+                                  selectedDate: _selectedDate,
+                                  format: _format,
+                                  eventFilter: _eventFilter,
+                                  calendarDays: calendarDays,
+                                  pins: _pins,
+                                  stripController: _stripController,
+                                  slideDir: _slideDir,
+                                  activationEpoch: widget.activationEpoch,
+                                  onSelectDate: _selectDate,
+                                  onSwipeStep: _stepCalendar,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              Wrap(
+                                spacing: 4,
+                                runSpacing: 6,
+                                children: [
+                                  _CalendarFilterChip(
+                                    key: const ValueKey('calendar-filter-All'),
+                                    label: 'All',
+                                    selected: _eventFilter == 'All',
+                                    onTap: () =>
+                                        setState(() => _eventFilter = 'All'),
+                                    onBlueSurface: true,
+                                  ),
+                                  _CalendarFilterChip(
+                                    key: const ValueKey(
+                                      'calendar-filter-Logbook',
+                                    ),
+                                    label: 'Logbook',
+                                    dotColor: Colors.white,
+                                    selected: _eventFilter == 'Logbook',
+                                    onTap: () => setState(
+                                      () => _eventFilter = 'Logbook',
+                                    ),
+                                    onBlueSurface: true,
+                                  ),
+                                  _CalendarFilterChip(
+                                    key: const ValueKey(
+                                      'calendar-filter-Attendance',
+                                    ),
+                                    label: 'Attendance',
+                                    dotColor: _greenContainer,
+                                    selected: _eventFilter == 'Attendance',
+                                    onTap: () => setState(
+                                      () => _eventFilter = 'Attendance',
+                                    ),
+                                    onBlueSurface: true,
+                                  ),
+                                  _CalendarFilterChip(
+                                    key: const ValueKey(
+                                      'calendar-filter-Tasks',
+                                    ),
+                                    label: 'Tasks',
+                                    dotColor: _warningDot,
+                                    selected: _eventFilter == 'Tasks',
+                                    onTap: () =>
+                                        setState(() => _eventFilter = 'Tasks'),
+                                    onBlueSurface: true,
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
                         ),
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          20,
-                          topInset + 20,
-                          20,
-                          16,
+                      ],
+                    ),
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: Stack(
+                    children: [
+                      const Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: 36,
+                        child: ColoredBox(color: _blue),
+                      ),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+                        decoration: const BoxDecoration(
+                          color: _card,
+                          borderRadius: BorderRadius.vertical(
+                            top: Radius.circular(24),
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Color(0x240B1C30),
+                              blurRadius: 30,
+                              offset: Offset(0, -10),
+                            ),
+                          ],
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            _CalendarHeroCard(
-                              monthLabel: _formatMonth(_month),
-                              entriesCount: '$entriesStat',
-                              presentCount: '$presentStat',
-                              tasksCount: '$tasksStat',
-                              profileInitial: widget.profileInitial,
-                              profilePhotoUrl: widget.profilePhotoUrl,
-                              api: widget.api,
-                              unreadCount: widget.unreadCount,
-                              onNotificationsTap: widget.onNotificationsTap,
-                              onProfileTap: widget.onProfileTap,
-                            ),
-                            const SizedBox(height: 16),
-                            _CalendarControlsRow(
-                              format: _format,
-                              onFormatChanged: _setFormat,
-                              onToday: _goToToday,
-                              onPrev: () => _stepCalendar(-1),
-                              onNext: () => _stepCalendar(1),
-                            ),
-                            const SizedBox(height: 16),
-                            AppleChoreographedItem(
-                              activationEpoch: widget.activationEpoch,
-                              order: 0,
-                              startOffset: const Offset(0, -14),
-                              startScale: 0.97,
-                              child: _InteractiveCalendarCard(
-                                api: widget.api,
-                                month: _month,
-                                selectedDate: _selectedDate,
-                                format: _format,
-                                eventFilter: _eventFilter,
-                                calendarDays: calendarDays,
-                                pins: _pins,
-                                stripController: _stripController,
-                                slideDir: _slideDir,
-                                activationEpoch: widget.activationEpoch,
-                                onSelectDate: _selectDate,
-                                onSwipeStep: _stepCalendar,
+                            Center(
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => _setFormat(
+                                  _format == _CalendarFormat.week
+                                      ? _CalendarFormat.month
+                                      : _CalendarFormat.week,
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 24,
+                                    vertical: 4,
+                                  ),
+                                  child: Container(
+                                    width: 36,
+                                    height: 4,
+                                    decoration: BoxDecoration(
+                                      color: _line,
+                                      borderRadius: BorderRadius.circular(99),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
-                            const SizedBox(height: 16),
-                            Wrap(
-                              spacing: 4,
-                              runSpacing: 6,
-                              children: [
-                                _CalendarFilterChip(
-                                  key: const ValueKey('calendar-filter-All'),
-                                  label: 'All',
-                                  selected: _eventFilter == 'All',
-                                  onTap: () =>
-                                      setState(() => _eventFilter = 'All'),
-                                  onBlueSurface: true,
-                                ),
-                                _CalendarFilterChip(
-                                  key: const ValueKey(
-                                    'calendar-filter-Logbook',
-                                  ),
-                                  label: 'Logbook',
-                                  dotColor: Colors.white,
-                                  selected: _eventFilter == 'Logbook',
-                                  onTap: () =>
-                                      setState(() => _eventFilter = 'Logbook'),
-                                  onBlueSurface: true,
-                                ),
-                                _CalendarFilterChip(
-                                  key: const ValueKey(
-                                    'calendar-filter-Attendance',
-                                  ),
-                                  label: 'Attendance',
-                                  dotColor: _greenContainer,
-                                  selected: _eventFilter == 'Attendance',
-                                  onTap: () => setState(
-                                    () => _eventFilter = 'Attendance',
-                                  ),
-                                  onBlueSurface: true,
-                                ),
-                                _CalendarFilterChip(
-                                  key: const ValueKey('calendar-filter-Tasks'),
-                                  label: 'Tasks',
-                                  dotColor: _warningDot,
-                                  selected: _eventFilter == 'Tasks',
-                                  onTap: () =>
-                                      setState(() => _eventFilter = 'Tasks'),
-                                  onBlueSurface: true,
-                                ),
-                              ],
+                            const SizedBox(height: 14),
+                            AppleChoreographedItem(
+                              activationEpoch: widget.activationEpoch,
+                              order: 2,
+                              startOffset: const Offset(0, 20),
+                              startScale: 0.975,
+                              child: inspector,
                             ),
                           ],
                         ),
@@ -1156,80 +1247,13 @@ class _CalendarScreenState extends State<CalendarScreen> {
                     ],
                   ),
                 ),
-              ),
-              SliverToBoxAdapter(
-                child: Stack(
-                  children: [
-                    const Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      height: 36,
-                      child: ColoredBox(color: _blue),
-                    ),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-                      decoration: const BoxDecoration(
-                        color: _card,
-                        borderRadius: BorderRadius.vertical(
-                          top: Radius.circular(24),
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Color(0x240B1C30),
-                            blurRadius: 30,
-                            offset: Offset(0, -10),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Center(
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () => _setFormat(
-                                _format == _CalendarFormat.week
-                                    ? _CalendarFormat.month
-                                    : _CalendarFormat.week,
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 24,
-                                  vertical: 4,
-                                ),
-                                child: Container(
-                                  width: 36,
-                                  height: 4,
-                                  decoration: BoxDecoration(
-                                    color: _line,
-                                    borderRadius: BorderRadius.circular(99),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          AppleChoreographedItem(
-                            activationEpoch: widget.activationEpoch,
-                            order: 2,
-                            startOffset: const Offset(0, 20),
-                            startScale: 0.975,
-                            child: inspector,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: MediaQuery.paddingOf(context).bottom + 112,
+                  ),
                 ),
-              ),
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height: MediaQuery.paddingOf(context).bottom + 112,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },
@@ -2261,8 +2285,9 @@ class _SelectedDayInspectorCard extends StatelessWidget {
             .where((item) => item['kind'] == 'note')
             .toList()
           ..sort(
-            (a, b) => (a['start'] as String? ?? '')
-                .compareTo(b['start'] as String? ?? ''),
+            (a, b) => (a['start'] as String? ?? '').compareTo(
+              b['start'] as String? ?? '',
+            ),
           );
 
     return Column(
@@ -2370,10 +2395,7 @@ class _SelectedDayInspectorCard extends StatelessWidget {
             stripNotes: stripNotes,
           ),
           const SizedBox(height: 20),
-          _buildTasksSection(
-            tasks: tasks,
-            isTaskPinned: isTaskPinned,
-          ),
+          _buildTasksSection(tasks: tasks, isTaskPinned: isTaskPinned),
         ],
       ],
     );
@@ -3311,16 +3333,33 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
   List<JsonMap> _optimisticItems = [];
   bool _composerOpen = false;
   bool _saving = false;
-  bool _uploadingImage = false;
   int? _editingId;
   int? _selectedImageId;
+  XFile? _pendingImageFile;
+  Uint8List? _pendingImageBytes;
   String _kind = 'note';
-  TimeOfDay _start = const TimeOfDay(hour: 9, minute: 0);
-  TimeOfDay _end = const TimeOfDay(hour: 10, minute: 30);
+  late TimeOfDay _start;
+  late TimeOfDay _end;
+
+  (TimeOfDay, TimeOfDay) _defaultTimeWindow() {
+    final now = TimeOfDay.now();
+    final startMins = now.hour * 60 + now.minute;
+    if (startMins >= 23 * 60 + 59) {
+      return (
+        const TimeOfDay(hour: 22, minute: 59),
+        const TimeOfDay(hour: 23, minute: 59),
+      );
+    }
+    final endMins = (startMins + 60).clamp(startMins + 1, 23 * 60 + 59);
+    return (now, TimeOfDay(hour: endMins ~/ 60, minute: endMins % 60));
+  }
 
   @override
   void initState() {
     super.initState();
+    final (start, end) = _defaultTimeWindow();
+    _start = start;
+    _end = end;
     _syncItemsFromWidget();
   }
 
@@ -3390,11 +3429,13 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
   }
 
   bool _overlaps(JsonMap item, int index, List<JsonMap> items) {
+    if ((item['kind'] as String? ?? 'note') != 'task') return false;
     final start = _minutes(item['start'] as String?);
     final end = _minutes(item['end'] as String?);
     for (var otherIndex = 0; otherIndex < items.length; otherIndex++) {
       if (otherIndex == index) continue;
       final other = items[otherIndex];
+      if ((other['kind'] as String? ?? 'note') != 'task') continue;
       final otherStart = _minutes(other['start'] as String?);
       final otherEnd = _minutes(other['end'] as String?);
       if (start < otherEnd && otherStart < end) return true;
@@ -3407,9 +3448,12 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
     _bodyController.clear();
     _editingId = null;
     _selectedImageId = null;
+    _pendingImageFile = null;
+    _pendingImageBytes = null;
     _kind = 'note';
-    _start = const TimeOfDay(hour: 9, minute: 0);
-    _end = const TimeOfDay(hour: 10, minute: 30);
+    final (start, end) = _defaultTimeWindow();
+    _start = start;
+    _end = end;
   }
 
   void _openComposer() {
@@ -3429,11 +3473,13 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
       _start = _parseTime(item['start'], _start);
       _end = _parseTime(item['end'], _end);
       _selectedImageId = image is Map ? (image['id'] as num?)?.toInt() : null;
+      _pendingImageFile = null;
+      _pendingImageBytes = null;
       _composerOpen = true;
     });
   }
 
-  Future<void> _uploadNewImage(ImageSource source) async {
+  Future<void> _selectLocalImage(ImageSource source) async {
     try {
       final picked = await ImagePicker().pickImage(
         source: source,
@@ -3450,56 +3496,27 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
         );
         return;
       }
-      setState(() => _uploadingImage = true);
-      final response = await widget.api.saveCalendarNote(
-        date: _dateKey(widget.date),
-        body: widget.noteBody,
-        images: [picked],
-      );
-      int? uploadedId;
-      final note = response['note'];
-      if (note is Map && note['images'] is List) {
-        final rawImages = note['images'] as List;
-        if (rawImages.isNotEmpty && rawImages.last is Map) {
-          final lastImg = rawImages.last as Map;
-          uploadedId = (lastImg['id'] as num?)?.toInt();
-          final rawUrl = (lastImg['url'] as String? ?? '').trim();
-          if (rawUrl.isNotEmpty) {
-            final parsed = Uri.tryParse(rawUrl);
-            final baseUri = Uri.tryParse(widget.api.serverUrl);
-            final resolved = (parsed != null && parsed.hasAuthority) ||
-                    baseUri == null
-                ? rawUrl
-                : baseUri.resolve(rawUrl).toString();
-            await ChatMediaCache.put(resolved, bytes);
-          }
-        }
-      }
-      await widget.onReload();
-      if (!mounted) return;
       setState(() {
-        _uploadingImage = false;
-        if (uploadedId != null) {
-          _selectedImageId = uploadedId;
-        } else {
-          final refreshed = widget.images.where((img) => img.id != null).toList();
-          if (refreshed.isNotEmpty) _selectedImageId = refreshed.last.id;
-        }
+        _pendingImageFile = picked;
+        _pendingImageBytes = bytes;
+        _selectedImageId = null;
       });
     } catch (error) {
       if (!mounted) return;
-      setState(() => _uploadingImage = false);
       showAppFeedbackSnackBar(
         context,
-        message: 'Could not upload image: $error',
+        message: friendlyErrorMessage(
+          error,
+          fallback: 'Could not read selected image.',
+        ),
         tone: AppFeedbackTone.error,
       );
     }
   }
 
   Future<void> _pickImage() async {
-    final available = widget.images.where((image) => image.id != null).toList();
-    final action = await showModalBottomSheet<({String kind, int? imageId})>(
+    final hasAttached = _pendingImageBytes != null || _selectedImageId != null;
+    final action = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(
@@ -3511,51 +3528,35 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
               key: const Key('calendar-schedule-pick-gallery'),
               leading: const Icon(Icons.photo_library_outlined, color: _blue),
               title: const Text('Choose from photos'),
-              onTap: () => Navigator.pop(context, (kind: 'gallery', imageId: null)),
+              onTap: () => Navigator.pop(context, 'gallery'),
             ),
             ListTile(
               key: const Key('calendar-schedule-pick-camera'),
               leading: const Icon(Icons.photo_camera_outlined, color: _blue),
               title: const Text('Take photo'),
-              onTap: () => Navigator.pop(context, (kind: 'camera', imageId: null)),
+              onTap: () => Navigator.pop(context, 'camera'),
             ),
-            if (_selectedImageId != null)
+            if (hasAttached)
               ListTile(
                 leading: const Icon(Icons.hide_image_outlined),
                 title: const Text('Remove image'),
-                onTap: () => Navigator.pop(context, (kind: 'remove', imageId: 0)),
-              ),
-            for (final image in available)
-              ListTile(
-                leading: SizedBox(
-                  width: 44,
-                  height: 44,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: _CalImageRenderer(
-                      api: widget.api,
-                      image: image,
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                ),
-                title: Text(image.name, maxLines: 1),
-                onTap: () =>
-                    Navigator.pop(context, (kind: 'select', imageId: image.id)),
+                onTap: () => Navigator.pop(context, 'remove'),
               ),
           ],
         ),
       ),
     );
     if (action == null || !mounted) return;
-    if (action.kind == 'gallery') {
-      await _uploadNewImage(ImageSource.gallery);
-    } else if (action.kind == 'camera') {
-      await _uploadNewImage(ImageSource.camera);
-    } else if (action.kind == 'remove') {
-      setState(() => _selectedImageId = null);
-    } else if (action.kind == 'select' && action.imageId != null) {
-      setState(() => _selectedImageId = action.imageId);
+    if (action == 'gallery') {
+      await _selectLocalImage(ImageSource.gallery);
+    } else if (action == 'camera') {
+      await _selectLocalImage(ImageSource.camera);
+    } else if (action == 'remove') {
+      setState(() {
+        _pendingImageFile = null;
+        _pendingImageBytes = null;
+        _selectedImageId = null;
+      });
     }
   }
 
@@ -3573,6 +3574,15 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
     setState(() {
       if (isStart) {
         _start = picked;
+        final startMins = _start.hour * 60 + _start.minute;
+        final endMins = _end.hour * 60 + _end.minute;
+        if (endMins <= startMins) {
+          final nextEnd = (startMins + 60).clamp(
+            (startMins + 1).clamp(0, 23 * 60 + 59),
+            23 * 60 + 59,
+          );
+          _end = TimeOfDay(hour: nextEnd ~/ 60, minute: nextEnd % 60);
+        }
       } else {
         _end = picked;
       }
@@ -3581,29 +3591,39 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
 
   void _showTimelineRetry(String message, VoidCallback onRetry) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          behavior: SnackBarBehavior.floating,
-          action: SnackBarAction(label: 'Retry', onPressed: onRetry),
-        ),
-      );
+    unawaited(
+      showAppStatusDialog(
+        context,
+        tone: AppStatusTone.error,
+        title: 'Could not save',
+        message: sanitizeErrorText(message),
+        onRetry: onRetry,
+      ),
+    );
   }
 
   Future<void> _save() async {
     final title = _titleController.text.trim();
     if (_saving) return;
     if (title.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a title for this schedule item.')),
+      unawaited(
+        showAppStatusDialog(
+          context,
+          tone: AppStatusTone.error,
+          title: 'Check details',
+          message: 'Enter a title for this schedule item.',
+        ),
       );
       return;
     }
     if (_end.hour * 60 + _end.minute <= _start.hour * 60 + _start.minute) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('End time must be after start time.')),
+      unawaited(
+        showAppStatusDialog(
+          context,
+          tone: AppStatusTone.error,
+          title: 'Check details',
+          message: 'End time must be after start time.',
+        ),
       );
       return;
     }
@@ -3613,7 +3633,9 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
     final body = _bodyController.text.trim();
     final startTime = _formatTime(_start);
     final endTime = _formatTime(_end);
-    final imageId = _selectedImageId;
+    int? imageId = _selectedImageId;
+    final pendingFile = _pendingImageFile;
+    final pendingBytes = _pendingImageBytes;
     final editingId = _editingId;
 
     final previousItems = _optimisticItems
@@ -3666,6 +3688,32 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
     });
 
     try {
+      if (pendingFile != null && pendingBytes != null) {
+        final uploadRes = await widget.api.saveCalendarNote(
+          date: date,
+          body: widget.noteBody,
+          images: [pendingFile],
+        );
+        final note = uploadRes['note'];
+        if (note is Map && note['images'] is List) {
+          final rawImages = note['images'] as List;
+          if (rawImages.isNotEmpty && rawImages.last is Map) {
+            final lastImg = rawImages.last as Map;
+            imageId = (lastImg['id'] as num?)?.toInt();
+            final rawUrl = (lastImg['url'] as String? ?? '').trim();
+            if (rawUrl.isNotEmpty) {
+              final parsed = Uri.tryParse(rawUrl);
+              final baseUri = Uri.tryParse(widget.api.serverUrl);
+              final resolved =
+                  (parsed != null && parsed.hasAuthority) || baseUri == null
+                  ? rawUrl
+                  : baseUri.resolve(rawUrl).toString();
+              await ChatMediaCache.put(resolved, pendingBytes);
+            }
+          }
+        }
+      }
+      if (!mounted) return;
       if (editingId == null) {
         await widget.api.createCalendarScheduleItem(
           date: date,
@@ -3690,20 +3738,34 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
       }
       if (!mounted) return;
       if (kind == 'task') widget.onTasksChanged?.call();
+      unawaited(
+        showAppStatusDialog(
+          context,
+          tone: AppStatusTone.success,
+          title: 'Saved',
+          message: 'Schedule item saved.',
+          autoDismiss: true,
+        ),
+      );
       await widget.onReload();
     } catch (error) {
       if (!mounted) return;
       setState(() => _optimisticItems = previousItems);
-      _showTimelineRetry('Could not save schedule item: $error', () {
-        _kind = kind;
-        _titleController.text = title;
-        _bodyController.text = body;
-        _start = _parseTime(startTime, _start);
-        _end = _parseTime(endTime, _end);
-        _selectedImageId = imageId;
-        _editingId = editingId;
-        _save();
-      });
+      _showTimelineRetry(
+        friendlyErrorMessage(error, fallback: 'Could not save schedule item.'),
+        () {
+          _kind = kind;
+          _titleController.text = title;
+          _bodyController.text = body;
+          _start = _parseTime(startTime, _start);
+          _end = _parseTime(endTime, _end);
+          _selectedImageId = imageId;
+          _pendingImageFile = pendingFile;
+          _pendingImageBytes = pendingBytes;
+          _editingId = editingId;
+          _save();
+        },
+      );
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -3727,7 +3789,10 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
       if (!mounted) return;
       setState(() => _optimisticItems = previousItems);
       _showTimelineRetry(
-        'Could not remove schedule item: $error',
+        friendlyErrorMessage(
+          error,
+          fallback: 'Could not remove schedule item.',
+        ),
         () => _delete(item),
       );
     }
@@ -3757,7 +3822,10 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
       if (!mounted) return;
       setState(() => _optimisticItems = previousItems);
       _showTimelineRetry(
-        'Could not update scheduled task: $error',
+        friendlyErrorMessage(
+          error,
+          fallback: 'Could not update scheduled task.',
+        ),
         () => _toggleTask(item),
       );
     }
@@ -3766,107 +3834,112 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
   @override
   Widget build(BuildContext context) {
     final items = _sortedItems;
-    return Column(
-      key: const ValueKey('calendar-daily-schedule'),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text.rich(
-                TextSpan(
-                  text: 'Daily schedule ',
-                  style: const TextStyle(
-                    color: _ink,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  children: [
-                    TextSpan(
-                      text:
-                          '${items.length} ${items.length == 1 ? 'item' : 'items'}',
-                      style: const TextStyle(
-                        color: _mute,
-                        fontWeight: FontWeight.w400,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
+    return GestureDetector(
+      key: const Key('calendar-schedule-dismiss-area'),
+      behavior: HitTestBehavior.translucent,
+      onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+      child: Column(
+        key: const ValueKey('calendar-daily-schedule'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    text: 'Daily schedule ',
+                    style: const TextStyle(
+                      color: _ink,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
                     ),
-                  ],
-                ),
-              ),
-            ),
-            FilledButton.icon(
-              key: const Key('calendar-schedule-add'),
-              onPressed: _openComposer,
-              icon: const Icon(Icons.add_rounded, size: 15),
-              label: const Text(
-                'Add',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-              ),
-              style: FilledButton.styleFrom(
-                backgroundColor: _blue,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: const StadiumBorder(),
-              ),
-            ),
-          ],
-        ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 320),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          child: _composerOpen
-              ? Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: _buildComposer(),
-                )
-              : const SizedBox.shrink(),
-        ),
-        const SizedBox(height: 12),
-        if (items.isEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: _surfaceLow.withValues(alpha: 0.65),
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: _line.withValues(alpha: 0.40)),
-            ),
-            child: Column(
-              children: [
-                Icon(
-                  Icons.event_note_rounded,
-                  color: _blue.withValues(alpha: 0.7),
-                  size: 26,
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Nothing scheduled',
-                  style: TextStyle(
-                    color: _ink,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
+                    children: [
+                      TextSpan(
+                        text:
+                            '${items.length} ${items.length == 1 ? 'item' : 'items'}',
+                        style: const TextStyle(
+                          color: _mute,
+                          fontWeight: FontWeight.w400,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Add a note or task with a time to plan this day.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: _mute, fontSize: 12),
+              ),
+              FilledButton.icon(
+                key: const Key('calendar-schedule-add'),
+                onPressed: _openComposer,
+                icon: const Icon(Icons.add_rounded, size: 15),
+                label: const Text(
+                  'Add',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                 ),
-              ],
-            ),
-          )
-        else
-          for (var index = 0; index < items.length; index++)
-            _buildTimelineItem(items[index], index, items),
-      ],
+                style: FilledButton.styleFrom(
+                  backgroundColor: _blue,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: const StadiumBorder(),
+                ),
+              ),
+            ],
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 320),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: _composerOpen
+                ? Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: _buildComposer(),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          const SizedBox(height: 12),
+          if (items.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: _surfaceLow.withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: _line.withValues(alpha: 0.40)),
+              ),
+              child: Column(
+                children: [
+                  Icon(
+                    Icons.event_note_rounded,
+                    color: _blue.withValues(alpha: 0.7),
+                    size: 26,
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Nothing scheduled',
+                    style: TextStyle(
+                      color: _ink,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Add a note or task with a time to plan this day.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: _mute, fontSize: 12),
+                  ),
+                ],
+              ),
+            )
+          else
+            for (var index = 0; index < items.length; index++)
+              _buildTimelineItem(items[index], index, items),
+        ],
+      ),
     );
   }
 
@@ -4310,11 +4383,90 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
             ),
           ),
           const SizedBox(height: 10),
+          if (_pendingImageBytes != null || attachedImage.isNotEmpty) ...[
+            SizedBox(
+              key: const Key('calendar-schedule-image-preview'),
+              width: 96,
+              height: 96,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: _pendingImageBytes != null
+                        ? Image.memory(
+                            _pendingImageBytes!,
+                            fit: BoxFit.cover,
+                            alignment: Alignment.topCenter,
+                          )
+                        : _CalImageRenderer(
+                            api: widget.api,
+                            image: attachedImage.first,
+                            fit: BoxFit.cover,
+                            alignment: Alignment.topCenter,
+                          ),
+                  ),
+                  if (_pendingImageBytes != null)
+                    Positioned(
+                      top: 6,
+                      left: 6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _blue,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Text(
+                          'Pending',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  Positioned(
+                    top: 5,
+                    right: 5,
+                    child: Material(
+                      color: Colors.black.withValues(alpha: 0.55),
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        key: const Key('calendar-schedule-remove-image'),
+                        onTap: _saving
+                            ? null
+                            : () => setState(() {
+                                _pendingImageFile = null;
+                                _pendingImageBytes = null;
+                                _selectedImageId = null;
+                              }),
+                        customBorder: const CircleBorder(),
+                        child: const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: Icon(
+                            Icons.close_rounded,
+                            size: 13,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
           Row(
             children: [
               FilledButton.tonalIcon(
                 key: const Key('calendar-schedule-image'),
-                onPressed: (_saving || _uploadingImage) ? null : _pickImage,
+                onPressed: _saving ? null : _pickImage,
                 style: FilledButton.styleFrom(
                   backgroundColor: Colors.white,
                   foregroundColor: _blue,
@@ -4325,40 +4477,13 @@ class _CalendarTimelineSectionState extends State<_CalendarTimelineSection> {
                   minimumSize: Size.zero,
                   shape: const StadiumBorder(),
                 ),
-                icon: _uploadingImage
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: _blue,
-                        ),
-                      )
-                    : const Icon(Icons.add_photo_alternate_outlined, size: 16),
-                label: Text(
-                  _uploadingImage ? 'Uploading…' : 'Image',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
+                icon: const Icon(Icons.add_photo_alternate_outlined, size: 16),
+                label: const Text(
+                  'Image',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                 ),
               ),
-              if (attachedImage.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Chip(
-                    label: Text(
-                      attachedImage.first.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    onDeleted: _saving
-                        ? null
-                        : () => setState(() => _selectedImageId = null),
-                  ),
-                ),
-              ] else
-                const Spacer(),
+              const Spacer(),
               FilledButton(
                 key: const Key('calendar-schedule-save'),
                 onPressed: _saving ? null : _save,
@@ -4539,13 +4664,16 @@ class _CalImageRendererState extends State<_CalImageRenderer> {
       _bytes = null;
       _failed = false;
       final token = ++_loadToken;
-      image.localFile!.readAsBytes().then((data) {
-        if (!mounted || token != _loadToken) return;
-        setState(() => _bytes = data);
-      }).catchError((_) {
-        if (!mounted || token != _loadToken) return;
-        setState(() => _failed = true);
-      });
+      image.localFile!
+          .readAsBytes()
+          .then((data) {
+            if (!mounted || token != _loadToken) return;
+            setState(() => _bytes = data);
+          })
+          .catchError((_) {
+            if (!mounted || token != _loadToken) return;
+            setState(() => _failed = true);
+          });
       return;
     }
     final resolved = _resolvedUrl(image.url ?? '');
@@ -4563,7 +4691,9 @@ class _CalImageRendererState extends State<_CalImageRenderer> {
     _bytes = null;
     _failed = false;
     final token = ++_loadToken;
-    ChatMediaCache.getOrFetch(resolved, widget.api.attachmentBytes).then((data) {
+    ChatMediaCache.getOrFetch(resolved, widget.api.attachmentBytes).then((
+      data,
+    ) {
       if (!mounted || token != _loadToken) return;
       setState(() {
         if (data != null && data.isNotEmpty) {

@@ -94,11 +94,11 @@ class LogbookController extends Controller
 
         $result = $gemini->draft([
             'role' => $role,
-            'company' => optional($student->supervisor)->company_name,
+            'company' => trim((string) ($student->company_name ?: optional($student->supervisor)->company_name)),
             'department' => $student->department,
             'programme' => $student->course,
             'industry' => optional($student->supervisor)->position,
-            'supervisor' => optional($student->supervisor)->name,
+            'supervisor' => trim((string) ($student->company_supervisor_name ?: optional($student->supervisor)->name)),
             'university' => optional($student->university)->name,
             'organization_address' => $student->organization_address,
             'about' => trim((string) ($data['background'] ?? '')),

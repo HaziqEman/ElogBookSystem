@@ -10,6 +10,7 @@ import 'package:xml/xml.dart';
 
 import 'data/mobile_api.dart';
 import 'models/logbook_entry.dart';
+import 'widgets/app_feedback_snackbar.dart';
 
 class LogbookAttachmentViewer extends StatefulWidget {
   const LogbookAttachmentViewer({
@@ -149,13 +150,16 @@ class _LogbookAttachmentViewerState extends State<LogbookAttachmentViewer> {
           ],
         ),
       );
-    } on FormatException catch (error) {
-      return _AttachmentMessage(
-        message: 'Could not read this Word document: ${error.message}',
+    } on FormatException catch (_) {
+      return const _AttachmentMessage(
+        message: 'Could not read this Word document.',
       );
     } catch (error) {
       return _AttachmentMessage(
-        message: 'Could not read this Word document: $error',
+        message: friendlyErrorMessage(
+          error,
+          fallback: 'Could not read this Word document.',
+        ),
       );
     }
   }

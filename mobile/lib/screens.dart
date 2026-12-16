@@ -15,7 +15,6 @@ import 'models/logbook_plan.dart';
 import 'dashboard_skeleton_loader.dart';
 import 'services/chat_media_cache.dart';
 import 'widgets/app_feedback_snackbar.dart';
-import 'widgets/apple_motion.dart';
 import 'widgets/apple_physics.dart';
 import 'widgets/student_avatar.dart';
 import 'widgets/whatsapp_media_preview.dart';
@@ -82,9 +81,6 @@ class _MessagesScreenState extends State<MessagesScreen>
   final ValueNotifier<bool> _showJumpToLatest = ValueNotifier<bool>(false);
   bool _pinnedToBottom = true;
   bool _userDragging = false;
-  bool _wasKeyboardOpen = false;
-  double? _lastViewportExtent;
-  Timer? _keyboardScrollTimer;
   Timer? _pollTimer;
   bool _polling = false;
   bool _appVisible = true;
@@ -103,7 +99,6 @@ class _MessagesScreenState extends State<MessagesScreen>
   @override
   void dispose() {
     _pollTimer?.cancel();
-    _keyboardScrollTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _messageFocusNode.removeListener(_onMessageFocusChanged);
     _messageScrollController.removeListener(_onMessageScroll);
@@ -153,13 +148,8 @@ class _MessagesScreenState extends State<MessagesScreen>
   }
 
   void _onMessageFocusChanged() {
-    if (_messageFocusNode.hasFocus) {
-      if (_attachmentTrayOpen) {
-        setState(() => _attachmentTrayOpen = false);
-      }
-      if (_pinnedToBottom && !_userDragging) {
-        _keepMessagesAtBottom();
-      }
+    if (_messageFocusNode.hasFocus && _attachmentTrayOpen) {
+      setState(() => _attachmentTrayOpen = false);
     }
   }
 
@@ -181,17 +171,6 @@ class _MessagesScreenState extends State<MessagesScreen>
     } else if (widget.activationEpoch != oldWidget.activationEpoch &&
         widget.isActive) {
       unawaited(_pollActiveConversation(forceJumpToBottom: _pinnedToBottom));
-    }
-    if (widget.headerCollapsed != oldWidget.headerCollapsed &&
-        _pinnedToBottom &&
-        !_userDragging) {
-      _keepMessagesAtBottom();
-      _keyboardScrollTimer?.cancel();
-      _keyboardScrollTimer = Timer(const Duration(milliseconds: 210), () {
-        if (mounted && _pinnedToBottom && !_userDragging) {
-          _keepMessagesAtBottom();
-        }
-      });
     }
   }
 
@@ -299,7 +278,10 @@ class _MessagesScreenState extends State<MessagesScreen>
         if (mounted) {
           showAppFeedbackSnackBar(
             context,
-            message: 'Messages could not be marked read: $error',
+            message: friendlyErrorMessage(
+              error,
+              fallback: 'Could not update read status.',
+            ),
             tone: AppFeedbackTone.error,
           );
         }
@@ -420,12 +402,6 @@ class _MessagesScreenState extends State<MessagesScreen>
           .where((m) => m.serverId == null || !existingIds.contains(m.serverId))
           .toList();
 
-      final hasClients = _messageScrollController.hasClients;
-      final oldOffset = hasClients ? _messageScrollController.offset : 0.0;
-      final oldMaxExtent = hasClients
-          ? _messageScrollController.position.maxScrollExtent
-          : 0.0;
-
       final updatedMessages = [...uniqueOlder, ..._messages];
       _conversationCache[contact] = (
         id: conversationId!,
@@ -438,19 +414,6 @@ class _MessagesScreenState extends State<MessagesScreen>
         _hasMoreOlder = hasMore;
         _loadingOlder = false;
       });
-
-      if (hasClients && uniqueOlder.isNotEmpty) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || !_messageScrollController.hasClients) return;
-          final pos = _messageScrollController.position;
-          final delta = pos.maxScrollExtent - oldMaxExtent;
-          if (delta > 0) {
-            _messageScrollController.jumpTo(
-              (oldOffset + delta).clamp(0.0, pos.maxScrollExtent).toDouble(),
-            );
-          }
-        });
-      }
     } catch (_) {
       if (mounted && _activeContact == contact) {
         setState(() => _loadingOlder = false);
@@ -727,7 +690,10 @@ class _MessagesScreenState extends State<MessagesScreen>
       if (!mounted) return;
       showAppFeedbackSnackBar(
         context,
-        message: 'Message saved on this device: $error',
+        message: friendlyErrorMessage(
+          error,
+          fallback: 'Saved on this device. Will retry shortly.',
+        ),
         tone: AppFeedbackTone.warning,
       );
     }
@@ -738,68 +704,39 @@ class _MessagesScreenState extends State<MessagesScreen>
     _showJumpToLatest.value = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_messageScrollController.hasClients) return;
-      final target = _messageScrollController.position.maxScrollExtent;
-      _messageScrollController.jumpTo(target);
-      // Verify once more after sliver/image heights settle on first layout.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted ||
-            !_pinnedToBottom ||
-            _userDragging ||
-            !_messageScrollController.hasClients) {
-          return;
-        }
-        final pos = _messageScrollController.position;
-        if (pos.maxScrollExtent - pos.pixels > 2) {
-          _messageScrollController.jumpTo(pos.maxScrollExtent);
-        }
-      });
+      if (_messageScrollController.offset > 1) {
+        _messageScrollController.jumpTo(0.0);
+      }
     });
   }
 
   void _scrollMessagesToBottom() {
     _pinnedToBottom = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_messageScrollController.hasClients) return;
-      _messageScrollController.animateTo(
-        _messageScrollController.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 260),
-        curve: Curves.easeOutCubic,
-      );
-    });
-  }
-
-  void _keepMessagesAtBottom({bool animate = false}) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _userDragging || !_messageScrollController.hasClients) {
-        return;
-      }
-      final target = _messageScrollController.position.maxScrollExtent;
-      if (animate) {
+      if (!mounted || !_messageScrollController.hasClients) return;
+      if (_messageScrollController.offset > 1) {
         _messageScrollController.animateTo(
-          target,
-          duration: const Duration(milliseconds: 220),
+          0.0,
+          duration: const Duration(milliseconds: 200),
           curve: Curves.easeOutCubic,
         );
-      } else {
-        _messageScrollController.jumpTo(target);
       }
-      _showJumpToLatest.value = false;
     });
   }
 
   void _onMessageScroll() {
     if (!_messageScrollController.hasClients) return;
-    final distance =
-        _messageScrollController.position.maxScrollExtent -
-        _messageScrollController.offset;
+    final pos = _messageScrollController.position;
     if (!_userDragging) {
-      _pinnedToBottom = distance <= 16;
+      _pinnedToBottom = pos.pixels <= 16;
     }
-    final show = !_pinnedToBottom && distance > 90;
+    final show = !_pinnedToBottom && pos.pixels > 90;
     if (show != _showJumpToLatest.value) {
       _showJumpToLatest.value = show;
     }
-    if (_messageScrollController.offset <= 220 &&
+    if (pos.maxScrollExtent > 0 &&
+        pos.pixels > 0 &&
+        (pos.maxScrollExtent - pos.pixels) <= 260 &&
         _hasMoreOlder &&
         !_loadingOlder &&
         !_loading) {
@@ -811,15 +748,14 @@ class _MessagesScreenState extends State<MessagesScreen>
     if (!_messageScrollController.hasClients) return;
     _pinnedToBottom = true;
     _showJumpToLatest.value = false;
-    final target = _messageScrollController.position.maxScrollExtent;
     if (animate) {
       _messageScrollController.animateTo(
-        target,
-        duration: const Duration(milliseconds: 300),
+        0.0,
+        duration: const Duration(milliseconds: 220),
         curve: Curves.easeOutCubic,
       );
     } else {
-      _messageScrollController.jumpTo(target);
+      _messageScrollController.jumpTo(0.0);
     }
   }
 
@@ -1052,7 +988,10 @@ class _MessagesScreenState extends State<MessagesScreen>
           });
           showAppFeedbackSnackBar(
             context,
-            message: 'Could not send ${entry.item.name}: $error',
+            message: friendlyErrorMessage(
+              error,
+              fallback: 'Could not send ${entry.item.name}.',
+            ),
             tone: AppFeedbackTone.error,
           );
         }
@@ -1073,7 +1012,10 @@ class _MessagesScreenState extends State<MessagesScreen>
       if (!mounted) return;
       showAppFeedbackSnackBar(
         context,
-        message: 'Could not pick photos: $error',
+        message: friendlyErrorMessage(
+          error,
+          fallback: 'Could not pick photos.',
+        ),
         tone: AppFeedbackTone.error,
       );
     }
@@ -1089,7 +1031,10 @@ class _MessagesScreenState extends State<MessagesScreen>
       if (!mounted) return;
       showAppFeedbackSnackBar(
         context,
-        message: 'Could not open camera: $error',
+        message: friendlyErrorMessage(
+          error,
+          fallback: 'Could not open camera.',
+        ),
         tone: AppFeedbackTone.error,
       );
     }
@@ -1105,7 +1050,10 @@ class _MessagesScreenState extends State<MessagesScreen>
       if (!mounted) return;
       showAppFeedbackSnackBar(
         context,
-        message: 'Could not select document: $error',
+        message: friendlyErrorMessage(
+          error,
+          fallback: 'Could not select document.',
+        ),
         tone: AppFeedbackTone.error,
       );
     }
@@ -1218,7 +1166,10 @@ class _MessagesScreenState extends State<MessagesScreen>
       });
       showAppFeedbackSnackBar(
         context,
-        message: 'Message saved on this device; will retry: $error',
+        message: friendlyErrorMessage(
+          error,
+          fallback: 'Message saved on this device. Will retry.',
+        ),
         tone: AppFeedbackTone.warning,
       );
     }
@@ -1229,12 +1180,6 @@ class _MessagesScreenState extends State<MessagesScreen>
     final groupedRenderItems = _groupedRenderItems();
     final keyboardOpen =
         widget.headerCollapsed || MediaQuery.viewInsetsOf(context).bottom > 0;
-    if (keyboardOpen != _wasKeyboardOpen) {
-      _wasKeyboardOpen = keyboardOpen;
-      if (_pinnedToBottom && !_userDragging) {
-        _keepMessagesAtBottom();
-      }
-    }
     return Column(
       key: const PageStorageKey('messages'),
       children: [
@@ -1261,17 +1206,12 @@ class _MessagesScreenState extends State<MessagesScreen>
           ),
         ),
         Expanded(
-          child: AppleChoreographedItem(
-            activationEpoch: widget.activationEpoch,
-            order: 0,
-            startOffset: const Offset(0, 12),
-            startScale: 0.985,
-            child: GestureDetector(
-              key: const Key('messages-dismiss-area'),
-              behavior: HitTestBehavior.translucent,
-              onTap: _dismissKeyboard,
-              child: Stack(
-                children: [
+          child: GestureDetector(
+            key: const Key('messages-dismiss-area'),
+            behavior: HitTestBehavior.translucent,
+            onTap: _dismissKeyboard,
+            child: Stack(
+              children: [
                   if (_loading)
                     const MessagesSkeletonLoader(
                       key: ValueKey('messages-skeleton'),
@@ -1307,7 +1247,10 @@ class _MessagesScreenState extends State<MessagesScreen>
                             ),
                             const SizedBox(height: 5),
                             Text(
-                              '$_error',
+                              friendlyErrorMessage(
+                                _error!,
+                                fallback: 'Check your connection and try again.',
+                              ),
                               textAlign: TextAlign.center,
                               style: const TextStyle(
                                 fontFamily: 'InstrumentSans',
@@ -1337,189 +1280,149 @@ class _MessagesScreenState extends State<MessagesScreen>
                           _pinnedToBottom = false;
                         } else if (notification is ScrollEndNotification) {
                           _userDragging = false;
-                          final distance =
-                              notification.metrics.maxScrollExtent -
-                              notification.metrics.pixels;
-                          _pinnedToBottom = distance <= 16;
+                          _pinnedToBottom = notification.metrics.pixels <= 16;
                         }
                         return false;
                       },
-                      child: NotificationListener<ScrollMetricsNotification>(
-                        onNotification: (notification) {
-                          final viewport =
-                              notification.metrics.viewportDimension;
-                          final prevViewport = _lastViewportExtent;
-                          _lastViewportExtent = viewport;
-                          final viewportChanged =
-                              prevViewport != null &&
-                              (viewport - prevViewport).abs() > 1.0;
-                          if (viewportChanged &&
-                              _pinnedToBottom &&
-                              !_userDragging &&
-                              _messageScrollController.hasClients) {
-                            final pos = _messageScrollController.position;
-                            if (pos.maxScrollExtent - pos.pixels > 2) {
-                              _keepMessagesAtBottom();
-                            }
-                          }
-                          return false;
-                        },
-                        child: CustomScrollView(
-                          key: ValueKey('messages-thread-$_activeContact'),
-                          controller: _messageScrollController,
-                          scrollCacheExtent: const ScrollCacheExtent.pixels(
-                            600,
+                      child: CustomScrollView(
+                        key: ValueKey('messages-thread-$_activeContact'),
+                        controller: _messageScrollController,
+                        reverse: true,
+                        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        physics: const BouncingScrollPhysics(
+                          parent: AlwaysScrollableScrollPhysics(),
+                        ),
+                        slivers: [
+                          const SliverToBoxAdapter(
+                            child: SizedBox(height: 6),
                           ),
-                          keyboardDismissBehavior:
-                              ScrollViewKeyboardDismissBehavior.onDrag,
-                          physics: const BouncingScrollPhysics(
-                            parent: AlwaysScrollableScrollPhysics(),
-                          ),
-                          slivers: [
-                            if (_loadingOlder)
-                              const SliverToBoxAdapter(
-                                key: Key('messages-loading-older'),
-                                child: Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 12),
-                                  child: Center(
-                                    child: SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              )
-                            else if (_hasMoreOlder)
-                              SliverToBoxAdapter(
-                                child: Padding(
-                                  padding: const EdgeInsets.only(
-                                    top: 10,
-                                    bottom: 4,
-                                  ),
-                                  child: Center(
-                                    child: TextButton(
-                                      key: const Key('messages-load-older'),
-                                      onPressed: _loadOlderMessages,
-                                      style: TextButton.styleFrom(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 14,
-                                          vertical: 6,
-                                        ),
-                                        minimumSize: Size.zero,
-                                        tapTargetSize:
-                                            MaterialTapTargetSize.shrinkWrap,
-                                        foregroundColor: _blue,
-                                        backgroundColor: Colors.white,
-                                        shape: const StadiumBorder(
-                                          side: BorderSide(
-                                            color: Color(0xFFE5E5EA),
-                                          ),
-                                        ),
-                                      ),
-                                      child: const Text(
-                                        'Load earlier messages',
-                                        style: TextStyle(
-                                          fontFamily: 'InstrumentSans',
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
+                          for (final entry
+                              in groupedRenderItems.entries.toList().reversed) ...[
+                            SliverPadding(
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                4,
+                                16,
+                                4,
                               ),
-                            for (final entry in groupedRenderItems.entries)
-                              SliverMainAxisGroup(
-                                slivers: [
-                                  SliverPersistentHeader(
-                                    key: ValueKey('message-date-${entry.key}'),
-                                    pinned: true,
-                                    delegate: _StickyConversationDateDelegate(
-                                      title: entry.key,
+                              sliver: SliverList.builder(
+                                itemCount: entry.value.length,
+                                itemBuilder: (context, index) {
+                                  final item =
+                                      entry.value[entry.value.length - 1 - index];
+                                  if (item is _PhotoAlbumRenderItem) {
+                                    final first = item.photos.first;
+                                    return RepaintBoundary(
+                                      key: ValueKey(
+                                        'chat-album-${first.serverId ?? first.clientId ?? '${entry.key}-$index'}',
+                                      ),
+                                      child: _PhotoAlbumBubble(
+                                        photos: item.photos,
+                                        fetchBytes: widget.api.attachmentBytes,
+                                        isFirstInGroup: item.isFirstInGroup,
+                                        isLastInGroup: item.isLastInGroup,
+                                        showDelivered: item.isLastMine,
+                                        onTapPhoto: (photoIdx) => _openLightbox(
+                                          item.photos,
+                                          photoIdx,
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                  final single =
+                                      item as _SingleMessageRenderItem;
+                                  final message = single.message;
+                                  return RepaintBoundary(
+                                    key: ValueKey(
+                                      'chat-message-${message.serverId ?? message.clientId ?? '${entry.key}-$index'}',
                                     ),
-                                  ),
-                                  SliverPadding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      16,
-                                      4,
-                                      16,
-                                      4,
+                                    child: _SwipeReplyMessageBubble(
+                                      message: message,
+                                      fetchBytes: widget.api.attachmentBytes,
+                                      isFirstInGroup: single.isFirstInGroup,
+                                      isLastInGroup: single.isLastInGroup,
+                                      showDelivered: single.isLastMine,
+                                      onReply: () => _replyTo(message),
+                                      onOpenPhoto:
+                                          message.attachmentType == 'image'
+                                          ? () => _openLightbox([message], 0)
+                                          : null,
+                                      onOpenDocument:
+                                          (message.attachmentType != 'image' &&
+                                              ((message.attachmentName ?? '')
+                                                      .isNotEmpty ||
+                                                  (message.attachmentUrl ?? '')
+                                                      .isNotEmpty))
+                                          ? () => _openDocument(message)
+                                          : null,
                                     ),
-                                    sliver: SliverList.builder(
-                                      itemCount: entry.value.length,
-                                      itemBuilder: (context, index) {
-                                        final item = entry.value[index];
-                                        if (item is _PhotoAlbumRenderItem) {
-                                          final first = item.photos.first;
-                                          return RepaintBoundary(
-                                            key: ValueKey(
-                                              'chat-album-${first.serverId ?? first.clientId ?? '${entry.key}-$index'}',
-                                            ),
-                                            child: _PhotoAlbumBubble(
-                                              photos: item.photos,
-                                              fetchBytes:
-                                                  widget.api.attachmentBytes,
-                                              isFirstInGroup:
-                                                  item.isFirstInGroup,
-                                              isLastInGroup: item.isLastInGroup,
-                                              showDelivered: item.isLastMine,
-                                              onTapPhoto: (photoIdx) =>
-                                                  _openLightbox(
-                                                    item.photos,
-                                                    photoIdx,
-                                                  ),
-                                            ),
-                                          );
-                                        }
-                                        final single =
-                                            item as _SingleMessageRenderItem;
-                                        final message = single.message;
-                                        return RepaintBoundary(
-                                          key: ValueKey(
-                                            'chat-message-${message.serverId ?? message.clientId ?? '${entry.key}-$index'}',
-                                          ),
-                                          child: _SwipeReplyMessageBubble(
-                                            message: message,
-                                            fetchBytes:
-                                                widget.api.attachmentBytes,
-                                            isFirstInGroup:
-                                                single.isFirstInGroup,
-                                            isLastInGroup: single.isLastInGroup,
-                                            showDelivered: single.isLastMine,
-                                            onReply: () => _replyTo(message),
-                                            onOpenPhoto:
-                                                message.attachmentType ==
-                                                    'image'
-                                                ? () => _openLightbox([
-                                                    message,
-                                                  ], 0)
-                                                : null,
-                                            onOpenDocument:
-                                                (message.attachmentType !=
-                                                        'image' &&
-                                                    ((message.attachmentName ??
-                                                                '')
-                                                            .isNotEmpty ||
-                                                        (message.attachmentUrl ??
-                                                                '')
-                                                            .isNotEmpty))
-                                                ? () => _openDocument(message)
-                                                : null,
-                                          ),
-                                        );
-                                      },
-                                    ),
-                                  ),
-                                ],
+                                  );
+                                },
                               ),
-                            const SliverToBoxAdapter(
-                              child: SizedBox(height: 6),
+                            ),
+                            SliverToBoxAdapter(
+                              key: ValueKey('message-date-${entry.key}'),
+                              child: _DateDividerPill(title: entry.key),
                             ),
                           ],
-                        ),
+                          if (_loadingOlder)
+                            const SliverToBoxAdapter(
+                              key: Key('messages-loading-older'),
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(vertical: 12),
+                                child: Center(
+                                  child: SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            )
+                          else if (_hasMoreOlder)
+                            SliverToBoxAdapter(
+                              child: Padding(
+                                padding: const EdgeInsets.only(
+                                  top: 10,
+                                  bottom: 4,
+                                ),
+                                child: Center(
+                                  child: TextButton(
+                                    key: const Key('messages-load-older'),
+                                    onPressed: _loadOlderMessages,
+                                    style: TextButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 6,
+                                      ),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      foregroundColor: _blue,
+                                      backgroundColor: Colors.white,
+                                      shape: const StadiumBorder(
+                                        side: BorderSide(
+                                          color: Color(0xFFE5E5EA),
+                                        ),
+                                      ),
+                                    ),
+                                    child: const Text(
+                                      'Load earlier messages',
+                                      style: TextStyle(
+                                        fontFamily: 'InstrumentSans',
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   if (!_loading && _error == null && _messages.isNotEmpty)
@@ -1591,14 +1494,8 @@ class _MessagesScreenState extends State<MessagesScreen>
               ),
             ),
           ),
-        ),
         Padding(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            4,
-            16,
-            _attachmentTrayOpen ? 8 : (keyboardOpen ? 6 : 8),
-          ),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1725,55 +1622,44 @@ class _MessagesScreenState extends State<MessagesScreen>
   }
 }
 
-class _StickyConversationDateDelegate extends SliverPersistentHeaderDelegate {
-  const _StickyConversationDateDelegate({required this.title});
+class _DateDividerPill extends StatelessWidget {
+  const _DateDividerPill({required this.title});
 
   final String title;
 
   @override
-  double get minExtent => 36;
-
-  @override
-  double get maxExtent => 36;
-
-  @override
-  Widget build(
-    BuildContext context,
-    double shrinkOffset,
-    bool overlapsContent,
-  ) {
-    return Center(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-        decoration: ShapeDecoration(
-          color: Colors.white.withValues(alpha: 0.96),
-          shape: StadiumBorder(
-            side: BorderSide(color: _line.withValues(alpha: 0.55)),
-          ),
-          shadows: const [
-            BoxShadow(
-              color: Color(0x0A000000),
-              blurRadius: 8,
-              offset: Offset(0, 2),
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 36,
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+          decoration: ShapeDecoration(
+            color: Colors.white.withValues(alpha: 0.96),
+            shape: StadiumBorder(
+              side: BorderSide(color: _line.withValues(alpha: 0.55)),
             ),
-          ],
-        ),
-        child: Text(
-          title,
-          style: const TextStyle(
-            fontFamily: 'InstrumentSans',
-            color: _mute,
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
+            shadows: const [
+              BoxShadow(
+                color: Color(0x0A000000),
+                blurRadius: 8,
+                offset: Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Text(
+            title,
+            style: const TextStyle(
+              fontFamily: 'InstrumentSans',
+              color: _mute,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
       ),
     );
   }
-
-  @override
-  bool shouldRebuild(covariant _StickyConversationDateDelegate oldDelegate) =>
-      oldDelegate.title != title;
 }
 
 class _ReplyComposerPreview extends StatelessWidget {
@@ -3185,13 +3071,8 @@ class _MessagesCompactHeader extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          AnimatedSize(
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOutCubic,
-            alignment: Alignment.topCenter,
-            child: collapsed
-                ? const SizedBox.shrink()
-                : Padding(
+          if (!collapsed)
+            Padding(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -3317,7 +3198,6 @@ class _MessagesCompactHeader extends StatelessWidget {
                       ],
                     ),
                   ),
-          ),
           Padding(
             padding: EdgeInsets.fromLTRB(14, collapsed ? 2 : 6, 20, 10),
             child: Row(
@@ -3596,7 +3476,12 @@ class _DayOffSheetState extends State<DayOffSheet> {
       });
     } catch (error) {
       if (!mounted) return;
-      setState(() => _error = 'Could not select the MC file: $error');
+      setState(
+        () => _error = friendlyErrorMessage(
+          error,
+          fallback: 'Could not select the MC file.',
+        ),
+      );
     }
   }
 
@@ -3625,16 +3510,37 @@ class _DayOffSheetState extends State<DayOffSheet> {
       if (mounted) Navigator.of(context).pop(response);
     } on MobileApiException catch (error) {
       if (!mounted) return;
+      final msg = sanitizeErrorText(error.message);
       setState(() {
         _saving = false;
-        _error = error.message;
+        _error = msg;
       });
+      unawaited(
+        showAppStatusDialog(
+          context,
+          tone: AppStatusTone.error,
+          title: 'Could not save day off',
+          message: msg,
+        ),
+      );
     } catch (error) {
       if (!mounted) return;
+      final msg = friendlyErrorMessage(
+        error,
+        fallback: 'Could not save this day off. Please try again.',
+      );
       setState(() {
         _saving = false;
-        _error = 'Could not save this day off: $error';
+        _error = msg;
       });
+      unawaited(
+        showAppStatusDialog(
+          context,
+          tone: AppStatusTone.error,
+          title: 'Could not save day off',
+          message: msg,
+        ),
+      );
     }
   }
 
@@ -4282,7 +4188,13 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
       _appendPickedMedia(picked);
     } catch (error) {
       if (mounted) {
-        _setFeedback('Could not select attachments: $error', tone: 'warning');
+        _setFeedback(
+          friendlyErrorMessage(
+            error,
+            fallback: 'Could not select attachments.',
+          ),
+          tone: 'warning',
+        );
       }
     }
   }
@@ -4339,7 +4251,13 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _existingAttachments.insert(idx, att));
-      _setFeedback('Could not remove ${att.name}: $error', tone: 'warning');
+      _setFeedback(
+        friendlyErrorMessage(
+          error,
+          fallback: 'Could not remove ${att.name}.',
+        ),
+        tone: 'warning',
+      );
     }
   }
 
@@ -4366,10 +4284,18 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
     return monday.difference(startMonday).inDays ~/ 7 + 1;
   }
 
-  void _applyGuidedTemplate() {
-    _controller.text =
-        '1. I [action] [task]. I used [tool, if any]. The result is [status].\n'
-        '2. I [action] [task]. I learned [lesson, if applicable].';
+  Future<void> _openGuidedEntry() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final result = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _GuidedEntrySheet(
+        confirmReplace: _controller.text.trim().isNotEmpty,
+      ),
+    );
+    if (!mounted || result == null || result.trim().isEmpty) return;
+    _controller.text = result.trim();
     _descriptionFocusNode.requestFocus();
     _clearFeedback();
   }
@@ -4385,7 +4311,9 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
       return;
     }
 
-    if (_controller.text.trim().isEmpty && _attachments.isEmpty) {
+    if (_controller.text.trim().isEmpty &&
+        _attachments.isEmpty &&
+        _existingAttachments.isEmpty) {
       _setFeedback(
         'Add notes or attach a file before requesting AI Help.',
         tone: 'warning',
@@ -4398,6 +4326,19 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
       _highlightConsentWarning = false;
     });
     try {
+      final uploads = <MobileUpload>[
+        for (final item in _attachments) item.upload,
+      ];
+      for (final existing in _existingAttachments) {
+        if (uploads.length >= 5) break;
+        if (existing.url.trim().isEmpty) continue;
+        try {
+          final bytes = await widget.api.attachmentBytes(existing.url);
+          if (bytes.isNotEmpty) {
+            uploads.add(MobileUpload(name: existing.name, bytes: bytes));
+          }
+        } catch (_) {}
+      }
       final result = await widget.api.aiHelp(
         description: _controller.text.trim(),
         activityDate: _dateKey(_selectedDate),
@@ -4405,7 +4346,7 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
         role: _roleController.text.trim(),
         background: _bgController.text.trim(),
         useFile: true,
-        attachments: _attachments.map((a) => a.upload).toList(),
+        attachments: uploads.take(5).toList(),
       );
       final suggestion = result['text'];
       if (suggestion is String && mounted) {
@@ -4414,7 +4355,18 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
       }
     } catch (error) {
       if (mounted) {
-        _setFeedback('AI suggestion failed: $error', tone: 'warning');
+        unawaited(
+          showAppStatusDialog(
+            context,
+            tone: AppStatusTone.error,
+            title: 'AI Help Unavailable',
+            message: friendlyErrorMessage(
+              error,
+              fallback: 'Could not generate a draft right now. Please try again.',
+            ),
+            onRetry: _requestAiHelp,
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _requestingAi = false);
@@ -4586,7 +4538,17 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
       }
     } catch (error) {
       if (mounted) {
-        _setFeedback('Could not load Calendar: $error', tone: 'warning');
+        unawaited(
+          showAppStatusDialog(
+            context,
+            tone: AppStatusTone.error,
+            title: 'Could not load Calendar',
+            message: friendlyErrorMessage(
+              error,
+              fallback: 'Could not load Calendar.',
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _mergingCalendar = false);
@@ -4596,9 +4558,13 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
   Future<void> _save() async {
     final text = _controller.text.trim();
     if (text.length < 10) {
-      _setFeedback(
-        'Write a little more before saving (at least 10 characters).',
-        tone: 'warning',
+      unawaited(
+        showAppStatusDialog(
+          context,
+          tone: AppStatusTone.error,
+          title: 'More detail needed',
+          message: 'Write at least 10 characters before saving.',
+        ),
       );
       return;
     }
@@ -4650,8 +4616,19 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
       Navigator.of(context).pop(savedEntry);
     } catch (error) {
       if (mounted) {
-        _setFeedback('Could not save logbook entry: $error', tone: 'warning');
+        setState(() => _saving = false);
+        await showAppStatusDialog(
+          context,
+          tone: AppStatusTone.error,
+          title: 'Could not save entry',
+          message: friendlyErrorMessage(
+            error,
+            fallback: 'Please check your connection and try again.',
+          ),
+          onRetry: _save,
+        );
       }
+      return;
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -4660,20 +4637,26 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.viewInsetsOf(context).bottom;
+    final topInset = MediaQuery.paddingOf(context).top;
     final weekNo = _weekForDate(_selectedDate);
 
     return Padding(
       padding: EdgeInsets.only(bottom: bottom),
-      child: Container(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.92,
-        ),
-        decoration: const BoxDecoration(
-          color: _card,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+      child: GestureDetector(
+        key: const Key('entry-sheet-dismiss-area'),
+        behavior: HitTestBehavior.translucent,
+        onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+        child: Container(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height - topInset - 12,
+          ),
+          decoration: const BoxDecoration(
+            color: _card,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -5045,7 +5028,7 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
                     backgroundColor: _surfaceLow,
                     foregroundColor: _ink,
                     borderColor: _line.withValues(alpha: 0.8),
-                    onTap: _saving ? null : _applyGuidedTemplate,
+                    onTap: _saving ? null : _openGuidedEntry,
                   ),
                   _SheetActionChip(
                     key: const Key('entry-merge-calendar-btn'),
@@ -5273,6 +5256,7 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -5565,6 +5549,478 @@ class _EntryAttachSourceTile extends StatelessWidget {
 
 String _dateKey(DateTime date) =>
     '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+class _GuidedEntrySheet extends StatefulWidget {
+  const _GuidedEntrySheet({required this.confirmReplace});
+
+  final bool confirmReplace;
+
+  @override
+  State<_GuidedEntrySheet> createState() => _GuidedEntrySheetState();
+}
+
+class _GuidedEntrySheetState extends State<_GuidedEntrySheet> {
+  static const _tools = [
+    'Java',
+    'PHP',
+    'Laravel',
+    'MySQL',
+    'Figma',
+    'Canva',
+    'Excel',
+  ];
+  static const _surfaceLow = Color(0xFFF7F7FA);
+
+  final TextEditingController _taskController = TextEditingController();
+  final TextEditingController _otherToolController = TextEditingController();
+  final TextEditingController _learningController = TextEditingController();
+  final Set<String> _selectedTools = <String>{};
+  String? _status;
+
+  @override
+  void dispose() {
+    _taskController.dispose();
+    _otherToolController.dispose();
+    _learningController.dispose();
+    super.dispose();
+  }
+
+  String _sentence(String value) {
+    final cleaned = value.replaceAll(RegExp(r'[.!?]+$'), '').trim();
+    return cleaned.isEmpty ? '' : '$cleaned.';
+  }
+
+  List<String> _allTools() {
+    final tools = _selectedTools.toList();
+    final other = _otherToolController.text.trim();
+    if (other.isNotEmpty &&
+        !tools.any((t) => t.toLowerCase() == other.toLowerCase())) {
+      tools.add(other);
+    }
+    return tools;
+  }
+
+  String _cleanLesson() {
+    return _learningController.text
+        .trim()
+        .replaceFirst(
+          RegExp(r'^(?:(?:i|we)\s+)?(?:have\s+)?learned(?:\s+|$)', caseSensitive: false),
+          '',
+        )
+        .trim();
+  }
+
+  String _buildPreviewText() {
+    final lines = <String>[];
+    final task = _taskController.text.trim();
+    if (task.isNotEmpty) {
+      lines.add('Worked on ${_sentence(task)}');
+    }
+    final tools = _allTools();
+    if (tools.isNotEmpty) {
+      lines.add('Used ${tools.join(', ')}.');
+    }
+    if (_status != null) {
+      lines.add(switch (_status) {
+        'finished' => 'Finished and verified it works.',
+        'in_progress' => 'Still in progress.',
+        _ => 'Currently stuck and need help with it.',
+      });
+    }
+    final lesson = _cleanLesson();
+    if (lesson.isNotEmpty) {
+      lines.add('Learned ${_sentence(lesson)}');
+    }
+    return lines.join(' ');
+  }
+
+  Future<void> _useEntry() async {
+    final draft = _buildPreviewText();
+    if (draft.isEmpty || _taskController.text.trim().isEmpty || _status == null) {
+      return;
+    }
+    if (widget.confirmReplace) {
+      final replace = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Replace description?'),
+          content: const Text(
+            'Replace the current description with this guided entry?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Replace'),
+            ),
+          ],
+        ),
+      );
+      if (replace != true || !mounted) return;
+    }
+    Navigator.of(context).pop(draft);
+  }
+
+  InputDecoration _inputDeco(String hint) => InputDecoration(
+    hintText: hint,
+    hintStyle: TextStyle(color: _mute.withValues(alpha: 0.7), fontSize: 13),
+    filled: true,
+    fillColor: _surfaceLow,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: _line.withValues(alpha: 0.7)),
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: _line.withValues(alpha: 0.7)),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: const BorderSide(color: _blue, width: 1.5),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.viewInsetsOf(context).bottom;
+    final topInset = MediaQuery.paddingOf(context).top;
+    final taskDone = _taskController.text.trim().isNotEmpty;
+    final toolsDone = _allTools().isNotEmpty;
+    final statusDone = _status != null;
+    final learningDone = _cleanLesson().isNotEmpty;
+    final draft = _buildPreviewText();
+    final canUse = taskDone && statusDone;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottom),
+      child: GestureDetector(
+        key: const Key('guided-entry-dismiss-area'),
+        behavior: HitTestBehavior.translucent,
+        onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+        child: Container(
+          key: const Key('guided-entry-sheet'),
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height - topInset - 12,
+          ),
+          decoration: const BoxDecoration(
+            color: _card,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Build your entry step by step',
+                            style: TextStyle(
+                              color: _ink,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'Your choices make the draft. Nothing is guessed by a model.',
+                            style: TextStyle(color: _mute, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      key: const Key('guided-entry-close'),
+                      tooltip: 'Close guided entry',
+                      onPressed: () => Navigator.pop(context),
+                      style: IconButton.styleFrom(
+                        backgroundColor: _surfaceLow,
+                        foregroundColor: _mute,
+                        fixedSize: const Size(34, 34),
+                        padding: EdgeInsets.zero,
+                      ),
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  '1. What did you work on today?',
+                  style: TextStyle(
+                    color: _ink,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'Name the page, feature, or task.',
+                  style: TextStyle(color: _mute, fontSize: 11.5),
+                ),
+                const SizedBox(height: 6),
+                TextField(
+                  key: const Key('guided-entry-task'),
+                  controller: _taskController,
+                  maxLength: 250,
+                  textCapitalization: TextCapitalization.sentences,
+                  onChanged: (_) => setState(() {}),
+                  decoration: _inputDeco(
+                    'Login page for the company website',
+                  ).copyWith(counterText: ''),
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  '2. Which tools did you use?',
+                  style: TextStyle(
+                    color: _ink,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final tool in _tools)
+                      ChoiceChip(
+                        key: Key('guided-tool-$tool'),
+                        label: Text(tool),
+                        selected: _selectedTools.contains(tool),
+                        showCheckmark: false,
+                        selectedColor: const Color(0xFFE5F0FF),
+                        backgroundColor: Colors.white,
+                        labelStyle: TextStyle(
+                          color: _selectedTools.contains(tool) ? _blue : _ink,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        side: BorderSide(
+                          color: _selectedTools.contains(tool)
+                              ? _blue
+                              : _line.withValues(alpha: 0.8),
+                        ),
+                        onSelected: (selected) => setState(() {
+                          if (selected) {
+                            _selectedTools.add(tool);
+                          } else {
+                            _selectedTools.remove(tool);
+                          }
+                        }),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const Key('guided-entry-other-tool'),
+                  controller: _otherToolController,
+                  maxLength: 100,
+                  onChanged: (_) => setState(() {}),
+                  decoration: _inputDeco(
+                    'Other tool (optional)',
+                  ).copyWith(counterText: ''),
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  '3. How did it go?',
+                  style: TextStyle(
+                    color: _ink,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final option in const [
+                      ('finished', 'Finished and works'),
+                      ('in_progress', 'Still in progress'),
+                      ('stuck', 'Stuck, need help'),
+                    ])
+                      ChoiceChip(
+                        key: Key('guided-status-${option.$1}'),
+                        label: Text(option.$2),
+                        selected: _status == option.$1,
+                        showCheckmark: false,
+                        selectedColor: const Color(0xFFE7F6EE),
+                        backgroundColor: Colors.white,
+                        labelStyle: TextStyle(
+                          color: _status == option.$1 ? _green : _ink,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        side: BorderSide(
+                          color: _status == option.$1
+                              ? _green
+                              : _line.withValues(alpha: 0.8),
+                        ),
+                        onSelected: (_) =>
+                            setState(() => _status = option.$1),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                const Text.rich(
+                  TextSpan(
+                    text: '4. What did you learn? ',
+                    style: TextStyle(
+                      color: _ink,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    children: [
+                      TextSpan(
+                        text: 'Optional',
+                        style: TextStyle(
+                          color: _mute,
+                          fontWeight: FontWeight.w400,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 6),
+                TextField(
+                  key: const Key('guided-entry-learning'),
+                  controller: _learningController,
+                  maxLength: 250,
+                  textCapitalization: TextCapitalization.sentences,
+                  onChanged: (_) => setState(() {}),
+                  decoration: _inputDeco(
+                    'I learned that validation also needs to happen on the server.',
+                  ).copyWith(counterText: ''),
+                ),
+                const SizedBox(height: 16),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: _surfaceLow,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: _line.withValues(alpha: 0.5)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Your entry, written for you',
+                        style: TextStyle(
+                          color: _mute,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        draft.isEmpty
+                            ? 'Fill in the questions to build your entry.'
+                            : draft,
+                        key: const Key('guided-entry-preview'),
+                        style: const TextStyle(
+                          color: _ink,
+                          fontSize: 14,
+                          height: 1.45,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton.icon(
+                        key: const Key('guided-entry-use'),
+                        onPressed: canUse ? _useEntry : null,
+                        icon: const Icon(Icons.check_rounded, size: 17),
+                        label: const Text('Use this entry'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: _blue,
+                          foregroundColor: Colors.white,
+                          disabledBackgroundColor: Colors.white,
+                          disabledForegroundColor: _mute.withValues(alpha: 0.6),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: _line.withValues(alpha: 0.6)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'What your supervisor will see',
+                        style: TextStyle(
+                          color: _mute,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final item in [
+                            ('Task', taskDone),
+                            ('Tools', toolsDone),
+                            ('Result', statusDone),
+                            ('Learning', learningDone),
+                          ])
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: item.$2
+                                    ? const Color(0xFFD1FAE5)
+                                    : _surfaceLow,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                '${item.$2 ? '✓' : '○'} ${item.$1}',
+                                style: TextStyle(
+                                  color: item.$2
+                                      ? const Color(0xFF065F46)
+                                      : _mute,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 int _weekNumber(DateTime date) {
   final firstMonday = date.subtract(Duration(days: date.weekday - 1));

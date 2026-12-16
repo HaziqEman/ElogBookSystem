@@ -347,19 +347,18 @@ class _StudentShellState extends State<StudentShell>
       });
     }
 
+    unawaited(
+      showAppStatusDialog(
+        context,
+        tone: AppStatusTone.success,
+        title: 'Entry Saved',
+        message: 'Your logbook entry has been saved.',
+        autoDismiss: true,
+      ),
+    );
     try {
       await _refresh(showLoading: false);
     } catch (_) {}
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          content: Text('Logbook entry saved.'),
-          behavior: SnackBarBehavior.floating,
-          margin: EdgeInsets.fromLTRB(16, 0, 16, 86),
-        ),
-      );
   }
 
   Future<void> _signOut() async {
@@ -367,8 +366,14 @@ class _StudentShellState extends State<StudentShell>
       await widget.onSignOut();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Sign-out failed: $error')));
+      showAppFeedbackSnackBar(
+        context,
+        message: friendlyErrorMessage(
+          error,
+          fallback: 'Sign-out failed. Please try again.',
+        ),
+        tone: AppFeedbackTone.error,
+      );
     }
   }
 
@@ -390,17 +395,15 @@ class _StudentShellState extends State<StudentShell>
   }
 
   Future<void> _openNotifications() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => _NotificationsSheet(
-        api: widget.api,
-        onNavigateTab: (index) {
-          Navigator.pop(context);
-          _selectTab(index);
-        },
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => NotificationsScreen(
+          api: widget.api,
+          onNavigateTab: (index) {
+            Navigator.pop(context);
+            _selectTab(index);
+          },
+        ),
       ),
     );
     unawaited(_refreshUnreadCount());
@@ -444,18 +447,18 @@ class _StudentShellState extends State<StudentShell>
     );
     if (!mounted || result == null) return;
 
+    unawaited(
+      showAppStatusDialog(
+        context,
+        tone: AppStatusTone.success,
+        title: 'Day Off Saved',
+        message: result['message'] as String? ?? 'Day off saved.',
+        autoDismiss: true,
+      ),
+    );
     try {
       await _refresh(showLoading: false);
     } catch (_) {}
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(result['message'] as String? ?? 'Day off saved.'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
   }
 
   void _selectTab(int index) {
@@ -719,12 +722,14 @@ class _StudentShellState extends State<StudentShell>
     final attendanceForScreen = todayAtt == null
         ? _attendance
         : {..._attendance, 'today': todayAtt};
-    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final keyboardOpen = bottomInset > 0;
     final bottomSafeInset = MediaQuery.paddingOf(context).bottom;
     final dockBottom = math.max(
       12.0,
       bottomSafeInset > 0 ? bottomSafeInset - 10.0 : 14.0,
     );
+    final dockClearance = dockBottom + 68;
     final firstName = _firstName(_student['name'] as String? ?? '');
     final unreadCount = (stats['unread_messages'] as num? ?? 0).toInt();
     final studentName = _student['name'] as String? ?? 'Student';
@@ -868,12 +873,14 @@ class _StudentShellState extends State<StudentShell>
                   Expanded(
                     child: Padding(
                       padding: EdgeInsets.only(
-                        bottom: (_selectedTab == 0 ||
+                        bottom:
+                            (_selectedTab == 0 ||
                                 _selectedTab == 1 ||
-                                _selectedTab == 2 ||
-                                keyboardOpen)
-                            ? 0
-                            : dockBottom + 68,
+                                _selectedTab == 2)
+                            ? 0.0
+                            : _selectedTab == 4
+                            ? math.max(0.0, dockClearance - bottomInset)
+                            : (keyboardOpen ? 0.0 : dockClearance),
                       ),
                       child: AnimatedBuilder(
                         animation: _tabTransitionController,
@@ -1172,6 +1179,19 @@ class _StudentShellState extends State<StudentShell>
       } else {
         await widget.api.clockOut();
       }
+      if (mounted) {
+        unawaited(
+          showAppStatusDialog(
+            context,
+            tone: AppStatusTone.success,
+            title: clockIn ? 'Clocked In' : 'Clocked Out',
+            message: clockIn
+                ? 'Your shift has started.'
+                : 'Your shift has been recorded.',
+            autoDismiss: true,
+          ),
+        );
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -1179,7 +1199,10 @@ class _StudentShellState extends State<StudentShell>
         _attendance = prevAttendance;
       });
       _showRetrySnackBar(
-        'Attendance could not be updated: $error',
+        friendlyErrorMessage(
+          error,
+          fallback: 'Attendance could not be updated.',
+        ),
         () => _clockChange(clockIn, workMode: workMode),
       );
       return;
@@ -1210,7 +1233,10 @@ class _StudentShellState extends State<StudentShell>
       if (!mounted) return;
       setState(() => _dashboard = prevDashboard);
       _showRetrySnackBar(
-        'Task could not be updated: $error',
+        friendlyErrorMessage(
+          error,
+          fallback: 'Task could not be updated.',
+        ),
         () => _taskToggle(id),
       );
       return;
@@ -1250,7 +1276,10 @@ class _StudentShellState extends State<StudentShell>
     if (toggleError != null) {
       setState(() => _dashboard = prevDashboard);
       _showRetrySnackBar(
-        'Some tasks could not be updated: $toggleError',
+        friendlyErrorMessage(
+          toggleError,
+          fallback: 'Some tasks could not be updated.',
+        ),
         () => _markAllTasksComplete(taskIds),
       );
     }
@@ -1843,17 +1872,17 @@ class _PrototypeHeader extends StatelessWidget {
   }
 }
 
-class _NotificationsSheet extends StatefulWidget {
-  const _NotificationsSheet({this.api, this.onNavigateTab});
+class NotificationsScreen extends StatefulWidget {
+  const NotificationsScreen({this.api, this.onNavigateTab, super.key});
 
   final MobileApi? api;
   final ValueChanged<int>? onNavigateTab;
 
   @override
-  State<_NotificationsSheet> createState() => _NotificationsSheetState();
+  State<NotificationsScreen> createState() => _NotificationsScreenState();
 }
 
-class _NotificationsSheetState extends State<_NotificationsSheet> {
+class _NotificationsScreenState extends State<NotificationsScreen> {
   String _filter = 'All';
   bool _loading = true;
   List<JsonMap> _items = const [];
@@ -1896,6 +1925,40 @@ class _NotificationsSheetState extends State<_NotificationsSheet> {
       _ => true,
     };
   }).toList();
+
+  String _dateGroupLabel(String? rawIso) {
+    final dt = rawIso == null ? null : DateTime.tryParse(rawIso)?.toLocal();
+    if (dt == null) return 'Recent';
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(dt.year, dt.month, dt.day);
+    if (day == today) return 'Today';
+    if (day == today.subtract(const Duration(days: 1))) return 'Yesterday';
+    const months = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
+    return '${dt.day} ${months[dt.month - 1]} ${dt.year}';
+  }
+
+  String _timeLabel(String? rawIso) {
+    final dt = rawIso == null ? null : DateTime.tryParse(rawIso)?.toLocal();
+    if (dt == null) return '';
+    final hour12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
+    final minute = dt.minute.toString().padLeft(2, '0');
+    final period = dt.hour >= 12 ? 'PM' : 'AM';
+    return '${hour12.toString().padLeft(2, '0')}:$minute $period';
+  }
 
   Future<void> _markAllRead() async {
     setState(() {
@@ -1948,45 +2011,63 @@ class _NotificationsSheetState extends State<_NotificationsSheet> {
     }
   }
 
+  List<({String? header, JsonMap? item, bool showDivider})> _buildEntries(
+    List<JsonMap> filtered,
+  ) {
+    final rows = <({String? header, JsonMap? item, bool showDivider})>[];
+    String? currentGroup;
+    for (var i = 0; i < filtered.length; i++) {
+      final item = filtered[i];
+      final group = _dateGroupLabel(item['created_at'] as String?);
+      if (group != currentGroup) {
+        currentGroup = group;
+        rows.add((header: group, item: null, showDivider: false));
+      }
+      final nextSameGroup =
+          i + 1 < filtered.length &&
+          _dateGroupLabel(filtered[i + 1]['created_at'] as String?) ==
+              currentGroup;
+      rows.add((header: null, item: item, showDivider: nextSameGroup));
+    }
+    return rows;
+  }
+
   @override
   Widget build(BuildContext context) {
     final hasUnread = _items.any((item) => item['unread'] == true);
     final filtered = _filteredItems;
-    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    final entries = _buildEntries(filtered);
     const filters = ['All', 'Unread', 'Messages', 'Entries'];
-    final activeIdx = filters.indexOf(_filter).clamp(0, filters.length - 1);
 
-    return FractionallySizedBox(
-      heightFactor: 0.84,
-      child: Container(
-        key: const Key('notifications-sheet'),
-        decoration: const BoxDecoration(
-          color: Color(0xFFF2F2F7),
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-        ),
-        clipBehavior: Clip.antiAlias,
+    return Scaffold(
+      key: const Key('notifications-sheet'),
+      backgroundColor: Colors.white,
+      body: SafeArea(
+        bottom: false,
         child: Column(
           children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 36,
-              height: 5,
-              decoration: BoxDecoration(
-                color: const Color(0xFFC6C6C8),
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+              padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
               child: Row(
                 children: [
+                  IconButton(
+                    key: const Key('notifications-close'),
+                    tooltip: 'Back',
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(
+                      Icons.chevron_left_rounded,
+                      size: 28,
+                      color: Color(0xFF1C1C1E),
+                    ),
+                  ),
                   const Expanded(
                     child: Text(
                       'Notifications',
+                      textAlign: TextAlign.center,
                       style: TextStyle(
                         fontFamily: 'Jost',
                         color: Color(0xFF1C1C1E),
-                        fontSize: 22,
+                        fontSize: 19,
                         fontWeight: FontWeight.w600,
                         letterSpacing: -0.2,
                       ),
@@ -1997,116 +2078,81 @@ class _NotificationsSheetState extends State<_NotificationsSheet> {
                       key: const Key('notifications-mark-all-read'),
                       onPressed: _markAllRead,
                       style: TextButton.styleFrom(
-                        foregroundColor: const Color(0xFF0058BC),
-                        minimumSize: const Size(44, 44),
+                        foregroundColor: const Color(0xFF635BFF),
+                        minimumSize: const Size(0, 36),
                         padding: const EdgeInsets.symmetric(horizontal: 10),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                       child: const Text(
-                        'Mark all read',
+                        'Mark all',
                         style: TextStyle(
                           fontFamily: 'InstrumentSans',
-                          fontSize: 13.5,
+                          fontSize: 12.5,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
-                  InkWell(
-                    key: const Key('notifications-close'),
-                    onTap: () => Navigator.pop(context),
-                    customBorder: const CircleBorder(),
-                    child: const SizedBox(
-                      width: 44,
-                      height: 44,
-                      child: Center(
-                        child: CircleAvatar(
-                          radius: 16,
-                          backgroundColor: Color(0xFFE5E5EA),
-                          child: Icon(
-                            Icons.close_rounded,
-                            size: 18,
-                            color: Color(0xFF1C1C1E),
-                          ),
-                        ),
-                      ),
+                  PopupMenuButton<String>(
+                    tooltip: 'Options',
+                    icon: const Icon(
+                      Icons.more_vert_rounded,
+                      size: 21,
+                      color: Color(0xFF636366),
                     ),
+                    onSelected: (value) {
+                      if (value == 'read_all') _markAllRead();
+                      if (value == 'refresh') _load();
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: 'read_all',
+                        child: Text('Mark all read'),
+                      ),
+                      PopupMenuItem(
+                        value: 'refresh',
+                        child: Text('Refresh'),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE5E5EA),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final segWidth = constraints.maxWidth / filters.length;
-                    return Stack(
-                      children: [
-                        AnimatedPositioned(
-                          duration: reducedMotion
-                              ? Duration.zero
-                              : const Duration(milliseconds: 220),
-                          curve: Curves.easeOutCubic,
-                          left: activeIdx * segWidth,
-                          top: 0,
-                          bottom: 0,
-                          width: segWidth,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(9),
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: Color(0x140B1C30),
-                                  blurRadius: 4,
-                                  offset: Offset(0, 1),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        Row(
-                          children: [
-                            for (final f in filters)
-                              Expanded(
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: () => setState(() => _filter = f),
-                                  child: ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      minHeight: 36,
-                                    ),
-                                    child: Center(
-                                      child: Text(
-                                        f,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontFamily: 'InstrumentSans',
-                                          color: _filter == f
-                                              ? const Color(0xFF1C1C1E)
-                                              : const Color(0xFF636366),
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ],
-                    );
-                  },
-                ),
+            SizedBox(
+              height: 40,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                itemCount: filters.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (context, idx) {
+                  final f = filters[idx];
+                  final selected = _filter == f;
+                  return ChoiceChip(
+                    label: Text(f),
+                    selected: selected,
+                    showCheckmark: false,
+                    backgroundColor: const Color(0xFFF5F6FA),
+                    selectedColor: const Color(0xFFEEEBFF),
+                    side: BorderSide(
+                      color: selected
+                          ? const Color(0xFF635BFF).withValues(alpha: 0.35)
+                          : Colors.transparent,
+                    ),
+                    labelStyle: TextStyle(
+                      fontFamily: 'InstrumentSans',
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: selected
+                          ? const Color(0xFF635BFF)
+                          : const Color(0xFF636366),
+                    ),
+                    onSelected: (_) => setState(() => _filter = f),
+                  );
+                },
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 6),
+            const Divider(height: 1, color: Color(0xFFF0F1F5)),
             Expanded(
               child: _loading
                   ? const Center(
@@ -2115,7 +2161,7 @@ class _NotificationsSheetState extends State<_NotificationsSheet> {
                         height: 24,
                         child: CircularProgressIndicator(
                           strokeWidth: 2.4,
-                          color: Color(0xFF0058BC),
+                          color: Color(0xFF635BFF),
                         ),
                       ),
                     )
@@ -2130,12 +2176,12 @@ class _NotificationsSheetState extends State<_NotificationsSheet> {
                               width: 56,
                               height: 56,
                               decoration: const BoxDecoration(
-                                color: Colors.white,
+                                color: Color(0xFFF5F6FA),
                                 shape: BoxShape.circle,
                               ),
                               child: const Icon(
                                 Icons.notifications_none_rounded,
-                                color: Color(0xFF0058BC),
+                                color: Color(0xFF635BFF),
                                 size: 26,
                               ),
                             ),
@@ -2157,165 +2203,198 @@ class _NotificationsSheetState extends State<_NotificationsSheet> {
                               textAlign: TextAlign.center,
                               style: const TextStyle(
                                 fontFamily: 'InstrumentSans',
-                                color: Color(0xFF636366),
-                                fontSize: 14,
+                                color: Color(0xFF8E8E93),
+                                fontSize: 13.5,
                               ),
                             ),
                           ],
                         ),
                       ),
                     )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
-                      itemCount: filtered.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 10),
-                      itemBuilder: (context, index) {
-                        final item = filtered[index];
-                        final unread = item['unread'] == true;
-                        final category = item['category'] as String? ?? '';
-                        final (icon, iconColor, iconBg) = switch (category) {
-                          'messages' => (
-                            Icons.chat_bubble_outline_rounded,
-                            const Color(0xFF0058BC),
-                            const Color(0xFFE5F0FF),
-                          ),
-                          'reminders' => (
-                            Icons.schedule_rounded,
-                            const Color(0xFF9E4700),
-                            const Color(0xFFFFF4E5),
-                          ),
-                          _ => (
-                            Icons.menu_book_rounded,
-                            const Color(0xFF006E28),
-                            const Color(0xFFE0F5E6),
-                          ),
-                        };
-                        return Dismissible(
-                          key: ValueKey('notif-${item['id']}'),
-                          direction: DismissDirection.endToStart,
-                          onDismissed: (_) => _dismissItem(item),
-                          background: Container(
-                            alignment: Alignment.centerRight,
-                            padding: const EdgeInsets.only(right: 20),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFBA1A1A),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: const Icon(
-                              Icons.delete_outline_rounded,
-                              color: Colors.white,
-                            ),
-                          ),
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: unread
-                                    ? const Color(0x400058BC)
-                                    : const Color(0xFFE5E5EA),
-                              ),
-                            ),
-                            child: Material(
-                              color: Colors.transparent,
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(20),
-                                onTap: () => _tapItem(item),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(14),
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Container(
-                                        width: 40,
-                                        height: 40,
-                                        decoration: BoxDecoration(
-                                          color: iconBg,
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                        ),
-                                        child: Icon(
-                                          icon,
-                                          size: 20,
-                                          color: iconColor,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Row(
-                                              children: [
-                                                Expanded(
-                                                  child: Text(
-                                                    item['title'] as String? ??
-                                                        item['label']
-                                                            as String? ??
-                                                        'Notification',
-                                                    maxLines: 2,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: TextStyle(
-                                                      fontFamily:
-                                                          'InstrumentSans',
-                                                      color: const Color(
-                                                        0xFF1C1C1E,
-                                                      ),
-                                                      fontSize: 15,
-                                                      fontWeight: unread
-                                                          ? FontWeight.w700
-                                                          : FontWeight.w600,
-                                                    ),
-                                                  ),
-                                                ),
-                                                if (unread) ...[
-                                                  const SizedBox(width: 8),
-                                                  Container(
-                                                    width: 8,
-                                                    height: 8,
-                                                    decoration:
-                                                        const BoxDecoration(
-                                                          color: Color(
-                                                            0xFF0058BC,
-                                                          ),
-                                                          shape:
-                                                              BoxShape.circle,
-                                                        ),
-                                                  ),
-                                                ],
-                                              ],
-                                            ),
-                                            if ((item['body'] as String? ?? '')
-                                                .trim()
-                                                .isNotEmpty) ...[
-                                              const SizedBox(height: 3),
-                                              Text(
-                                                item['body'] as String,
-                                                maxLines: 2,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                  fontFamily: 'InstrumentSans',
-                                                  color: Color(0xFF636366),
-                                                  fontSize: 13,
-                                                  height: 1.35,
-                                                ),
-                                              ),
-                                            ],
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                  : RefreshIndicator(
+                      color: const Color(0xFF635BFF),
+                      onRefresh: _load,
+                      child: ListView.builder(
+                        padding: const EdgeInsets.only(bottom: 32),
+                        itemCount: entries.length,
+                        itemBuilder: (context, index) {
+                          final entry = entries[index];
+                          if (entry.header != null) {
+                            return Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 16, 20, 6),
+                              child: Text(
+                                entry.header!,
+                                style: const TextStyle(
+                                  fontFamily: 'InstrumentSans',
+                                  color: Color(0xFF8E8E93),
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
                                 ),
                               ),
+                            );
+                          }
+                          final item = entry.item!;
+                          final unread = item['unread'] == true;
+                          final category = item['category'] as String? ?? '';
+                          final (icon, iconColor, iconBg) = switch (category) {
+                            'messages' => (
+                              Icons.chat_bubble_outline_rounded,
+                              const Color(0xFF635BFF),
+                              const Color(0xFFEEEBFF),
                             ),
-                          ),
-                        );
-                      },
+                            'reminders' => (
+                              Icons.calendar_today_rounded,
+                              const Color(0xFFEA8C00),
+                              const Color(0xFFFFF3E0),
+                            ),
+                            _ => (
+                              Icons.event_available_rounded,
+                              const Color(0xFF16A34A),
+                              const Color(0xFFE6F9EE),
+                            ),
+                          };
+                          final timeText = _timeLabel(
+                            item['created_at'] as String?,
+                          );
+                          return Dismissible(
+                            key: ValueKey('notif-${item['id']}'),
+                            direction: DismissDirection.endToStart,
+                            onDismissed: (_) => _dismissItem(item),
+                            background: Container(
+                              alignment: Alignment.centerRight,
+                              padding: const EdgeInsets.only(right: 22),
+                              color: const Color(0xFFBA1A1A),
+                              child: const Icon(
+                                Icons.delete_outline_rounded,
+                                color: Colors.white,
+                              ),
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                InkWell(
+                                  onTap: () => _tapItem(item),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 20,
+                                      vertical: 14,
+                                    ),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.center,
+                                      children: [
+                                        Container(
+                                          width: 44,
+                                          height: 44,
+                                          decoration: BoxDecoration(
+                                            color: iconBg,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: Icon(
+                                            icon,
+                                            size: 20,
+                                            color: iconColor,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 14),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                item['title'] as String? ??
+                                                    item['label'] as String? ??
+                                                    'Notification',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontFamily: 'InstrumentSans',
+                                                  color: const Color(0xFF1C1C1E),
+                                                  fontSize: 14.5,
+                                                  fontWeight: unread
+                                                      ? FontWeight.w700
+                                                      : FontWeight.w600,
+                                                ),
+                                              ),
+                                              if ((item['body'] as String? ??
+                                                      '')
+                                                  .trim()
+                                                  .isNotEmpty) ...[
+                                                const SizedBox(height: 3),
+                                                Text(
+                                                  item['body'] as String,
+                                                  maxLines: 2,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    fontFamily:
+                                                        'InstrumentSans',
+                                                    color: Color(0xFF6E6E73),
+                                                    fontSize: 12.5,
+                                                    height: 1.35,
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
+                                        if (timeText.isNotEmpty || unread) ...[
+                                          const SizedBox(width: 10),
+                                          Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.end,
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              if (timeText.isNotEmpty)
+                                                Text(
+                                                  timeText,
+                                                  style: const TextStyle(
+                                                    fontFamily:
+                                                        'InstrumentSans',
+                                                    color: Color(0xFF8E8E93),
+                                                    fontSize: 11.5,
+                                                    fontFeatures: [
+                                                      FontFeature.tabularFigures(),
+                                                    ],
+                                                  ),
+                                                ),
+                                              if (unread) ...[
+                                                const SizedBox(height: 6),
+                                                Container(
+                                                  key: const Key(
+                                                    'notif-unread-badge',
+                                                  ),
+                                                  width: 10,
+                                                  height: 10,
+                                                  decoration:
+                                                      const BoxDecoration(
+                                                        color: Color(
+                                                          0xFF635BFF,
+                                                        ),
+                                                        shape: BoxShape.circle,
+                                                      ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                if (entry.showDivider)
+                                  const Divider(
+                                    height: 1,
+                                    indent: 78,
+                                    endIndent: 20,
+                                    color: Color(0xFFF0F1F5),
+                                  ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
                     ),
             ),
           ],

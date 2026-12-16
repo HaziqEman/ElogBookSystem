@@ -15,6 +15,7 @@ import 'package:elogbook_mobile/services/chat_media_cache.dart';
 import 'package:elogbook_mobile/services/clock_in_location.dart';
 import 'package:elogbook_mobile/services/pdf_exporter.dart';
 import 'package:elogbook_mobile/widgets/apple_physics.dart';
+import 'package:elogbook_mobile/widgets/app_status_dialog.dart';
 import 'package:elogbook_mobile/widgets/whatsapp_media_preview.dart';
 
 void main() {
@@ -1645,6 +1646,22 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Submit report'), findsOneWidget);
+      expect(find.text('Overlaps'), findsNothing);
+
+      // Adding a second Task in an overlapping slot marks only Tasks as Overlaps.
+      await _scrollCalendarTargetIntoView(
+        tester,
+        find.byKey(const Key('calendar-schedule-add')),
+      );
+      await tester.tap(find.byKey(const Key('calendar-schedule-add')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Task').last);
+      await tester.enterText(
+        find.byKey(const Key('calendar-schedule-title')),
+        'Deploy staging',
+      );
+      await tester.tap(find.byKey(const Key('calendar-schedule-save')));
+      await tester.pumpAndSettle();
       expect(find.text('Overlaps'), findsNWidgets(2));
       expect(
         api._calendarTimeline.any(
@@ -1771,6 +1788,23 @@ void main() {
 
       expect(find.text('Note'), findsWidgets);
       expect(find.text('In progress'), findsOneWidget);
+      // One Note + one Task do not mark Overlaps; Notes never show Overlaps.
+      expect(find.text('Overlaps'), findsNothing);
+
+      // Add a second overlapping Task to confirm Tasks still flag Overlaps.
+      await _scrollCalendarTargetIntoView(
+        tester,
+        find.byKey(const Key('calendar-schedule-add')),
+      );
+      await tester.tap(find.byKey(const Key('calendar-schedule-add')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Task').last);
+      await tester.enterText(
+        find.byKey(const Key('calendar-schedule-title')),
+        'Verify attendance sync',
+      );
+      await tester.tap(find.byKey(const Key('calendar-schedule-save')));
+      await tester.pumpAndSettle();
       expect(find.text('Overlaps'), findsNWidgets(2));
       expect(tester.takeException(), isNull);
     },
@@ -1974,7 +2008,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.widget<Checkbox>(taskCheckbox).value, isFalse);
-      expect(find.byKey(const Key('app-feedback-toast')), findsOneWidget);
+      expect(find.byKey(const Key('app-status-dialog')), findsOneWidget);
+      expect(find.byKey(const Key('app-status-icon-error')), findsOneWidget);
       expect(find.text('Retry'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -2245,16 +2280,56 @@ void main() {
       );
       expect(api.aiHelpCalls, 0);
 
-      // Guided entry fills structured template.
+      // Guided entry opens step-by-step web-aligned sheet and drafts without "Today".
       await tester.tap(find.byKey(const Key('entry-guided-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('guided-entry-sheet')), findsOneWidget);
+      expect(find.text('Build your entry step by step'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('guided-entry-task')),
+        'User login API',
+      );
+      await tester.tap(find.byKey(const Key('guided-tool-Laravel')));
+      await tester.ensureVisible(
+        find.byKey(const Key('guided-status-finished')),
+      );
+      await tester.tap(find.byKey(const Key('guided-status-finished')));
+      await tester.pumpAndSettle();
+
+      final previewText = tester.widget<Text>(
+        find.byKey(const Key('guided-entry-preview')),
+      );
+      expect(
+        previewText.data,
+        'Worked on User login API. Used Laravel. Finished and verified it works.',
+      );
+
+      await tester.ensureVisible(find.byKey(const Key('guided-entry-use')));
+      await tester.tap(find.byKey(const Key('guided-entry-use')));
       await tester.pumpAndSettle();
       final descField = tester.widget<TextField>(
         find.byKey(const Key('description-field')),
       );
-      expect(descField.controller?.text, contains('1. I [action] [task].'));
+      expect(
+        descField.controller?.text,
+        'Worked on User login API. Used Laravel. Finished and verified it works.',
+      );
+
+      // Tapping outside inside NewEntrySheet dismisses keypad focus.
+      await tester.ensureVisible(find.text('New logbook entry'));
+      await tester.tap(find.text('New logbook entry'));
+      await tester.pumpAndSettle();
+      expect(descField.focusNode?.hasFocus, isFalse);
 
       // Merge Calendar pulls today's Calendar note & task into numbered lines.
+      await tester.ensureVisible(find.byKey(const Key('description-field')));
       await tester.enterText(find.byKey(const Key('description-field')), '');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('entry-merge-calendar-btn')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('entry-merge-calendar-btn')));
       await tester.pumpAndSettle();
       expect(
@@ -2600,7 +2675,19 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('message-input')));
-      tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+      await tester.pump();
+
+      double composerBottom() =>
+          tester.getRect(find.byKey(const Key('message-input'))).bottom;
+
+      var prevBottom = composerBottom();
+      for (final inset in const [30.0, 92.0, 336.0]) {
+        tester.view.viewInsets = FakeViewPadding(bottom: inset);
+        await tester.pump();
+        final nextBottom = composerBottom();
+        expect(nextBottom, lessThanOrEqualTo(prevBottom + 0.5));
+        prevBottom = nextBottom;
+      }
       await tester.pumpAndSettle();
 
       final scrollFinder = find.descendant(
@@ -2608,29 +2695,31 @@ void main() {
         matching: find.byType(Scrollable),
       );
       final scrollableState = tester.state<ScrollableState>(scrollFinder);
-      expect(
-        scrollableState.position.maxScrollExtent -
-            scrollableState.position.pixels,
-        lessThanOrEqualTo(4),
-      );
+      expect(scrollableState.position.pixels, lessThanOrEqualTo(4));
       expect(find.text('Message number 18'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('messages-dismiss-area')));
-      tester.view.viewInsets = FakeViewPadding.zero;
+      prevBottom = composerBottom();
+      for (final inset in const [92.0, 30.0, 0.0]) {
+        tester.view.viewInsets = FakeViewPadding(bottom: inset);
+        await tester.pump();
+        final nextBottom = composerBottom();
+        expect(nextBottom, greaterThanOrEqualTo(prevBottom - 0.5));
+        prevBottom = nextBottom;
+      }
       await tester.pumpAndSettle();
       final textField = tester.widget<TextField>(
         find.byKey(const Key('message-input')),
       );
       expect(textField.focusNode?.hasFocus, isFalse);
 
-      final beforeSlowScroll = scrollableState.position.maxScrollExtent;
       await tester.timedDrag(
         find.byKey(const Key('messages-thread-0')),
         const Offset(0, 55),
         const Duration(milliseconds: 500),
       );
       await tester.pumpAndSettle();
-      expect(scrollableState.position.pixels, lessThan(beforeSlowScroll - 25));
+      expect(scrollableState.position.pixels, greaterThan(25));
       expect(tester.takeException(), isNull);
     },
   );
@@ -2984,6 +3073,33 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Title'), findsOneWidget);
       expect(find.text('Wireframing and review'), findsNothing);
+
+      // Default Starts -> Ends reflects current user time with up to +60m window.
+      final startWidget = tester.widget<Text>(
+        find
+            .descendant(
+              of: find.byKey(const Key('calendar-schedule-start')),
+              matching: find.byType(Text),
+            )
+            .last,
+      );
+      final endWidget = tester.widget<Text>(
+        find
+            .descendant(
+              of: find.byKey(const Key('calendar-schedule-end')),
+              matching: find.byType(Text),
+            )
+            .last,
+      );
+      int toMinutes(String hhmm) {
+        final parts = hhmm.split(':');
+        return int.parse(parts[0]) * 60 + int.parse(parts[1]);
+      }
+
+      final startMins = toMinutes(startWidget.data!);
+      final endMins = toMinutes(endWidget.data!);
+      expect(endMins - startMins, inInclusiveRange(1, 60));
+
       await tester.ensureVisible(
         find.byKey(const Key('calendar-schedule-image')),
       );
@@ -2995,6 +3111,7 @@ void main() {
       );
       expect(find.text('Choose from photos'), findsOneWidget);
       expect(find.text('Take photo'), findsOneWidget);
+      expect(find.textContaining('image_picker_'), findsNothing);
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
 
@@ -3985,6 +4102,14 @@ void main() {
       await tester.drag(thread, const Offset(0, 1200));
       await tester.pumpAndSettle();
       expect(find.text('Older archived msg 1'), findsOneWidget);
+      final scrollFinder = find.descendant(
+        of: thread,
+        matching: find.byType(Scrollable),
+      );
+      expect(
+        tester.state<ScrollableState>(scrollFinder).position.pixels,
+        greaterThan(0),
+      );
 
       // Background poll tick must not wipe older loaded messages.
       await tester.pump(const Duration(milliseconds: 1500));
@@ -4101,51 +4226,54 @@ void main() {
     },
   );
 
-  test('MobileApi fetchLecturers and register call mobile auth endpoints', () async {
-    final requests = <http.Request>[];
-    final store = _MemoryCredentialStore();
-    final api = MobileApi(
-      defaultBaseUrl: 'https://api.example.test',
-      credentialStore: store,
-      client: MockClient((request) async {
-        requests.add(request);
-        if (request.url.path.endsWith('/lecturers')) {
+  test(
+    'MobileApi fetchLecturers and register call mobile auth endpoints',
+    () async {
+      final requests = <http.Request>[];
+      final store = _MemoryCredentialStore();
+      final api = MobileApi(
+        defaultBaseUrl: 'https://api.example.test',
+        credentialStore: store,
+        client: MockClient((request) async {
+          requests.add(request);
+          if (request.url.path.endsWith('/lecturers')) {
+            return http.Response(
+              '{"lecturers":[{"id":4,"name":"Dr. Aina","faculty":"FSKM"}]}',
+              200,
+            );
+          }
           return http.Response(
-            '{"lecturers":[{"id":4,"name":"Dr. Aina","faculty":"FSKM"}]}',
-            200,
+            '{"token":"reg-token-99","student":{"id":12,"name":"Nurul Izzah"}}',
+            201,
           );
-        }
-        return http.Response(
-          '{"token":"reg-token-99","student":{"id":12,"name":"Nurul Izzah"}}',
-          201,
-        );
-      }),
-    );
+        }),
+      );
 
-    final lecturers = await api.fetchLecturers();
-    expect(lecturers, hasLength(1));
-    expect(lecturers.first['name'], 'Dr. Aina');
+      final lecturers = await api.fetchLecturers();
+      expect(lecturers, hasLength(1));
+      expect(lecturers.first['name'], 'Dr. Aina');
 
-    final student = await api.register(
-      name: 'Nurul Izzah',
-      email: 'izzah@example.test',
-      password: 'Password123',
-      passwordConfirmation: 'Password123',
-      matricNo: '2025110501',
-      lecturerId: 4,
-      companyName: 'Petronas Digital Sdn Bhd',
-      organizationAddress: 'KLCC, Kuala Lumpur',
-      companyPhone: '03-8888 1234',
-      companyEmail: 'internship@company.my',
-    );
-    expect(student['id'], 12);
-    expect(await store.read('mobile_api_token'), 'reg-token-99');
-    expect(requests.last.url.path, '/api/mobile/register');
-    final sentBody = jsonDecode(requests.last.body) as Map<String, dynamic>;
-    expect(sentBody['lecturer_id'], 4);
-    expect(sentBody['company_name'], 'Petronas Digital Sdn Bhd');
-    expect(sentBody['company_email'], 'internship@company.my');
-  });
+      final student = await api.register(
+        name: 'Nurul Izzah',
+        email: 'izzah@example.test',
+        password: 'Password123',
+        passwordConfirmation: 'Password123',
+        matricNo: '2025110501',
+        lecturerId: 4,
+        companyName: 'Petronas Digital Sdn Bhd',
+        organizationAddress: 'KLCC, Kuala Lumpur',
+        companyPhone: '03-8888 1234',
+        companyEmail: 'internship@company.my',
+      );
+      expect(student['id'], 12);
+      expect(await store.read('mobile_api_token'), 'reg-token-99');
+      expect(requests.last.url.path, '/api/mobile/register');
+      final sentBody = jsonDecode(requests.last.body) as Map<String, dynamic>;
+      expect(sentBody['lecturer_id'], 4);
+      expect(sentBody['company_name'], 'Petronas Digital Sdn Bhd');
+      expect(sentBody['company_email'], 'internship@company.my');
+    },
+  );
 
   testWidgets(
     'student profile displays registration, company, and photo memories without handle or follow button',
@@ -4158,12 +4286,73 @@ void main() {
       ChatMediaCache.clearMemory();
       ChatMediaCache.disableDiskForTest = true;
       final tinyPng = Uint8List.fromList(const [
-        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
-        0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-        0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
-        0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
-        0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
-        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+        0x89,
+        0x50,
+        0x4E,
+        0x47,
+        0x0D,
+        0x0A,
+        0x1A,
+        0x0A,
+        0x00,
+        0x00,
+        0x00,
+        0x0D,
+        0x49,
+        0x48,
+        0x44,
+        0x52,
+        0x00,
+        0x00,
+        0x00,
+        0x01,
+        0x00,
+        0x00,
+        0x00,
+        0x01,
+        0x08,
+        0x06,
+        0x00,
+        0x00,
+        0x00,
+        0x1F,
+        0x15,
+        0xC4,
+        0x89,
+        0x00,
+        0x00,
+        0x00,
+        0x0A,
+        0x49,
+        0x44,
+        0x41,
+        0x54,
+        0x78,
+        0x9C,
+        0x63,
+        0x00,
+        0x01,
+        0x00,
+        0x00,
+        0x05,
+        0x00,
+        0x01,
+        0x0D,
+        0x0A,
+        0x2D,
+        0xB4,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x49,
+        0x45,
+        0x4E,
+        0x44,
+        0xAE,
+        0x42,
+        0x60,
+        0x82,
       ]);
 
       final api = _FakeMobileApi()
@@ -4268,16 +4457,76 @@ void main() {
       ChatMediaCache.clearMemory();
       ChatMediaCache.disableDiskForTest = true;
       final tinyPng = Uint8List.fromList(const [
-        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
-        0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-        0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
-        0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
-        0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
-        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+        0x89,
+        0x50,
+        0x4E,
+        0x47,
+        0x0D,
+        0x0A,
+        0x1A,
+        0x0A,
+        0x00,
+        0x00,
+        0x00,
+        0x0D,
+        0x49,
+        0x48,
+        0x44,
+        0x52,
+        0x00,
+        0x00,
+        0x00,
+        0x01,
+        0x00,
+        0x00,
+        0x00,
+        0x01,
+        0x08,
+        0x06,
+        0x00,
+        0x00,
+        0x00,
+        0x1F,
+        0x15,
+        0xC4,
+        0x89,
+        0x00,
+        0x00,
+        0x00,
+        0x0A,
+        0x49,
+        0x44,
+        0x41,
+        0x54,
+        0x78,
+        0x9C,
+        0x63,
+        0x00,
+        0x01,
+        0x00,
+        0x00,
+        0x05,
+        0x00,
+        0x01,
+        0x0D,
+        0x0A,
+        0x2D,
+        0xB4,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x49,
+        0x45,
+        0x4E,
+        0x44,
+        0xAE,
+        0x42,
+        0x60,
+        0x82,
       ]);
 
-      final api = _FakeMobileApi()
-        ..attachmentBytesOverride = tinyPng;
+      final api = _FakeMobileApi()..attachmentBytesOverride = tinyPng;
       api.student['profile_photo_url'] = '/uploads/student-avatar.png';
       await ChatMediaCache.put(
         'http://api.example.test/uploads/student-avatar.png',
@@ -4304,6 +4553,233 @@ void main() {
       }
     },
   );
+
+  test('friendlyErrorMessage sanitizes socket and URI errors', () {
+    const rawNetwork =
+        "ClientException with SocketException: Failed host lookup: 'elogbooksystem-5mov.onrender.com' "
+        '(OS Error: nodename nor servname provided, or not known, errno = 8), '
+        'uri=https://elogbooksystem-5mov.onrender.com/api/mobile/logbooks/1226';
+    expect(
+      friendlyErrorMessage(Exception(rawNetwork)),
+      'No internet connection. Check your network and try again.',
+    );
+    expect(
+      friendlyErrorMessage(MobileApiException('Invalid credentials')),
+      'Invalid credentials',
+    );
+  });
+
+  testWidgets(
+    'showAppStatusDialog shows success auto-dismiss and error retry/close',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Column(
+                children: [
+                  TextButton(
+                    key: const Key('open-success-dialog'),
+                    onPressed: () => showAppStatusDialog(
+                      context,
+                      tone: AppStatusTone.success,
+                      title: 'Saved',
+                      message: 'Logbook entry saved.',
+                      autoDismiss: true,
+                    ),
+                    child: const Text('Success'),
+                  ),
+                  TextButton(
+                    key: const Key('open-error-dialog'),
+                    onPressed: () => showAppStatusDialog(
+                      context,
+                      tone: AppStatusTone.error,
+                      title: 'Save failed',
+                      message: "ClientException with SocketException: Failed host lookup: 'elogbooksystem-5mov.onrender.com'",
+                      onRetry: () {},
+                    ),
+                    child: const Text('Error'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byKey(const Key('open-success-dialog')));
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(find.byKey(const Key('app-status-dialog')), findsOneWidget);
+      expect(find.byKey(const Key('app-status-icon-success')), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 1000));
+      expect(find.byKey(const Key('app-status-dialog')), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('app-status-dialog')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('open-error-dialog')));
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(find.byKey(const Key('app-status-dialog')), findsOneWidget);
+      expect(find.byKey(const Key('app-status-icon-error')), findsOneWidget);
+      expect(find.textContaining('ClientException'), findsNothing);
+      expect(find.byKey(const Key('app-status-retry')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('app-status-close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('app-status-dialog')), findsNothing);
+    },
+  );
+
+  testWidgets('NotificationsScreen groups by Today/Yesterday and marks read', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    final todayIso = DateTime(
+      now.year,
+      now.month,
+      now.day,
+      9,
+      30,
+    ).toIso8601String();
+    final yesterday = now.subtract(const Duration(days: 1));
+    final yesterdayIso = DateTime(
+      yesterday.year,
+      yesterday.month,
+      yesterday.day,
+      16,
+      15,
+    ).toIso8601String();
+
+    final api = _FakeMobileApi()
+      ..notificationsOverride = [
+        {
+          'id': 101,
+          'type': 'message',
+          'category': 'messages',
+          'label': 'Message',
+          'title': 'Supervisor replied',
+          'body': 'Updated schedule attached.',
+          'url': '/student/messages',
+          'unread': true,
+          'created_at': todayIso,
+        },
+        {
+          'id': 102,
+          'type': 'entry',
+          'category': 'entries',
+          'label': 'Logbook',
+          'title': 'Week 10 approved',
+          'body': 'Your lecturer reviewed your logbook.',
+          'url': '/student/logbook',
+          'unread': false,
+          'created_at': yesterdayIso,
+        },
+      ];
+
+    await tester.pumpWidget(_appWithShell(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('dashboard-notifications-btn')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('notifications-sheet')), findsOneWidget);
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('Yesterday'), findsOneWidget);
+    expect(find.byKey(const Key('notif-unread-badge')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('notifications-mark-all-read')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('notif-unread-badge')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('notifications-close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('notifications-sheet')), findsNothing);
+  });
+
+  testWidgets('editing entry from pass pager saves, closes pager, and shows Entry Updated card', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final api = _FakeMobileApi()
+      ..plannerResponse = {
+        'start_date': '2026-12-07',
+        'total_weeks': 1,
+        'working_days': [1, 2, 3, 4, 5],
+        'weeks': [
+          {
+            'number': 1,
+            'start': '2026-12-07',
+            'end': '2026-12-13',
+            'required': 5,
+            'done': 1,
+            'missing': 0,
+            'percent': 20,
+            'status': 'current',
+            'is_current': true,
+            'days': [
+              {
+                'date': '2026-12-07',
+                'state': 'done',
+                'extra': false,
+                'entry_ids': [1],
+              },
+            ],
+          },
+        ],
+      };
+    api.createdEntries.add({
+      'id': 1,
+      'date': '2026-12-07',
+      'description': 'Initial Monday logbook entry text.',
+      'supervisor_status': 'pending',
+      'week': 1,
+      'editable': true,
+      'attachments': <JsonMap>[],
+    });
+
+    await tester.pumpWidget(_appWithShell(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('dock-logbook')));
+    await tester.pumpAndSettle();
+
+    // Open Pass Pager for 2026-12-07 (already active -> single tap opens pager).
+    await tester.tap(find.byKey(const ValueKey('logbook-day-2026-12-07')));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit entry'), findsOneWidget);
+
+    await tester.tap(find.text('Edit entry'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('description-field')),
+      'Updated Monday entry saved from pass pager.',
+    );
+    await tester.pump();
+
+    final updateBtn = find.text('Update Entry');
+    await tester.ensureVisible(updateBtn);
+    await tester.tap(updateBtn);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+
+    // Pager closes, updated text renders on the stack card, and Entry Updated modal appears.
+    expect(find.text('Back'), findsNothing);
+    expect(
+      find.text('Updated Monday entry saved from pass pager.'),
+      findsAtLeastNWidgets(1),
+    );
+    expect(find.byKey(const Key('app-status-dialog')), findsOneWidget);
+    expect(find.byKey(const Key('app-status-icon-success')), findsOneWidget);
+    expect(find.text('Entry Updated'), findsOneWidget);
+
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('app-status-dialog')), findsNothing);
+    expect(
+      api.createdEntries.first['description'],
+      'Updated Monday entry saved from pass pager.',
+    );
+  });
 }
 
 Widget _appWithShell(
@@ -4755,12 +5231,16 @@ class _FakeMobileApi extends MobileApi {
     if (before != null) {
       recordedBeforeCursors.add(before);
       final older = olderConversationMessages
-          .where((item) => ((item['message_id'] as num?)?.toInt() ?? 0) < before)
+          .where(
+            (item) => ((item['message_id'] as num?)?.toInt() ?? 0) < before,
+          )
           .toList();
       return {
         'conversation_id': role == 'lecturer' ? 1 : 2,
         'partner': {
-          'name': role == 'lecturer' ? 'Faculty Lecturer' : 'Company Supervisor',
+          'name': role == 'lecturer'
+              ? 'Faculty Lecturer'
+              : 'Company Supervisor',
         },
         'messages': older,
         'has_more': false,

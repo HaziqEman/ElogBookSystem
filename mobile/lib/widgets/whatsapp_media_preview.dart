@@ -282,7 +282,7 @@ class _WhatsAppMediaPreviewScreenState
       if (!mounted) return;
       showAppFeedbackSnackBar(
         context,
-        message: 'Could not pick photos: $error',
+        message: friendlyErrorMessage(error, fallback: 'Could not pick photos.'),
         tone: AppFeedbackTone.error,
       );
     } finally {
@@ -303,7 +303,7 @@ class _WhatsAppMediaPreviewScreenState
       if (!mounted) return;
       showAppFeedbackSnackBar(
         context,
-        message: 'Could not open camera: $error',
+        message: friendlyErrorMessage(error, fallback: 'Could not open camera.'),
         tone: AppFeedbackTone.error,
       );
     } finally {
@@ -322,7 +322,7 @@ class _WhatsAppMediaPreviewScreenState
       if (!mounted) return;
       showAppFeedbackSnackBar(
         context,
-        message: 'Could not select files: $error',
+        message: friendlyErrorMessage(error, fallback: 'Could not select files.'),
         tone: AppFeedbackTone.error,
       );
     } finally {
@@ -891,7 +891,7 @@ class _ChatPhotoLightboxState extends State<ChatPhotoLightbox> {
       if (!mounted) return;
       showAppFeedbackSnackBar(
         context,
-        message: 'Could not share photo: $error',
+        message: friendlyErrorMessage(error, fallback: 'Could not share photo.'),
         tone: AppFeedbackTone.error,
       );
     } finally {
@@ -1096,7 +1096,7 @@ class _ChatDocumentViewerState extends State<ChatDocumentViewer> {
       if (!mounted) return;
       showAppFeedbackSnackBar(
         context,
-        message: 'Could not open file: $error',
+        message: friendlyErrorMessage(error, fallback: 'Could not open file.'),
         tone: AppFeedbackTone.error,
       );
     }

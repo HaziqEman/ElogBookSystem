@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
@@ -373,18 +374,18 @@ class _LogbookScreenState extends State<LogbookScreen> {
     try {
       await widget.api.saveWorkingDays(days);
       if (!mounted) return;
+      unawaited(
+        showAppStatusDialog(
+          context,
+          tone: AppStatusTone.success,
+          title: 'Schedule Saved',
+          message: 'Working days updated.',
+          autoDismiss: true,
+        ),
+      );
       try {
         await widget.onRefresh();
       } catch (_) {}
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text('Schedule saved.'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -392,7 +393,10 @@ class _LogbookScreenState extends State<LogbookScreen> {
         _draftWorkingDays = Set<int>.from(previousWorkingDays);
       });
       _showRetrySnackBar(
-        'Could not save working days: $error',
+        friendlyErrorMessage(
+          error,
+          fallback: 'Could not save working days.',
+        ),
         _saveSchedule,
       );
     } finally {
@@ -486,7 +490,19 @@ class _LogbookScreenState extends State<LogbookScreen> {
       return;
     }
     if (result is LogbookEntry) {
+      final isEdit = _entries.any((e) => result.id != null && e.id == result.id);
       _applyOptimisticEntry(result);
+      unawaited(
+        showAppStatusDialog(
+          context,
+          tone: AppStatusTone.success,
+          title: isEdit ? 'Entry Updated' : 'Entry Saved',
+          message: isEdit
+              ? 'Your logbook entry has been updated.'
+              : 'Your logbook entry has been saved.',
+          autoDismiss: true,
+        ),
+      );
       widget.onRefresh().catchError((_) {});
       return;
     }
@@ -554,6 +570,17 @@ class _LogbookScreenState extends State<LogbookScreen> {
         : await _editEntry(entry, aiFocus: aiFocus);
     if (!mounted || saved == null) return;
     _applyOptimisticEntry(saved);
+    unawaited(
+      showAppStatusDialog(
+        context,
+        tone: AppStatusTone.success,
+        title: entry == null ? 'Entry Saved' : 'Entry Updated',
+        message: entry == null
+            ? 'Your logbook entry has been saved.'
+            : 'Your logbook entry has been updated.',
+        autoDismiss: true,
+      ),
+    );
     widget.onRefresh().catchError((_) {});
   }
 
@@ -3279,7 +3306,10 @@ class _LogbookPassPagerModalState extends State<_LogbookPassPagerModal> {
       if (mounted) {
         showAppFeedbackSnackBar(
           context,
-          message: 'Could not remove attachment: $error',
+          message: friendlyErrorMessage(
+            error,
+            fallback: 'Could not remove attachment.',
+          ),
           tone: AppFeedbackTone.error,
         );
       }

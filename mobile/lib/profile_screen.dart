@@ -94,7 +94,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _loadError = '$error';
+        _loadError = friendlyErrorMessage(
+          error,
+          fallback: 'Could not refresh profile data.',
+        );
       });
     }
   }
@@ -247,10 +250,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _uploadingCover = false;
       });
       widget.onStudentUpdated?.call(_student);
-      showAppFeedbackSnackBar(
-        context,
-        message: isAvatar ? 'Profile photo updated.' : 'Background cover updated.',
-        tone: AppFeedbackTone.success,
+      unawaited(
+        showAppStatusDialog(
+          context,
+          tone: AppStatusTone.success,
+          title: 'Photo Updated',
+          message: isAvatar
+              ? 'Your profile photo has been updated.'
+              : 'Your cover photo has been updated.',
+          autoDismiss: true,
+        ),
       );
     } catch (error) {
       if (!mounted) return;
@@ -260,10 +269,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _uploadingAvatar = false;
         _uploadingCover = false;
       });
-      showAppFeedbackSnackBar(
+      await showAppStatusDialog(
         context,
-        message: 'Could not update photo: $error',
-        tone: AppFeedbackTone.error,
+        tone: AppStatusTone.error,
+        title: 'Photo Not Updated',
+        message: friendlyErrorMessage(
+          error,
+          fallback: 'Could not update photo. Please try again.',
+        ),
       );
     }
   }

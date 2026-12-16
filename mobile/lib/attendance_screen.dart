@@ -219,17 +219,6 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
               onClockAction: () {
                 final clockingOut = widget.clockedIn;
                 widget.onClockChange(!clockingOut, workMode: _workMode);
-                ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        clockingOut ? 'Saving clock-out…' : 'Saving clock-in…',
-                      ),
-                      behavior: SnackBarBehavior.floating,
-                      duration: const Duration(seconds: 2),
-                    ),
-                  );
               },
             ),
           ),

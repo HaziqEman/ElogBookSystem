@@ -1,4 +1,10 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/material.dart';
+
+import 'app_status_dialog.dart';
+
+export 'app_status_dialog.dart';
 
 enum AppFeedbackTone { error, warning, info, success }
 
@@ -12,38 +18,68 @@ void showAppFeedbackSnackBar(
   VoidCallback? onAction,
   Duration? duration,
 }) {
+  final safeMessage = sanitizeErrorText(message);
+  if (tone == AppFeedbackTone.error) {
+    unawaited(
+      showAppStatusDialog(
+        context,
+        tone: AppStatusTone.error,
+        title: 'Something went wrong',
+        message: safeMessage,
+        onRetry: onAction,
+      ),
+    );
+    return;
+  }
+  if (tone == AppFeedbackTone.success) {
+    unawaited(
+      showAppStatusDialog(
+        context,
+        tone: AppStatusTone.success,
+        title: 'Done',
+        message: safeMessage,
+        autoDismiss: true,
+      ),
+    );
+    return;
+  }
+
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) return;
-
   final (
     IconData icon,
     Color iconFg,
     Color iconBg,
     Color borderColor,
+    Color cardColor,
   ) = switch (tone) {
     AppFeedbackTone.error => (
       Icons.error_outline_rounded,
       const Color(0xFFBA1A1A),
       const Color(0xFFFDE8E6),
       const Color(0xFFF3C4C4),
+      const Color(0xFFFFF5F5),
     ),
     AppFeedbackTone.warning => (
       Icons.warning_amber_rounded,
       const Color(0xFF9E4700),
       const Color(0xFFFFE5CC),
       const Color(0xFFF5D3A8),
+      Colors.white,
     ),
     AppFeedbackTone.success => (
       Icons.check_circle_outline_rounded,
       const Color(0xFF006E28),
       const Color(0xFFE0F5E6),
       const Color(0xFFBBE7C9),
+      const Color(0xFFF0FBF4),
     ),
     AppFeedbackTone.info => (
       Icons.info_outline_rounded,
       const Color(0xFF0058BC),
       const Color(0xFFE3EFFD),
       const Color(0xFFC5DCFA),
+      Colors.white,
     ),
   };
 
@@ -62,7 +98,7 @@ void showAppFeedbackSnackBar(
           key: const Key('app-feedback-toast'),
           padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: cardColor,
             borderRadius: BorderRadius.circular(18),
             border: Border.all(color: borderColor, width: 1.1),
             boxShadow: const [
@@ -93,7 +129,7 @@ void showAppFeedbackSnackBar(
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  message,
+                  safeMessage,
                   style: const TextStyle(
                     fontFamily: 'InstrumentSans',
                     color: Color(0xFF1C1C1E),
