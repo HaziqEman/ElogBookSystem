@@ -734,9 +734,13 @@
                                 {{-- Student --}}
                                 <td data-col="student" data-label="Student" class="min-w-0">
                                     <div class="flex items-center gap-3">
-                                        <span
-                                            class="{{ $palette[$student->student_id % count($palette)] }} flex h-9 w-9 flex-none items-center justify-center rounded-full text-xs font-extrabold text-white"
-                                        >{{ $initials($student->name) }}</span>
+                                        <x-student-avatar
+                                            :student="$student"
+                                            :initials="$initials($student->name)"
+                                            size-class="h-9 w-9"
+                                            shape-class="rounded-full"
+                                            :fallback-class="$palette[$student->student_id % count($palette)] . ' text-xs font-extrabold text-white'"
+                                        />
                                         <div class="min-w-0">
                                             <p class="break-words text-sm font-bold leading-tight">
                                                 {{ $student->name }}</p>

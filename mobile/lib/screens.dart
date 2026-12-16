@@ -17,6 +17,7 @@ import 'services/chat_media_cache.dart';
 import 'widgets/app_feedback_snackbar.dart';
 import 'widgets/apple_motion.dart';
 import 'widgets/apple_physics.dart';
+import 'widgets/student_avatar.dart';
 import 'widgets/whatsapp_media_preview.dart';
 
 export 'attendance_screen.dart';
@@ -41,6 +42,7 @@ class MessagesScreen extends StatefulWidget {
     this.onNotificationsTap,
     this.onProfileTap,
     this.profileInitial = 'S',
+    this.profilePhotoUrl,
     this.unreadCount = 0,
     this.headerCollapsed = false,
     this.activationEpoch = 0,
@@ -54,6 +56,7 @@ class MessagesScreen extends StatefulWidget {
   final VoidCallback? onNotificationsTap;
   final VoidCallback? onProfileTap;
   final String profileInitial;
+  final String? profilePhotoUrl;
   final int unreadCount;
   final bool headerCollapsed;
   final int activationEpoch;
@@ -1245,6 +1248,8 @@ class _MessagesScreenState extends State<MessagesScreen>
             color: _activeContact == 0 ? _blue : _green,
             collapsed: keyboardOpen,
             profileInitial: widget.profileInitial,
+            profilePhotoUrl: widget.profilePhotoUrl,
+            api: widget.api,
             unreadCount: widget.unreadCount,
             onToggleContact: () {
               HapticFeedback.selectionClick();
@@ -3138,6 +3143,8 @@ class _MessagesCompactHeader extends StatelessWidget {
     required this.unreadCount,
     required this.onToggleContact,
     required this.onInfo,
+    this.profilePhotoUrl,
+    this.api,
     this.onNotifications,
     this.onProfile,
   });
@@ -3148,6 +3155,8 @@ class _MessagesCompactHeader extends StatelessWidget {
   final Color color;
   final bool collapsed;
   final String profileInitial;
+  final String? profilePhotoUrl;
+  final MobileApi? api;
   final int unreadCount;
   final VoidCallback onToggleContact;
   final VoidCallback onInfo;
@@ -3283,27 +3292,18 @@ class _MessagesCompactHeader extends StatelessWidget {
                               ],
                             ),
                             const SizedBox(width: 6),
-                            Material(
-                              color: _blue,
-                              shape: const CircleBorder(),
-                              child: InkWell(
-                                onTap: onProfile,
-                                customBorder: const CircleBorder(),
-                                child: SizedBox(
-                                  width: 36,
-                                  height: 36,
-                                  child: Center(
-                                    child: Text(
-                                      profileInitial,
-                                      style: const TextStyle(
-                                        fontFamily: 'InstrumentSans',
-                                        color: Colors.white,
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                ),
+                            InkWell(
+                              onTap: onProfile,
+                              customBorder: const CircleBorder(),
+                              child: StudentAvatar(
+                                initial: profileInitial,
+                                photoUrl: profilePhotoUrl,
+                                api: api,
+                                size: 36,
+                                backgroundColor: _blue,
+                                textColor: Colors.white,
+                                fontSize: 14,
+                                fontFamily: 'InstrumentSans',
                               ),
                             ),
                           ],

@@ -191,6 +191,10 @@
                         ->timezone(\App\Models\Attendance::TIMEZONE)
                         ->format('D, d M Y');
                     $dashboardHref = '/' . request()->segment(1) . '/dashboard';
+                    $profilePhotoUrl =
+                        request()->is('student*') && $currentStudent
+                            ? $currentStudent->profilePhotoUrl()
+                            : null;
                 @endphp
 
                 @persist('dashboard-sidebar')
@@ -201,6 +205,7 @@
                         :industry-name="$industryName"
                         :current-supervisor="$currentSupervisor"
                         :nav-items="$navItems"
+                        :profile-photo-url="$profilePhotoUrl"
                     />
                 @endpersist
 
@@ -214,6 +219,7 @@
                             :display-name="$displayName"
                             :role-label="$roleLabel"
                             :dashboard-href="$dashboardHref"
+                            :profile-photo-url="$profilePhotoUrl"
                         />
                     @endpersist
 

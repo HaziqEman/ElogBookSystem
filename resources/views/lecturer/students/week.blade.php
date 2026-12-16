@@ -109,9 +109,13 @@
         <section class="{{ $card }} px-6 py-5">
             <div class="flex flex-wrap items-center justify-between gap-4">
                 <div class="flex items-center gap-3.5">
-                    <span
-                        class="flex h-12 w-12 flex-none items-center justify-center rounded-full bg-[#2F5BFF] text-sm font-extrabold text-white"
-                    >{{ $initials }}</span>
+                    <x-student-avatar
+                        :student="$student"
+                        :initials="$initials"
+                        size-class="h-12 w-12"
+                        shape-class="rounded-full"
+                        fallback-class="bg-[#2F5BFF] text-sm font-extrabold text-white"
+                    />
                     <div>
                         <h1 class="text-xl font-extrabold leading-tight">{{ $student->name }}</h1>
                         <p class="text-[13px] text-[#5B6478]">{{ $student->matric_no }} &middot;

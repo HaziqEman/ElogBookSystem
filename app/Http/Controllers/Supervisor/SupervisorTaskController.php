@@ -47,7 +47,7 @@ class SupervisorTaskController extends Controller
 
         $students = Student::where('supervisor_id', $supervisor->supervisor_id)
             ->orderBy('name')
-            ->get(['student_id', 'name', 'matric_no']);
+            ->get(['student_id', 'name', 'matric_no', 'profile_photo_path']);
 
         $tasks = null;
         $counts = ['open' => 0, 'overdue' => 0, 'done' => 0];
@@ -55,7 +55,7 @@ class SupervisorTaskController extends Controller
         if ($ready) {
             $mine = fn () => Todo::where('supervisor_id', $supervisor->supervisor_id);
 
-            $taskQuery = $mine()->with('student:student_id,name,matric_no');
+            $taskQuery = $mine()->with('student:student_id,name,matric_no,profile_photo_path');
 
             if ($filter === 'open') {
                 $taskQuery->currentOpen($today);

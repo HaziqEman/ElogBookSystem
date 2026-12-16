@@ -4,9 +4,11 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'data/mobile_api.dart';
 import 'models/logbook_plan.dart';
 import 'services/clock_in_location.dart';
 import 'widgets/apple_motion.dart';
+import 'widgets/student_avatar.dart';
 
 class _DashboardPalette {
   const _DashboardPalette({
@@ -131,16 +133,19 @@ class DashboardScreen extends StatefulWidget {
     required this.onViewAttendance,
     required this.onLeave,
     this.plan,
+    this.api,
     this.onCreateAi,
     this.onNotificationsTap,
     this.onProfileTap,
     this.onRefresh,
     this.profileInitial = 'S',
+    this.profilePhotoUrl,
     this.unreadCount = 0,
     this.activationEpoch = 0,
     super.key,
   });
 
+  final MobileApi? api;
   final VoidCallback onCreate;
   final VoidCallback? onCreateAi;
   final VoidCallback onViewEntries;
@@ -161,6 +166,7 @@ class DashboardScreen extends StatefulWidget {
   final VoidCallback? onProfileTap;
   final Future<void> Function()? onRefresh;
   final String profileInitial;
+  final String? profilePhotoUrl;
   final int unreadCount;
   final int activationEpoch;
 
@@ -319,6 +325,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
             plan: widget.plan,
             currentWeek: currentWeek,
             profileInitial: widget.profileInitial,
+            profilePhotoUrl: widget.profilePhotoUrl,
+            api: widget.api,
             unreadCount: widget.unreadCount,
             onNotificationsTap: widget.onNotificationsTap,
             onProfileTap: widget.onProfileTap,
@@ -428,6 +436,8 @@ class _DashboardHeroHeader extends StatelessWidget {
     required this.profileInitial,
     required this.unreadCount,
     required this.onTapWeekProgress,
+    this.profilePhotoUrl,
+    this.api,
     this.onNotificationsTap,
     this.onProfileTap,
   });
@@ -441,6 +451,8 @@ class _DashboardHeroHeader extends StatelessWidget {
   final LogbookPlan? plan;
   final LogbookWeek? currentWeek;
   final String profileInitial;
+  final String? profilePhotoUrl;
+  final MobileApi? api;
   final int unreadCount;
   final VoidCallback onTapWeekProgress;
   final VoidCallback? onNotificationsTap;
@@ -587,23 +599,15 @@ class _DashboardHeroHeader extends StatelessWidget {
                       width: 44,
                       height: 44,
                       child: Center(
-                        child: Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            color: p.blue,
-                            shape: BoxShape.circle,
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            profileInitial,
-                            style: const TextStyle(
-                              fontFamily: 'InstrumentSans',
-                              color: Colors.white,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
+                        child: StudentAvatar(
+                          initial: profileInitial,
+                          photoUrl: profilePhotoUrl,
+                          api: api,
+                          size: 38,
+                          backgroundColor: p.blue,
+                          textColor: Colors.white,
+                          fontSize: 15,
+                          fontFamily: 'InstrumentSans',
                         ),
                       ),
                     ),

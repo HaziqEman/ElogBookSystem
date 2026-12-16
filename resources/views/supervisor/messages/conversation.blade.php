@@ -17,6 +17,7 @@
                 'name' => 'Student',
                 'sub' => 'Matric ' . $student->matric_no,
                 'initials' => strtoupper(mb_substr($student->name, 0, 2)),
+                'avatar_url' => $student->profilePhotoUrl(),
                 'tone' => 'blue',
             ],
             'contacts' => $contacts,

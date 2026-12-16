@@ -448,9 +448,14 @@
                             >
                                 <td class="px-3 py-3" style="box-shadow: inset 4px 0 {{ $urgencyColor }}">
                                     <div class="flex items-center gap-2.5">
-                                        <span class="flex h-10 w-10 flex-none items-center justify-center rounded-xl text-xs font-extrabold text-white" style="background: {{ $avatarColor($student) }}" aria-hidden="true">
-                                            {{ $initials($student->name) }}
-                                        </span>
+                                        <x-student-avatar
+                                            :student="$student"
+                                            :initials="$initials($student->name)"
+                                            size-class="h-10 w-10"
+                                            shape-class="rounded-xl"
+                                            fallback-class="text-xs font-extrabold text-white"
+                                            :fallback-style="'background: ' . $avatarColor($student)"
+                                        />
                                         <div class="min-w-0">
                                             <div class="font-bold text-[#0F1B4D]">{{ $student->name }}</div>
                                             <div class="truncate text-xs text-[#5B6478]">{{ $student->matric_no }} &middot; {{ $student->course }}</div>
@@ -555,9 +560,14 @@
                         @php $slotCount = max(1, count($row['slots'])); @endphp
                         <div class="rounded-xl border border-[#E8F1F0] bg-[#FBFEFD] p-2.5">
                             <div class="flex items-center gap-2">
-                                <span class="flex h-8 w-8 flex-none items-center justify-center rounded-lg text-[10px] font-extrabold text-white" style="background: {{ $avatarColor($row['student']) }}" aria-hidden="true">
-                                    {{ $initials($row['student']->name) }}
-                                </span>
+                                <x-student-avatar
+                                    :student="$row['student']"
+                                    :initials="$initials($row['student']->name)"
+                                    size-class="h-8 w-8"
+                                    shape-class="rounded-lg"
+                                    fallback-class="text-[10px] font-extrabold text-white"
+                                    :fallback-style="'background: ' . $avatarColor($row['student'])"
+                                />
                                 <div class="min-w-0 flex-1">
                                     <div class="truncate text-[13px] font-bold text-[#0F1B4D]">{{ $row['student']->name }}</div>
                                     <div class="text-[11px] text-[#64748B]">Week {{ $row['week'] }} &middot; {{ $row['logged'] }}/{{ $row['required'] }} days</div>

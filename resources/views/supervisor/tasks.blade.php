@@ -194,12 +194,14 @@
                                                 value="{{ $student->student_id }}"
                                                 class="h-4 w-4 flex-none rounded border-[#CBD3E3] text-[#2F5BFF] focus:ring-[#2F5BFF]/30"
                                             >
-                                            <span
-                                                class="flex h-7 w-7 flex-none items-center justify-center rounded-full text-[10px] font-extrabold text-white"
-                                                style="background: {{ $avatarColor($student) }}"
-                                            >
-                                                {{ $initials($student->name) }}
-                                            </span>
+                                            <x-student-avatar
+                                                :student="$student"
+                                                :initials="$initials($student->name)"
+                                                size-class="h-7 w-7"
+                                                shape-class="rounded-full"
+                                                fallback-class="text-[10px] font-extrabold text-white"
+                                                :fallback-style="'background: ' . $avatarColor($student)"
+                                            />
                                             <span class="min-w-0 truncate font-semibold">
                                                 {{ $student->name }}
                                                 <span
@@ -366,12 +368,14 @@
                                         <tr class="transition hover:bg-[#F9FAFE]">
                                             <td class="px-4 py-3">
                                                 <div class="flex items-center gap-3">
-                                                    <span
-                                                        class="flex h-10 w-10 flex-none items-center justify-center rounded-full text-xs font-extrabold text-white"
-                                                        style="background: {{ $avatarColor($owner) }}"
-                                                    >
-                                                        {{ $initials($owner?->name) }}
-                                                    </span>
+                                                    <x-student-avatar
+                                                        :student="$owner"
+                                                        :initials="$initials($owner?->name)"
+                                                        size-class="h-10 w-10"
+                                                        shape-class="rounded-full"
+                                                        fallback-class="text-xs font-extrabold text-white"
+                                                        :fallback-style="'background: ' . $avatarColor($owner)"
+                                                    />
                                                     <div class="min-w-0">
                                                         <div class="font-bold text-[#0F1B4D]">
                                                             {{ $owner?->name ?? 'Unknown student' }}

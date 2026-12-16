@@ -454,7 +454,17 @@ const updatePendingSelection = (root, href) => {
 	if (name) name.textContent = title;
 	if (avatar && sourceAvatar) {
 		avatar.className = sourceAvatar.className;
-		avatar.textContent = sourceAvatar.textContent.trim();
+		const sourceImg = sourceAvatar.querySelector('img');
+		if (sourceImg) {
+			avatar.textContent = '';
+			const img = document.createElement('img');
+			img.src = sourceImg.src;
+			img.alt = sourceImg.alt || title;
+			img.className = 'cm-avatar-img';
+			avatar.appendChild(img);
+		} else {
+			avatar.textContent = sourceAvatar.textContent.trim();
+		}
 	} else if (avatar) {
 		avatar.className = 'cm-avatar cm-tone-blue';
 		avatar.textContent = title.split(/\s+/).slice(0, 2).map((part) => part[0] || '').join('').toUpperCase();

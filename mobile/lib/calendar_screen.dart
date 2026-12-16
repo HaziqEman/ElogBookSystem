@@ -11,6 +11,7 @@ import 'data/mobile_api.dart';
 import 'services/chat_media_cache.dart';
 import 'widgets/app_feedback_snackbar.dart';
 import 'widgets/apple_motion.dart';
+import 'widgets/student_avatar.dart';
 
 const _card = Colors.white;
 const _surfaceLow = Color(0xFFF7F7FA);
@@ -70,6 +71,7 @@ class CalendarScreen extends StatefulWidget {
     this.onNotificationsTap,
     this.onProfileTap,
     this.profileInitial = 'S',
+    this.profilePhotoUrl,
     this.unreadCount = 0,
     this.syncVersion,
     this.onTasksChanged,
@@ -81,6 +83,7 @@ class CalendarScreen extends StatefulWidget {
   final VoidCallback? onNotificationsTap;
   final VoidCallback? onProfileTap;
   final String profileInitial;
+  final String? profilePhotoUrl;
   final int unreadCount;
   final ValueListenable<int>? syncVersion;
   final VoidCallback? onTasksChanged;
@@ -1065,6 +1068,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
                               presentCount: '$presentStat',
                               tasksCount: '$tasksStat',
                               profileInitial: widget.profileInitial,
+                              profilePhotoUrl: widget.profilePhotoUrl,
+                              api: widget.api,
                               unreadCount: widget.unreadCount,
                               onNotificationsTap: widget.onNotificationsTap,
                               onProfileTap: widget.onProfileTap,
@@ -1296,6 +1301,8 @@ class _CalendarHeroCard extends StatelessWidget {
     required this.unreadCount,
     required this.onNotificationsTap,
     required this.onProfileTap,
+    this.profilePhotoUrl,
+    this.api,
   });
 
   final String monthLabel;
@@ -1303,6 +1310,8 @@ class _CalendarHeroCard extends StatelessWidget {
   final String presentCount;
   final String tasksCount;
   final String profileInitial;
+  final String? profilePhotoUrl;
+  final MobileApi? api;
   final int unreadCount;
   final VoidCallback? onNotificationsTap;
   final VoidCallback? onProfileTap;
@@ -1393,26 +1402,18 @@ class _CalendarHeroCard extends StatelessWidget {
           ],
         ),
         const SizedBox(width: 8),
-        Material(
-          color: Colors.white,
-          shape: const CircleBorder(),
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: onProfileTap,
-            child: SizedBox(
-              width: 36,
-              height: 36,
-              child: Center(
-                child: Text(
-                  profileInitial,
-                  style: const TextStyle(
-                    color: _blue,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
+        InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onProfileTap,
+          child: StudentAvatar(
+            initial: profileInitial,
+            photoUrl: profilePhotoUrl,
+            api: api,
+            size: 36,
+            backgroundColor: Colors.white,
+            textColor: _blue,
+            fontSize: 14,
+            border: Border.all(color: Colors.white, width: 1.5),
           ),
         ),
       ],

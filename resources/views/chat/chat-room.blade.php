@@ -71,8 +71,17 @@
                         @if (isset($ct['student_id'])) data-student-id="{{ $ct['student_id'] }}" @endif
                         @if (!empty($ct['conversation_id'])) data-conversation-id="{{ $ct['conversation_id'] }}" @endif
                     >
-                        <span
-                            class="cm-avatar cm-tone-{{ $ct['tone'] }}">{{ $ct['initials'] }}</span>
+                        <span class="cm-avatar cm-tone-{{ $ct['tone'] }}">
+                            @if (!empty($ct['avatar_url']))
+                                <img
+                                    src="{{ $ct['avatar_url'] }}"
+                                    alt="{{ $ct['title'] }}"
+                                    class="cm-avatar-img"
+                                >
+                            @else
+                                {{ $ct['initials'] }}
+                            @endif
+                        </span>
                         <span class="cm-ct">
                             @if ($rich)
                                 <span class="cm-row1"><b>{{ $ct['title'] }}</b><span
@@ -136,8 +145,17 @@
                         aria-label="{{ $c['back']['label'] }}"
                     ><i class="fa-solid fa-arrow-left"></i></a>
                 @endif
-                <span
-                    class="cm-avatar cm-tone-{{ $c['partner']['tone'] }}">{{ $c['partner']['initials'] }}</span>
+                <span class="cm-avatar cm-tone-{{ $c['partner']['tone'] }}">
+                    @if (!empty($c['partner']['avatar_url']))
+                        <img
+                            src="{{ $c['partner']['avatar_url'] }}"
+                            alt="{{ $c['partner']['title'] }}"
+                            class="cm-avatar-img"
+                        >
+                    @else
+                        {{ $c['partner']['initials'] }}
+                    @endif
+                </span>
                 <div class="cm-ht">
                     <b>{{ $c['partner']['title'] }}</b>
                     @if (!empty($c['partner']['name']))

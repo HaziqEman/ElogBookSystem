@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Events\MessageSent;
+use App\Models\Admin;
 use App\Models\CalendarDailyNote;
 use App\Models\Conversation;
 use App\Models\Feedback;
@@ -640,6 +641,74 @@ class MobileApiTest extends TestCase
             ])
             ->assertOk()
             ->assertJsonCount(1, 'note.images');
+    }
+
+    public function test_student_profile_photo_shows_on_mobile_dashboard_and_non_admin_web_portals_only(): void
+    {
+        $student = $this->createStudent();
+        $lecturer = $student->lecturer;
+        $supervisor = Supervisor::create([
+            'name' => 'Encik Farid Hakim',
+            'email' => 'farid.photo@petronas.test',
+            'password' => bcrypt('secret'),
+            'company_name' => 'Petronas Digital Sdn Bhd',
+            'position' => 'Tech Lead',
+            'phone' => '019-234 5678',
+            'must_change_password' => false,
+        ]);
+        $admin = Admin::create([
+            'name' => 'Demo Admin',
+            'email' => 'admin.photo@uitm.test',
+            'password' => bcrypt('secret'),
+        ]);
+
+        $photoPath = 'uploads/test-student-avatar.jpg';
+        $photoUrl = '/'.$photoPath;
+        $student->forceFill([
+            'supervisor_id' => $supervisor->supervisor_id,
+            'profile_photo_path' => $photoPath,
+        ])->save();
+
+        Conversation::create([
+            'student_id' => $student->student_id,
+            'lecturer_id' => $lecturer->lecturer_id,
+        ]);
+
+        $token = $student->createToken('mobile', ['mobile'])->plainTextToken;
+        $this->withToken($token)
+            ->getJson('/api/mobile/dashboard')
+            ->assertOk()
+            ->assertJsonPath('student.profile_photo_url', $photoUrl);
+
+        $this->actingAs($student, 'student')
+            ->get('/student/dashboard')
+            ->assertOk()
+            ->assertSee($photoUrl, false);
+
+        $this->actingAs($lecturer, 'lecturer')
+            ->get('/lecturer/dashboard')
+            ->assertOk()
+            ->assertSee($photoUrl, false);
+
+        $this->actingAs($lecturer, 'lecturer')
+            ->get('/lecturer/messages')
+            ->assertOk()
+            ->assertSee($photoUrl, false);
+
+        $this->actingAs($supervisor, 'supervisor')
+            ->get('/supervisor/dashboard')
+            ->assertOk()
+            ->assertSee($photoUrl, false);
+
+        $this->actingAs($supervisor, 'supervisor')
+            ->get('/supervisor/tasks')
+            ->assertOk()
+            ->assertSee($photoUrl, false);
+
+        $this->actingAs($admin, 'admin')
+            ->get('/admin/dashboard')
+            ->assertOk()
+            ->assertDontSee($photoUrl, false);
     }
 
     private function createStudent(): Student

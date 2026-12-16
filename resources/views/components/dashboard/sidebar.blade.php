@@ -5,6 +5,7 @@
     'industryName',
     'currentSupervisor',
     'navItems',
+    'profilePhotoUrl' => null,
 ])
 
 {{-- Sidebar: slide-out drawer on phones, fixed column on laptops --}}
@@ -123,10 +124,18 @@
 
                 <div class="flex items-center gap-3">
                     <div class="relative flex-none">
-                        <div
-                            class="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-sky-300 to-indigo-400 text-base font-bold text-white shadow-md shadow-indigo-900/15 ring-2 ring-white/40">
-                            {{ strtoupper(substr($displayName ?? 'S', 0, 1)) }}
-                        </div>
+                        @if (!empty($profilePhotoUrl))
+                            <img
+                                src="{{ $profilePhotoUrl }}"
+                                alt="{{ $displayName }}"
+                                class="h-11 w-11 rounded-full object-cover shadow-md shadow-indigo-900/15 ring-2 ring-white/40"
+                            >
+                        @else
+                            <div
+                                class="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-sky-300 to-indigo-400 text-base font-bold text-white shadow-md shadow-indigo-900/15 ring-2 ring-white/40">
+                                {{ strtoupper(substr($displayName ?? 'S', 0, 1)) }}
+                            </div>
+                        @endif
                         <span
                             class="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-[#5269b2] bg-emerald-400"
                             title="Online"

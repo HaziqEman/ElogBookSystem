@@ -74,6 +74,8 @@ class MobileStudentController extends Controller
                 'id' => (int) $student->student_id,
                 'name' => $student->name,
                 'course' => $student->course,
+                'profile_photo_url' => $student->profilePhotoUrl(),
+                'cover_photo_url' => $this->mediaUrl($student->banner_image_path ?? null),
             ],
             'attendance' => $attendance ? $this->attendancePayload($attendance) : null,
             'stats' => [

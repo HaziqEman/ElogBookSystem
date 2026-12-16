@@ -19,6 +19,7 @@ import 'splash_screen.dart';
 import 'widgets/app_feedback_snackbar.dart';
 import 'widgets/apple_physics.dart';
 import 'widgets/daily_brief_overlay.dart';
+import 'widgets/student_avatar.dart';
 
 void main() {
   final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
@@ -274,6 +275,19 @@ class _StudentShellState extends State<StudentShell>
 
       setState(() {
         _dashboard = results[0] as JsonMap;
+        final dashStudent = _dashboard['student'];
+        if (dashStudent is Map) {
+          final merged = Map<String, dynamic>.from(_student);
+          for (final entry in dashStudent.entries) {
+            final key = entry.key.toString();
+            if (entry.value != null ||
+                key == 'profile_photo_url' ||
+                key == 'cover_photo_url') {
+              merged[key] = entry.value;
+            }
+          }
+          _student = merged;
+        }
         _entries = (results[1] as List<JsonMap>)
             .map(LogbookEntry.fromJson)
             .toList();
@@ -714,6 +728,7 @@ class _StudentShellState extends State<StudentShell>
     final firstName = _firstName(_student['name'] as String? ?? '');
     final unreadCount = (stats['unread_messages'] as num? ?? 0).toInt();
     final studentName = _student['name'] as String? ?? 'Student';
+    final profilePhotoUrl = (_student['profile_photo_url'] as String?)?.trim();
     final profileInitial = studentName.trim().isEmpty
         ? 'S'
         : studentName.trim()[0].toUpperCase();
@@ -727,6 +742,7 @@ class _StudentShellState extends State<StudentShell>
         onNotificationsTap: _openNotifications,
         onProfileTap: _openProfile,
         profileInitial: profileInitial,
+        profilePhotoUrl: profilePhotoUrl,
         unreadCount: unreadCount,
         studentRole: (_student['internship_role'] as String?) ?? '',
         keyboardOpen: keyboardOpen,
@@ -737,6 +753,7 @@ class _StudentShellState extends State<StudentShell>
         onNotificationsTap: _openNotifications,
         onProfileTap: _openProfile,
         profileInitial: profileInitial,
+        profilePhotoUrl: profilePhotoUrl,
         unreadCount: unreadCount,
         syncVersion: _calendarSyncVersion,
         activationEpoch: _tabActivationEpochs[1],
@@ -745,6 +762,7 @@ class _StudentShellState extends State<StudentShell>
         },
       ),
       DashboardScreen(
+        api: widget.api,
         onCreate: () => _createEntry(),
         onCreateAi: () => _createEntry(aiFocus: true),
         onViewEntries: () => _selectTab(0),
@@ -767,6 +785,7 @@ class _StudentShellState extends State<StudentShell>
         onProfileTap: _openProfile,
         onRefresh: _refreshAttendance,
         profileInitial: profileInitial,
+        profilePhotoUrl: profilePhotoUrl,
         unreadCount: unreadCount,
         activationEpoch: _tabActivationEpochs[2],
       ),
@@ -785,6 +804,7 @@ class _StudentShellState extends State<StudentShell>
         onNotificationsTap: _openNotifications,
         onProfileTap: _openProfile,
         profileInitial: profileInitial,
+        profilePhotoUrl: profilePhotoUrl,
         unreadCount: unreadCount,
         headerCollapsed: keyboardOpen,
         activationEpoch: _tabActivationEpochs[4],
@@ -838,6 +858,8 @@ class _StudentShellState extends State<StudentShell>
                       eyebrow: headerEyebrow,
                       title: headerTitle,
                       studentName: studentName,
+                      api: widget.api,
+                      profilePhotoUrl: profilePhotoUrl,
                       onNotifications: _openNotifications,
                       onProfile: _openProfile,
                       useLargeHeader: true,
@@ -1626,6 +1648,8 @@ class _PrototypeHeader extends StatelessWidget {
     required this.studentName,
     required this.onNotifications,
     required this.onProfile,
+    this.api,
+    this.profilePhotoUrl,
     this.useLargeHeader = false,
     this.unreadCount = 0,
   });
@@ -1633,6 +1657,8 @@ class _PrototypeHeader extends StatelessWidget {
   final String eyebrow;
   final String title;
   final String studentName;
+  final MobileApi? api;
+  final String? profilePhotoUrl;
   final VoidCallback onNotifications;
   final VoidCallback onProfile;
   final bool useLargeHeader;
@@ -1731,17 +1757,11 @@ class _PrototypeHeader extends StatelessWidget {
             InkWell(
               onTap: onProfile,
               customBorder: const CircleBorder(),
-              child: CircleAvatar(
-                radius: 20,
-                backgroundColor: const Color(0xFF0058BC),
-                child: Text(
-                  initial,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+              child: StudentAvatar(
+                initial: initial,
+                photoUrl: profilePhotoUrl,
+                api: api,
+                size: 40,
               ),
             ),
           ],
@@ -1810,17 +1830,11 @@ class _PrototypeHeader extends StatelessWidget {
           InkWell(
             onTap: onProfile,
             customBorder: const CircleBorder(),
-            child: CircleAvatar(
-              radius: 19,
-              backgroundColor: const Color(0xFF0058BC),
-              child: Text(
-                initial,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
+            child: StudentAvatar(
+              initial: initial,
+              photoUrl: profilePhotoUrl,
+              api: api,
+              size: 38,
             ),
           ),
         ],

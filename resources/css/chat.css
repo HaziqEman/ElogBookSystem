@@ -401,6 +401,7 @@
         height: 46px;
         border-radius: 15px;
         flex: none;
+        overflow: hidden;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -409,6 +410,13 @@
         font-size: 15px;
         letter-spacing: .02em;
         box-shadow: 0 8px 16px -8px rgba(30, 50, 150, .55)
+    }
+
+    .cm-avatar-img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block
     }
 
     .cm-tone-blue {

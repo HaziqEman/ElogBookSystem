@@ -12,6 +12,7 @@
             'name' => 'Student',
             'sub' => 'ID '.$student->student_id,
             'initials' => strtoupper(mb_substr($student->name, 0, 2)),
+            'avatar_url' => $student->profilePhotoUrl(),
             'tone' => 'blue',
         ],
         'contacts' => $contacts,

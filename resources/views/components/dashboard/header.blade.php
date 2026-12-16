@@ -5,6 +5,7 @@
     'displayName',
     'roleLabel',
     'dashboardHref',
+    'profilePhotoUrl' => null,
 ])
 
 <header
@@ -458,11 +459,19 @@
                 title="Profile menu"
                 class="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white py-1.5 pl-1.5 pr-2.5 transition hover:bg-slate-50 md:pr-3"
             >
-                <span
-                    class="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 text-sm font-bold text-white"
-                >
-                    {{ strtoupper(substr($displayName ?? 'S', 0, 1)) }}
-                </span>
+                @if (!empty($profilePhotoUrl))
+                    <img
+                        src="{{ $profilePhotoUrl }}"
+                        alt="{{ $displayName }}"
+                        class="h-8 w-8 rounded-lg object-cover ring-1 ring-slate-200/80"
+                    >
+                @else
+                    <span
+                        class="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 text-sm font-bold text-white"
+                    >
+                        {{ strtoupper(substr($displayName ?? 'S', 0, 1)) }}
+                    </span>
+                @endif
                 <span class="hidden text-left leading-tight md:block">
                     <span
                         class="block max-w-[9rem] truncate text-sm font-semibold text-slate-800">{{ $displayName }}</span>

@@ -13,6 +13,7 @@ import 'models/logbook_plan.dart';
 import 'screens.dart';
 import 'widgets/app_feedback_snackbar.dart';
 import 'widgets/apple_motion.dart';
+import 'widgets/student_avatar.dart';
 import 'widgets/university_export_sheet.dart';
 
 const _bg = Color(0xFFF2F2F7);
@@ -78,6 +79,7 @@ class LogbookScreen extends StatefulWidget {
     this.onNotificationsTap,
     this.onProfileTap,
     this.profileInitial = 'S',
+    this.profilePhotoUrl,
     this.unreadCount = 0,
     this.studentRole = '',
     this.keyboardOpen = false,
@@ -93,6 +95,7 @@ class LogbookScreen extends StatefulWidget {
   final VoidCallback? onNotificationsTap;
   final VoidCallback? onProfileTap;
   final String profileInitial;
+  final String? profilePhotoUrl;
   final int unreadCount;
   final String studentRole;
   final bool keyboardOpen;
@@ -688,6 +691,8 @@ class _LogbookScreenState extends State<LogbookScreen> {
               savingSchedule: _savingSchedule,
               effectiveStateForDay: _effectiveDayState,
               profileInitial: widget.profileInitial,
+              profilePhotoUrl: widget.profilePhotoUrl,
+              api: widget.api,
               unreadCount: widget.unreadCount,
               exportingPdf: _exportingPdf,
               onExportPdf: _exportLogbookPdf,
@@ -971,6 +976,8 @@ class _ContextLogbookHeroHeader extends StatelessWidget {
     required this.effectiveStateForDay,
     required this.profileInitial,
     required this.unreadCount,
+    this.profilePhotoUrl,
+    this.api,
     this.exportingPdf = false,
     this.onExportPdf,
     required this.onSelectAllWeeks,
@@ -1001,6 +1008,8 @@ class _ContextLogbookHeroHeader extends StatelessWidget {
   final bool savingSchedule;
   final String Function(LogbookDay day) effectiveStateForDay;
   final String profileInitial;
+  final String? profilePhotoUrl;
+  final MobileApi? api;
   final int unreadCount;
   final bool exportingPdf;
   final VoidCallback? onExportPdf;
@@ -1171,26 +1180,17 @@ class _ContextLogbookHeroHeader extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(width: 6),
-                  Material(
-                    color: _blue,
-                    shape: const CircleBorder(),
-                    child: InkWell(
-                      onTap: onProfileTap,
-                      customBorder: const CircleBorder(),
-                      child: SizedBox(
-                        width: 36,
-                        height: 36,
-                        child: Center(
-                          child: Text(
-                            profileInitial,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
+                  InkWell(
+                    onTap: onProfileTap,
+                    customBorder: const CircleBorder(),
+                    child: StudentAvatar(
+                      initial: profileInitial,
+                      photoUrl: profilePhotoUrl,
+                      api: api,
+                      size: 36,
+                      backgroundColor: _blue,
+                      textColor: Colors.white,
+                      fontSize: 14,
                     ),
                   ),
                 ],

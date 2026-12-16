@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\HasApiTokens;
 
 /**
@@ -85,6 +86,18 @@ class Student extends Authenticatable
         'banner_sticker_style' => 'boolean',
         'banner_image_has_alpha' => 'boolean',
     ];
+
+    public function profilePhotoUrl(): ?string
+    {
+        $trimmed = trim((string) $this->profile_photo_path);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        return Str::startsWith($trimmed, ['http://', 'https://'])
+            ? $trimmed
+            : '/'.ltrim($trimmed, '/');
+    }
 
     /** @return BelongsTo<Lecturer, $this> */
     public function lecturer(): BelongsTo

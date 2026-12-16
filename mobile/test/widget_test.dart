@@ -4256,6 +4256,54 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'student profile photo shows on all five mobile navigation tabs',
+    (tester) async {
+      tester.view.physicalSize = const Size(430, 932);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      ChatMediaCache.clearMemory();
+      ChatMediaCache.disableDiskForTest = true;
+      final tinyPng = Uint8List.fromList(const [
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+        0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+        0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+        0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+      ]);
+
+      final api = _FakeMobileApi()
+        ..attachmentBytesOverride = tinyPng;
+      api.student['profile_photo_url'] = '/uploads/student-avatar.png';
+      await ChatMediaCache.put(
+        'http://api.example.test/uploads/student-avatar.png',
+        tinyPng,
+      );
+
+      await tester.pumpWidget(_appWithShell(api));
+      await tester.pumpAndSettle();
+
+      // All 5 tabs live inside an IndexedStack, or at minimum each selected tab
+      // displays the cached student avatar image without initial fallback.
+      expect(find.byKey(const Key('student-avatar-image')), findsWidgets);
+
+      for (final dockKey in const [
+        Key('dock-logbook'),
+        Key('dock-calendar'),
+        Key('dock-attendance'),
+        Key('dock-chat'),
+      ]) {
+        await tester.tap(find.byKey(dockKey));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('student-avatar-image')), findsWidgets);
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
 }
 
 Widget _appWithShell(
