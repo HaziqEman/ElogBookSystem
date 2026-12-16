@@ -235,6 +235,24 @@ class AdminDashboardService
             ];
         }
 
+        if (Schema::hasTable('student_profile_change_requests')) {
+            $pendingRequests = \App\Models\StudentProfileChangeRequest::with('student')
+                ->where('status', \App\Models\StudentProfileChangeRequest::STATUS_PENDING)
+                ->get();
+
+            if ($pendingRequests->isNotEmpty()) {
+                array_unshift($attention, [
+                    'tone' => 'amber',
+                    'icon' => 'fa-user-pen',
+                    'title' => 'Student profile changes pending',
+                    'detail' => $this->nameList($pendingRequests->pluck('student.name')->filter(), $pendingRequests->count())
+                        .' requested profile updates awaiting your confirmation.',
+                    'count' => $pendingRequests->count(),
+                    'href' => '/admin/profile-requests',
+                ]);
+            }
+        }
+
         try {
             DB::connection()->getPdo();
             $databaseStatus = 'Connected';

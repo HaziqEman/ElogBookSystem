@@ -46,6 +46,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   _MemoryFilter _memoryFilter = _MemoryFilter.all;
   late JsonMap _student = Map<String, dynamic>.from(widget.student);
   JsonMap _stats = const {'entries': 0, 'photos': 0, 'weeks': 0};
+  JsonMap? _pendingChangeRequest;
+  JsonMap? _latestChangeRequest;
   List<JsonMap> _memories = const [];
   bool _loading = true;
   bool _uploadingAvatar = false;
@@ -78,6 +80,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _student = Map<String, dynamic>.from(rawStudent);
           widget.onStudentUpdated?.call(_student);
         }
+        final rawPending = response['pending_change_request'];
+        _pendingChangeRequest = rawPending is Map
+            ? Map<String, dynamic>.from(rawPending)
+            : null;
+        final rawLatest = response['latest_change_request'];
+        _latestChangeRequest = rawLatest is Map
+            ? Map<String, dynamic>.from(rawLatest)
+            : null;
         if (rawStats is Map) {
           _stats = Map<String, dynamic>.from(rawStats);
         }
@@ -404,11 +414,42 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     const SizedBox(height: 18),
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
                       child: Row(
                         children: [
                           Expanded(
                             child: FilledButton.icon(
+                              key: const Key('profile-edit-btn'),
+                              onPressed: _openEditProfileSheet,
+                              icon: const Icon(
+                                Icons.edit_outlined,
+                                size: 17,
+                              ),
+                              label: const Text(
+                                'Edit profile',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: _pBlue,
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                                minimumSize: const Size(0, 44),
+                                shape: const StadiumBorder(),
+                                textStyle: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: FilledButton.tonalIcon(
                               key: const Key('profile-edit-photos-btn'),
                               onPressed: (_uploadingAvatar || _uploadingCover)
                                   ? null
@@ -423,61 +464,61 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 overflow: TextOverflow.ellipsis,
                               ),
                               style: FilledButton.styleFrom(
-                                backgroundColor: _pBlue,
-                                foregroundColor: Colors.white,
+                                backgroundColor: _pBlueSoft,
+                                foregroundColor: _pBlue,
                                 elevation: 0,
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
+                                  horizontal: 12,
                                   vertical: 10,
                                 ),
                                 minimumSize: const Size(0, 44),
                                 shape: const StadiumBorder(),
                                 textStyle: const TextStyle(
-                                  fontSize: 13.5,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: FilledButton.tonalIcon(
+                          const SizedBox(width: 8),
+                          Tooltip(
+                            message: 'Log out',
+                            child: FilledButton(
                               key: const Key('profile-logout-btn'),
                               onPressed: () async {
                                 Navigator.of(context).pop();
                                 await widget.onLogout();
                               },
-                              icon: const Icon(
-                                Icons.logout_rounded,
-                                size: 17,
-                                color: _pRed,
-                              ),
-                              label: const Text(
-                                'Log out',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(color: _pRed),
-                              ),
                               style: FilledButton.styleFrom(
                                 backgroundColor: const Color(0xFFF7F7FA),
                                 foregroundColor: _pRed,
                                 elevation: 0,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 10,
-                                ),
-                                minimumSize: const Size(0, 44),
-                                shape: const StadiumBorder(),
-                                textStyle: const TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                                padding: EdgeInsets.zero,
+                                minimumSize: const Size(44, 44),
+                                fixedSize: const Size(44, 44),
+                                shape: const CircleBorder(),
                               ),
+                              child: const Icon(Icons.logout_rounded, size: 18),
                             ),
                           ),
                         ],
                       ),
                     ),
+                    if (_pendingChangeRequest != null) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                        child: _PendingChangeBanner(
+                          pending: _pendingChangeRequest!,
+                        ),
+                      ),
+                    ] else if (_latestChangeRequest?['status'] == 'rejected') ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                        child: _RejectedChangeBanner(
+                          note: _latestChangeRequest?['admin_note'] as String?,
+                        ),
+                      ),
+                    ],
                     if (_loading)
                       const Padding(
                         padding: EdgeInsets.only(top: 12),
@@ -851,6 +892,49 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  String? _pendingValueFor(String field) {
+    final items = _pendingChangeRequest?['formatted_changes'];
+    if (items is! List) return null;
+    for (final item in items) {
+      if (item is Map && item['field'] == field) {
+        return item['to']?.toString();
+      }
+    }
+    return null;
+  }
+
+  Future<void> _openEditProfileSheet() async {
+    final result = await showModalBottomSheet<JsonMap>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _EditProfileSheet(
+        api: widget.api,
+        student: _student,
+        pendingChanges: _pendingChangeRequest?['changes'] is Map
+            ? Map<String, dynamic>.from(_pendingChangeRequest!['changes'] as Map)
+            : const {},
+      ),
+    );
+    if (!mounted || result == null) return;
+    final pending = result['pending_change_request'];
+    setState(() {
+      _pendingChangeRequest = pending is Map
+          ? Map<String, dynamic>.from(pending)
+          : _pendingChangeRequest;
+      _latestChangeRequest = null;
+    });
+    unawaited(
+      showAppStatusDialog(
+        context,
+        tone: AppStatusTone.success,
+        title: 'Pending Approval',
+        message: 'Your changes were sent to the admin for confirmation.',
+        autoDismiss: true,
+      ),
+    );
+  }
+
   List<Widget> _buildProfileDetails() {
     final lecturerFaculty = _student['lecturer_faculty']?.toString().trim() ?? '';
     final lecturerEmail = _student['lecturer_email']?.toString().trim() ?? '';
@@ -864,10 +948,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
         title: 'Personal & registration',
         icon: Icons.badge_outlined,
         rows: [
-          _DetailRowData('Full name', _displayValue(_student['name'])),
+          _DetailRowData(
+            'Full name',
+            _displayValue(_student['name']),
+            pendingValue: _pendingValueFor('name'),
+          ),
           _DetailRowData('Matric number', _displayValue(_student['matric_no'])),
           _DetailRowData('Email address', _displayValue(_student['email'])),
-          _DetailRowData('Phone number', _displayValue(_student['phone_no'])),
+          _DetailRowData(
+            'Phone number',
+            _displayValue(_student['phone_no']),
+            pendingValue: _pendingValueFor('phone_no'),
+          ),
         ],
       ),
       const SizedBox(height: 14),
@@ -875,7 +967,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
         title: 'Academic & faculty',
         icon: Icons.school_outlined,
         rows: [
-          _DetailRowData('Course', _displayValue(_student['course'])),
+          _DetailRowData(
+            'Course',
+            _displayValue(_student['course']),
+            pendingValue: _pendingValueFor('course'),
+          ),
+          _DetailRowData(
+            'Internship role',
+            _displayValue(_student['internship_role']),
+            pendingValue: _pendingValueFor('internship_role'),
+          ),
           _DetailRowData('University', _displayValue(_student['university'])),
           _DetailRowData(
             'Faculty evaluator',
@@ -892,16 +993,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _DetailRowData(
             'Start date',
             _displayValue(_student['internship_start']),
+            pendingValue: _pendingValueFor('internship_start'),
           ),
           _DetailRowData(
             'Duration',
             (_student['internship_weeks'] as num?) != null
                 ? '${_student['internship_weeks']} weeks'
                 : 'Not set',
+            pendingValue: _pendingValueFor('internship_weeks') != null
+                ? '${_pendingValueFor('internship_weeks')} weeks'
+                : null,
           ),
           _DetailRowData(
             'Working days',
             _displayValue(_student['working_days'], fallback: 'Mon to Fri'),
+            pendingValue: _pendingValueFor('working_days'),
           ),
         ],
       ),
@@ -926,21 +1032,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _DetailRowData(
             'Organisation Name',
             _displayValue(company['name'] ?? _student['company_name']),
+            pendingValue: _pendingValueFor('company_name'),
           ),
-          _DetailRowData('Department', _displayValue(company['department'])),
+          _DetailRowData(
+            'Department',
+            _displayValue(company['department']),
+            pendingValue: _pendingValueFor('department'),
+          ),
           _DetailRowData(
             'Workplace address',
             _displayValue(
               company['address'] ?? _student['organization_address'],
             ),
+            pendingValue: _pendingValueFor('organization_address'),
           ),
           _DetailRowData(
             'Office contact number',
             _displayValue(company['phone'] ?? _student['company_phone']),
+            pendingValue: _pendingValueFor('company_phone'),
           ),
           _DetailRowData(
             'Workplace email',
             _displayValue(company['email'] ?? _student['company_email']),
+            pendingValue: _pendingValueFor('company_email'),
           ),
         ],
       ),
@@ -957,20 +1071,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   _student['supervisor'],
               fallback: 'Not assigned',
             ),
+            pendingValue: _pendingValueFor('company_supervisor_name'),
           ),
           _DetailRowData(
             'Position',
             _displayValue(
               svo['position'] ?? _student['company_supervisor_position'],
             ),
+            pendingValue: _pendingValueFor('company_supervisor_position'),
           ),
           _DetailRowData(
             'Direct mobile / ext.',
             _displayValue(svo['phone'] ?? _student['company_supervisor_phone']),
+            pendingValue: _pendingValueFor('company_supervisor_phone'),
           ),
           _DetailRowData(
             'Work email',
             _displayValue(svo['email'] ?? _student['company_supervisor_email']),
+            pendingValue: _pendingValueFor('company_supervisor_email'),
           ),
         ],
       ),
@@ -1226,11 +1344,17 @@ class _StatColumn extends StatelessWidget {
 }
 
 class _DetailRowData {
-  const _DetailRowData(this.label, this.value, {this.subtitle});
+  const _DetailRowData(
+    this.label,
+    this.value, {
+    this.subtitle,
+    this.pendingValue,
+  });
 
   final String label;
   final String value;
   final String? subtitle;
+  final String? pendingValue;
 }
 
 class _DetailCard extends StatelessWidget {
@@ -1317,6 +1441,27 @@ class _DetailCard extends StatelessWidget {
                     Text(
                       rows[i].subtitle!,
                       style: const TextStyle(color: _pMute, fontSize: 12),
+                    ),
+                  ],
+                  if (rows[i].pendingValue != null) ...[
+                    const SizedBox(height: 5),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF3C7),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'Pending: ${rows[i].pendingValue}',
+                        style: const TextStyle(
+                          color: Color(0xFF92400E),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
                   ],
                 ],
@@ -1556,6 +1701,679 @@ class _MemoriesLightboxState extends State<_MemoriesLightbox> {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _PendingChangeBanner extends StatelessWidget {
+  const _PendingChangeBanner({required this.pending});
+
+  final JsonMap pending;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = (pending['formatted_changes'] as List<dynamic>? ?? [])
+        .whereType<Map>()
+        .map((m) => Map<String, dynamic>.from(m))
+        .toList();
+
+    return Container(
+      key: const Key('profile-pending-banner'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFFDE68A)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(
+                Icons.hourglass_top_rounded,
+                size: 16,
+                color: Color(0xFFB45309),
+              ),
+              SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  'Pending admin approval',
+                  style: TextStyle(
+                    color: Color(0xFF92400E),
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Waiting for admin to confirm your changes before updating your profile.',
+            style: TextStyle(
+              color: Color(0xFF92400E),
+              fontSize: 12,
+              height: 1.35,
+            ),
+          ),
+          if (items.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            for (final item in items)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  '• ${item['label']}: ${item['to']}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xFF78350F),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _RejectedChangeBanner extends StatelessWidget {
+  const _RejectedChangeBanner({this.note});
+
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) {
+    final trimmed = note?.trim() ?? '';
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF1F2),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFFECDD3)),
+      ),
+      child: Text(
+        trimmed.isEmpty
+            ? 'Your last profile change request was declined.'
+            : 'Your last profile change request was declined. Reason: $trimmed',
+        style: const TextStyle(
+          color: Color(0xFF9F1239),
+          fontSize: 12.5,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+    );
+  }
+}
+
+class _EditProfileSheet extends StatefulWidget {
+  const _EditProfileSheet({
+    required this.api,
+    required this.student,
+    this.pendingChanges = const {},
+  });
+
+  final MobileApi api;
+  final JsonMap student;
+  final JsonMap pendingChanges;
+
+  @override
+  State<_EditProfileSheet> createState() => _EditProfileSheetState();
+}
+
+class _EditProfileSheetState extends State<_EditProfileSheet> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _phoneCtrl;
+  late final TextEditingController _courseCtrl;
+  late final TextEditingController _roleCtrl;
+  late final TextEditingController _weeksCtrl;
+  late final TextEditingController _companyNameCtrl;
+  late final TextEditingController _departmentCtrl;
+  late final TextEditingController _addressCtrl;
+  late final TextEditingController _companyPhoneCtrl;
+  late final TextEditingController _companyEmailCtrl;
+  late final TextEditingController _svoNameCtrl;
+  late final TextEditingController _svoPositionCtrl;
+  late final TextEditingController _svoPhoneCtrl;
+  late final TextEditingController _svoEmailCtrl;
+
+  DateTime? _startDate;
+  late final Set<int> _workingDays;
+  bool _saving = false;
+
+  String _initialStr(String key, [String? nestedParent, String? nestedKey]) {
+    if (widget.pendingChanges.containsKey(key)) {
+      return widget.pendingChanges[key]?.toString() ?? '';
+    }
+    final direct = widget.student[key]?.toString().trim() ?? '';
+    if (direct.isNotEmpty) return direct;
+    if (nestedParent != null && nestedKey != null) {
+      final parent = widget.student[nestedParent];
+      if (parent is Map) return parent[nestedKey]?.toString().trim() ?? '';
+    }
+    return '';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: _initialStr('name'));
+    _phoneCtrl = TextEditingController(text: _initialStr('phone_no'));
+    _courseCtrl = TextEditingController(text: _initialStr('course'));
+    _roleCtrl = TextEditingController(text: _initialStr('internship_role'));
+
+    final rawWeeks =
+        widget.pendingChanges['internship_weeks'] ??
+        widget.student['internship_weeks'] ??
+        14;
+    _weeksCtrl = TextEditingController(text: rawWeeks.toString());
+
+    final rawStart = _initialStr('internship_start');
+    _startDate = DateTime.tryParse(rawStart);
+
+    final pendingDays = widget.pendingChanges['working_days']?.toString();
+    if (pendingDays != null && pendingDays.isNotEmpty) {
+      _workingDays = pendingDays
+          .split(',')
+          .map((s) => int.tryParse(s.trim()))
+          .whereType<int>()
+          .toSet();
+    } else if (widget.student['working_days_list'] is List) {
+      _workingDays = (widget.student['working_days_list'] as List)
+          .whereType<num>()
+          .map((d) => d.toInt())
+          .toSet();
+    } else {
+      _workingDays = {1, 2, 3, 4, 5};
+    }
+
+    _companyNameCtrl = TextEditingController(
+      text: _initialStr('company_name', 'company', 'name'),
+    );
+    _departmentCtrl = TextEditingController(
+      text: _initialStr('department', 'company', 'department'),
+    );
+    _addressCtrl = TextEditingController(
+      text: _initialStr('organization_address', 'company', 'address'),
+    );
+    _companyPhoneCtrl = TextEditingController(
+      text: _initialStr('company_phone', 'company', 'phone'),
+    );
+    _companyEmailCtrl = TextEditingController(
+      text: _initialStr('company_email', 'company', 'email'),
+    );
+
+    _svoNameCtrl = TextEditingController(
+      text: _initialStr(
+        'company_supervisor_name',
+        'industry_supervisor',
+        'name',
+      ),
+    );
+    _svoPositionCtrl = TextEditingController(
+      text: _initialStr(
+        'company_supervisor_position',
+        'industry_supervisor',
+        'position',
+      ),
+    );
+    _svoPhoneCtrl = TextEditingController(
+      text: _initialStr(
+        'company_supervisor_phone',
+        'industry_supervisor',
+        'phone',
+      ),
+    );
+    _svoEmailCtrl = TextEditingController(
+      text: _initialStr(
+        'company_supervisor_email',
+        'industry_supervisor',
+        'email',
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    for (final c in [
+      _nameCtrl,
+      _phoneCtrl,
+      _courseCtrl,
+      _roleCtrl,
+      _weeksCtrl,
+      _companyNameCtrl,
+      _departmentCtrl,
+      _addressCtrl,
+      _companyPhoneCtrl,
+      _companyEmailCtrl,
+      _svoNameCtrl,
+      _svoPositionCtrl,
+      _svoPhoneCtrl,
+      _svoEmailCtrl,
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _pickStartDate() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _startDate ?? DateTime.now(),
+      firstDate: DateTime(2020, 1, 1),
+      lastDate: DateTime(2100, 12, 31),
+    );
+    if (picked != null && mounted) setState(() => _startDate = picked);
+  }
+
+  Future<void> _submit() async {
+    if (_saving || !(_formKey.currentState?.validate() ?? false)) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _saving = true);
+
+    try {
+      final sortedDays = _workingDays.toList()..sort();
+      final payload = <String, dynamic>{
+        'name': _nameCtrl.text.trim(),
+        'phone_no': _phoneCtrl.text.trim(),
+        'course': _courseCtrl.text.trim(),
+        'internship_role': _roleCtrl.text.trim(),
+        'internship_start': _startDate == null
+            ? null
+            : '${_startDate!.year.toString().padLeft(4, '0')}-'
+                '${_startDate!.month.toString().padLeft(2, '0')}-'
+                '${_startDate!.day.toString().padLeft(2, '0')}',
+        'internship_weeks': int.tryParse(_weeksCtrl.text.trim()),
+        'working_days': sortedDays.isEmpty ? [1, 2, 3, 4, 5] : sortedDays,
+        'company_name': _companyNameCtrl.text.trim(),
+        'department': _departmentCtrl.text.trim(),
+        'organization_address': _addressCtrl.text.trim(),
+        'company_phone': _companyPhoneCtrl.text.trim(),
+        'company_email': _companyEmailCtrl.text.trim(),
+        'company_supervisor_name': _svoNameCtrl.text.trim(),
+        'company_supervisor_position': _svoPositionCtrl.text.trim(),
+        'company_supervisor_phone': _svoPhoneCtrl.text.trim(),
+        'company_supervisor_email': _svoEmailCtrl.text.trim(),
+      };
+      final response = await widget.api.requestProfileChange(payload);
+      if (!mounted) return;
+      Navigator.of(context).pop(response);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      unawaited(
+        showAppStatusDialog(
+          context,
+          tone: AppStatusTone.error,
+          title: 'Could not submit changes',
+          message: friendlyErrorMessage(
+            error,
+            fallback: 'Could not submit profile changes. Please try again.',
+          ),
+        ),
+      );
+    }
+  }
+
+  Widget _field(
+    String label,
+    TextEditingController controller, {
+    Key? fieldKey,
+    TextInputType? keyboardType,
+    int maxLines = 1,
+    bool requiredField = false,
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            color: _pInk,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 5),
+        TextFormField(
+          key: fieldKey,
+          controller: controller,
+          keyboardType: keyboardType,
+          maxLines: maxLines,
+          decoration: InputDecoration(
+            filled: true,
+            fillColor: _pBg,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 12,
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: _pLine),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: _pLine),
+            ),
+          ),
+          validator: requiredField
+              ? (v) => (v == null || v.trim().isEmpty) ? 'Required' : null
+              : null,
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final topPad = MediaQuery.paddingOf(context).top;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+        child: Container(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height - topPad - 20,
+          ),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+          ),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 12, 8),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Edit profile',
+                            style: TextStyle(
+                              fontFamily: 'Jost',
+                              fontSize: 20,
+                              fontWeight: FontWeight.w600,
+                              color: _pInk,
+                            ),
+                          ),
+                          Text(
+                            'Changes wait for admin approval before applying.',
+                            style: TextStyle(color: _pMute, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: _saving ? null : () => Navigator.pop(context),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1, color: _pLine),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _field(
+                          'Full name',
+                          _nameCtrl,
+                          fieldKey: const Key('profile-edit-name'),
+                          requiredField: true,
+                        ),
+                        _field(
+                          'Phone number',
+                          _phoneCtrl,
+                          fieldKey: const Key('profile-edit-phone'),
+                          keyboardType: TextInputType.phone,
+                        ),
+                        _field('Course', _courseCtrl),
+                        _field('Internship role', _roleCtrl),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Internship dates',
+                          style: TextStyle(
+                            color: _pInk,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Start date',
+                                    style: TextStyle(
+                                      color: _pInk,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 5),
+                                  InkWell(
+                                    key: const Key('profile-edit-start'),
+                                    onTap: _saving ? null : _pickStartDate,
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: Container(
+                                      height: 46,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: _pBg,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(color: _pLine),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              _startDate == null
+                                                  ? 'dd/mm/yyyy'
+                                                  : '${_startDate!.day.toString().padLeft(2, '0')}/${_startDate!.month.toString().padLeft(2, '0')}/${_startDate!.year}',
+                                              style: TextStyle(
+                                                color: _startDate == null
+                                                    ? _pMute
+                                                    : _pInk,
+                                                fontSize: 13.5,
+                                              ),
+                                            ),
+                                          ),
+                                          const Icon(
+                                            Icons.calendar_month_outlined,
+                                            size: 18,
+                                            color: _pMute,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              flex: 2,
+                              child: _field(
+                                'Total weeks',
+                                _weeksCtrl,
+                                fieldKey: const Key('profile-edit-weeks'),
+                                keyboardType: TextInputType.number,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const Text(
+                          'Working days',
+                          style: TextStyle(
+                            color: _pInk,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final entry in const [
+                              (1, 'Mon'),
+                              (2, 'Tue'),
+                              (3, 'Wed'),
+                              (4, 'Thu'),
+                              (5, 'Fri'),
+                              (6, 'Sat'),
+                              (7, 'Sun'),
+                            ])
+                              Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  key: Key('profile-edit-day-${entry.$1}'),
+                                  onTap: _saving
+                                      ? null
+                                      : () => setState(() {
+                                          if (_workingDays.contains(entry.$1)) {
+                                            _workingDays.remove(entry.$1);
+                                          } else {
+                                            _workingDays.add(entry.$1);
+                                          }
+                                        }),
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: Container(
+                                    constraints: const BoxConstraints(
+                                      minWidth: 46,
+                                      minHeight: 38,
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: _workingDays.contains(entry.$1)
+                                          ? _pBlueSoft
+                                          : _pBg,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: _workingDays.contains(entry.$1)
+                                            ? _pBlue
+                                            : _pLine,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      entry.$2,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: _workingDays.contains(entry.$1)
+                                            ? _pBlue
+                                            : _pInk,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        _field(
+                          'Company name',
+                          _companyNameCtrl,
+                          fieldKey: const Key('profile-edit-company'),
+                        ),
+                        _field('Department', _departmentCtrl),
+                        _field(
+                          'Workplace address',
+                          _addressCtrl,
+                          maxLines: 2,
+                        ),
+                        _field(
+                          'Office phone',
+                          _companyPhoneCtrl,
+                          keyboardType: TextInputType.phone,
+                        ),
+                        _field(
+                          'Workplace email',
+                          _companyEmailCtrl,
+                          keyboardType: TextInputType.emailAddress,
+                        ),
+                        _field('Industry supervisor name', _svoNameCtrl),
+                        _field('Supervisor position', _svoPositionCtrl),
+                        _field(
+                          'Supervisor phone',
+                          _svoPhoneCtrl,
+                          keyboardType: TextInputType.phone,
+                        ),
+                        _field(
+                          'Supervisor email',
+                          _svoEmailCtrl,
+                          keyboardType: TextInputType.emailAddress,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  10,
+                  20,
+                  MediaQuery.paddingOf(context).bottom + 14,
+                ),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    key: const Key('profile-edit-submit'),
+                    onPressed: _saving ? null : _submit,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _pBlue,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size.fromHeight(48),
+                      shape: const StadiumBorder(),
+                      textStyle: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    child: _saving
+                        ? const SizedBox(
+                            height: 20,
+                            width: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Text('Submit for approval'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

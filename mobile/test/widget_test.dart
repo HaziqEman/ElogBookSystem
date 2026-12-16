@@ -4808,6 +4808,120 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'newly registered student shows Week 1 of 16 and 6 working days instead of Week 51',
+    (tester) async {
+      tester.view.physicalSize = const Size(430, 932);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final todayStr = DateTime.now().toIso8601String().substring(0, 10);
+      final api = _FakeMobileApi()
+        ..student['internship_start'] = todayStr
+        ..student['internship_weeks'] = 16
+        ..student['working_days'] = [1, 2, 3, 4, 5, 6]
+        ..plannerResponse = {
+          'start_date': todayStr,
+          'total_weeks': 16,
+          'working_days': [1, 2, 3, 4, 5, 6],
+          'weeks': [
+            {
+              'number': 1,
+              'start': todayStr,
+              'end': todayStr,
+              'required': 6,
+              'done': 0,
+              'missing': 0,
+              'percent': 0,
+              'status': 'current',
+              'is_current': true,
+              'days': <JsonMap>[],
+            },
+          ],
+        };
+
+      await tester.pumpWidget(_appWithShell(api));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Week 1 of 16'), findsOneWidget);
+      expect(find.textContaining('Week 51'), findsNothing);
+      expect(find.text('0 / 6 logged'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'student profile edit submits pending request and shows pending admin approval banner',
+    (tester) async {
+      tester.view.physicalSize = const Size(430, 932);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final api = _FakeMobileApi()
+        ..profileOverride = {
+          'student': {
+            'id': 7,
+            'name': 'Alya Hassan',
+            'email': 'alya@student.test',
+            'matric_no': '2025110501',
+            'phone_no': '0123456789',
+            'course': 'Computer Science',
+            'internship_start': '2026-10-05',
+            'internship_weeks': 14,
+            'working_days': 'Mon, Tue, Wed, Thu, Fri',
+            'working_days_list': [1, 2, 3, 4, 5],
+            'company': {
+              'name': 'Old Co Sdn Bhd',
+              'department': 'IT',
+              'address': 'KL',
+              'phone': '03-1111 2222',
+              'email': 'hr@old.test',
+            },
+            'industry_supervisor': <String, dynamic>{},
+          },
+          'pending_change_request': null,
+          'stats': {'entries': 0, 'photos': 0, 'weeks': 14},
+          'memories': <JsonMap>[],
+        };
+
+      await tester.pumpWidget(_appWithShell(api));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('dashboard-profile-btn')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('profile-edit-btn')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('profile-edit-phone')),
+        '019-999 8888',
+      );
+      await tester.ensureVisible(find.byKey(const Key('profile-edit-day-6')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('profile-edit-day-6')));
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('profile-edit-submit')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(api.profileChangeCalls, 1);
+      expect(api.lastProfileChangePayload?['phone_no'], '019-999 8888');
+      expect(
+        api.lastProfileChangePayload?['working_days'],
+        [1, 2, 3, 4, 5, 6],
+      );
+      expect(find.byKey(const Key('app-status-dialog')), findsOneWidget);
+      expect(find.text('Pending Approval'), findsOneWidget);
+      expect(find.byKey(const Key('profile-pending-banner')), findsOneWidget);
+
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('app-status-dialog')), findsNothing);
+      expect(find.text('Pending admin approval'), findsOneWidget);
+    },
+  );
 }
 
 Widget _appWithShell(
@@ -4898,6 +5012,8 @@ class _FakeMobileApi extends MobileApi {
   JsonMap? savedUniversity;
   int taskToggleCalls = 0;
   int aiHelpCalls = 0;
+  int profileChangeCalls = 0;
+  Map<String, dynamic>? lastProfileChangePayload;
   String? lastAiRole;
   String? lastAiBackground;
   int signInCalls = 0;
@@ -5041,6 +5157,27 @@ class _FakeMobileApi extends MobileApi {
       'student': student,
       'stats': {'entries': createdEntries.length, 'photos': 0, 'weeks': 14},
       'memories': <JsonMap>[],
+    };
+  }
+
+  @override
+  Future<JsonMap> requestProfileChange(Map<String, dynamic> fields) async {
+    profileChangeCalls++;
+    lastProfileChangePayload = Map<String, dynamic>.from(fields);
+    final formatted = <JsonMap>[
+      if (fields['phone_no'] != null)
+        {'field': 'phone_no', 'label': 'Phone number', 'from': '0123456789', 'to': '${fields['phone_no']}'},
+      if (fields['working_days'] != null)
+        {'field': 'working_days', 'label': 'Working days', 'from': 'Mon to Fri', 'to': 'Mon, Tue, Wed, Thu, Fri, Sat'},
+    ];
+    return {
+      'message': 'Changes submitted for admin approval.',
+      'pending_change_request': {
+        'id': 1,
+        'status': 'pending',
+        'changes': fields,
+        'formatted_changes': formatted,
+      },
     };
   }
 

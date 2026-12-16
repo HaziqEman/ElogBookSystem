@@ -19,6 +19,7 @@ use App\Services\ChatService;
 use App\Services\ChatUploader;
 use App\Services\CloudinaryUploader;
 use App\Services\StudentAttendanceService;
+use App\Services\StudentProfileChangeService;
 use App\Services\WeekPlanner;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
@@ -76,6 +77,9 @@ class MobileStudentController extends Controller
                 'course' => $student->course,
                 'profile_photo_url' => $student->profilePhotoUrl(),
                 'cover_photo_url' => $this->mediaUrl($student->banner_image_path ?? null),
+                'internship_start' => $student->internship_start?->toDateString(),
+                'internship_weeks' => $student->internship_weeks,
+                'working_days' => WeekPlanner::parseDays($student->working_days),
             ],
             'attendance' => $attendance ? $this->attendancePayload($attendance) : null,
             'stats' => [
@@ -563,7 +567,7 @@ class MobileStudentController extends Controller
         ];
     }
 
-    public function profile(Request $request): JsonResponse
+    public function profile(Request $request, StudentProfileChangeService $changes): JsonResponse
     {
         $student = $this->student($request);
         $student->loadMissing(['lecturer', 'supervisor', 'university']);
@@ -663,14 +667,35 @@ class MobileStudentController extends Controller
             })
             ->all();
 
+        $pending = $changes->pendingFor($student);
+        $latest = $pending ? null : $changes->latestDecidedFor($student);
+
         return response()->json([
             'student' => $this->profileStudentPayload($student, $workingDaysLabel),
+            'pending_change_request' => $changes->payload($pending),
+            'latest_change_request' => $changes->payload($latest),
             'stats' => [
                 'entries' => $logbookCount,
                 'photos' => count($sortedMemories),
                 'weeks' => (int) ($student->internship_weeks ?: 0),
             ],
             'memories' => $sortedMemories,
+        ]);
+    }
+
+    public function requestProfileChange(Request $request, StudentProfileChangeService $changes): JsonResponse
+    {
+        $student = $this->student($request);
+        $validated = $request->validate($changes->validationRules());
+        $pending = $changes->submit($student, $validated);
+
+        if (! $pending) {
+            return response()->json(['message' => 'No changes detected.'], 422);
+        }
+
+        return response()->json([
+            'message' => 'Changes submitted for admin approval.',
+            'pending_change_request' => $changes->payload($pending),
         ]);
     }
 
@@ -759,6 +784,7 @@ class MobileStudentController extends Controller
             'internship_start' => $student->internship_start?->toDateString(),
             'internship_weeks' => $student->internship_weeks,
             'working_days' => $workingDaysLabel,
+            'working_days_list' => WeekPlanner::parseDays($student->working_days),
             'profile_photo_url' => $this->mediaUrl($student->profile_photo_path ?? null),
             'cover_photo_url' => $this->mediaUrl($student->banner_image_path ?? null),
             'company' => [

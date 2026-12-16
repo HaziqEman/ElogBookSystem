@@ -229,6 +229,9 @@ class MobileApi {
 
   Future<JsonMap> profile() => _request('GET', 'profile');
 
+  Future<JsonMap> requestProfileChange(Map<String, dynamic> fields) =>
+      _request('POST', 'profile/request-change', body: fields);
+
   Future<JsonMap> updateProfileMedia({
     MobileUpload? avatar,
     MobileUpload? cover,

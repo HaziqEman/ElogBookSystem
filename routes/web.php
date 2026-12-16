@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\Admin\AdminLecturerController;
 use App\Http\Controllers\Admin\AdminLecturerImportController;
+use App\Http\Controllers\Admin\AdminProfileChangeController;
 use App\Http\Controllers\Admin\AdminStudentController;
 use App\Http\Controllers\Admin\AdminStudentImportController;
 use App\Http\Controllers\Admin\AdminSupervisorController;
@@ -27,6 +28,7 @@ use App\Http\Controllers\Student\StudentCalendarController;
 use App\Http\Controllers\Student\StudentDashboardController;
 use App\Http\Controllers\Student\StudentLogbookEditController;
 use App\Http\Controllers\Student\StudentMessageController;
+use App\Http\Controllers\Student\StudentProfileController;
 use App\Http\Controllers\Student\StudentReminderController;
 use App\Http\Controllers\Student\StudentScheduleController;
 use App\Http\Controllers\Student\StudentTodoController;
@@ -105,6 +107,9 @@ Route::middleware('auth:student')->group(function () {
 
     Route::post('/student/university', [StudentUniversityController::class, 'update'])->middleware('throttle:10,1');
     Route::get('/student/university/search', [StudentUniversityController::class, 'search'])->middleware('throttle:30,1');
+
+    Route::get('/student/profile', [StudentProfileController::class, 'show'])->name('student.profile');
+    Route::post('/student/profile/request-change', [StudentProfileController::class, 'requestChange'])->name('student.profile.request');
 });
 
 Route::middleware('auth:lecturer')->group(function () {
@@ -195,6 +200,9 @@ Route::middleware('auth:admin')->group(function () {
     // Extra admin tools. These must come BEFORE the resource routes below,
     // otherwise /admin/students/export would be read as /admin/students/{id}.
     Route::get('/admin/students/export', [AdminStudentController::class, 'export']);
+    Route::get('/admin/profile-requests', [AdminProfileChangeController::class, 'index']);
+    Route::post('/admin/profile-requests/{id}/approve', [AdminProfileChangeController::class, 'approve'])->whereNumber('id');
+    Route::post('/admin/profile-requests/{id}/reject', [AdminProfileChangeController::class, 'reject'])->whereNumber('id');
     Route::get('/admin/students/import', [AdminStudentImportController::class, 'show']);
     Route::get('/admin/students/import/template', [AdminStudentImportController::class, 'template']);
     Route::post('/admin/students/import', [AdminStudentImportController::class, 'store']);

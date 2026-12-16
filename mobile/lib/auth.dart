@@ -493,7 +493,7 @@ class _MobileRegisterScreenState extends State<MobileRegisterScreen> {
   final _svoPhoneController = TextEditingController();
   final _svoEmailController = TextEditingController();
   final _internshipWeeksController = TextEditingController(text: '14');
-  DateTime? _internshipStart;
+  DateTime? _internshipStart = DateTime.now();
   final Set<int> _workingDays = {1, 2, 3, 4, 5};
 
   int _wizardStep = 1;
@@ -672,6 +672,11 @@ class _MobileRegisterScreenState extends State<MobileRegisterScreen> {
         _wizardStep = 1;
         _error = 'Please assign your faculty lecturer.';
       });
+      return;
+    }
+
+    if (_internshipStart == null) {
+      setState(() => _error = 'Please select your internship start date.');
       return;
     }
 

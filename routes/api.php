@@ -25,6 +25,7 @@ Route::prefix('mobile')->group(function (): void {
         Route::post('/logout', [MobileAuthController::class, 'logout']);
         Route::get('/profile', [MobileStudentController::class, 'profile']);
         Route::post('/profile/media', [MobileStudentController::class, 'updateProfileMedia']);
+        Route::post('/profile/request-change', [MobileStudentController::class, 'requestProfileChange']);
         Route::get('/dashboard', [MobileStudentController::class, 'dashboard']);
         Route::get('/logbooks', [MobileStudentController::class, 'logbooks']);
         Route::get('/logbooks/pdf', [LogbookPdfController::class, 'student']);

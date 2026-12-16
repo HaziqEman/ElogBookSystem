@@ -4045,8 +4045,9 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
     _selectedDate = widget.entry?.date ?? widget.initialDate ?? DateTime.now();
     _controller.text = widget.entry?.description ?? '';
     _roleController.text = widget.initialRole.trim();
-    _manualWeek =
-        widget.entry?.week ?? widget.initialWeek ?? _weekNumber(_selectedDate);
+    _manualWeek = (widget.entry?.week ?? widget.initialWeek ?? 1)
+        .clamp(1, 52)
+        .toInt();
     _existingAttachments = List<LogbookAttachment>.from(
       widget.entry?.attachments ?? const [],
     );
@@ -4281,7 +4282,8 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
     if (start == null) return _manualWeek;
     final monday = date.subtract(Duration(days: date.weekday - 1));
     final startMonday = start.subtract(Duration(days: start.weekday - 1));
-    return monday.difference(startMonday).inDays ~/ 7 + 1;
+    final week = monday.difference(startMonday).inDays ~/ 7 + 1;
+    return week < 1 ? 1 : week;
   }
 
   Future<void> _openGuidedEntry() async {
@@ -6020,15 +6022,6 @@ class _GuidedEntrySheetState extends State<_GuidedEntrySheet> {
       ),
     );
   }
-}
-
-int _weekNumber(DateTime date) {
-  final firstMonday = date.subtract(Duration(days: date.weekday - 1));
-  final yearStart = DateTime(date.year, 1, 1);
-  final firstYearMonday = yearStart.subtract(
-    Duration(days: yearStart.weekday - 1),
-  );
-  return firstMonday.difference(firstYearMonday).inDays ~/ 7 + 1;
 }
 
 String _formatLongDate(DateTime date) {

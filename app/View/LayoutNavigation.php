@@ -2,7 +2,9 @@
 
 namespace App\View;
 
+use App\Models\StudentProfileChangeRequest;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 final class LayoutNavigation
 {
@@ -42,6 +44,12 @@ final class LayoutNavigation
                     'icon' => 'fa-comments',
                     'label' => 'Messages',
                     'match' => ['student/messages', 'student/messages/*'],
+                ],
+                [
+                    'href' => '/student/profile',
+                    'icon' => 'fa-id-card',
+                    'label' => 'Profile',
+                    'match' => ['student/profile', 'student/profile/*'],
                 ],
             ];
         }
@@ -109,7 +117,7 @@ final class LayoutNavigation
             ];
         }
 
-        return [
+        $adminItems = [
             [
                 'href' => '/admin/dashboard',
                 'icon' => 'fa-sliders',
@@ -122,6 +130,20 @@ final class LayoutNavigation
                 'label' => 'Manage Students',
                 'match' => ['admin/students', 'admin/students/*'],
             ],
+        ];
+
+        if (Schema::hasTable('student_profile_change_requests')) {
+            $pendingCount = StudentProfileChangeRequest::where('status', StudentProfileChangeRequest::STATUS_PENDING)->count();
+            $adminItems[] = [
+                'href' => '/admin/profile-requests',
+                'icon' => 'fa-user-pen',
+                'label' => 'Profile Requests',
+                'match' => ['admin/profile-requests', 'admin/profile-requests/*'],
+                'badge' => $pendingCount > 0 ? $pendingCount : null,
+            ];
+        }
+
+        return array_merge($adminItems, [
             [
                 'href' => '/admin/lecturers',
                 'icon' => 'fa-user-tie',
@@ -158,6 +180,6 @@ final class LayoutNavigation
                 'label' => 'Supervisor Rubric',
                 'match' => ['admin/supervisor-rubric', 'admin/supervisor-rubric/*'],
             ],
-        ];
+        ]);
     }
 }

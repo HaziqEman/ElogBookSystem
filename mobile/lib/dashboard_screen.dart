@@ -258,6 +258,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     for (final week in weeks) {
       if (week.isCurrent) return week;
     }
+    // Not started yet -> Week 1. Finished -> last week.
+    if (DateTime.now().isBefore(weeks.first.start)) return weeks.first;
     return weeks.last;
   }
 
@@ -283,8 +285,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final p = _DashboardPalette.of(context);
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
     final currentWeek = _currentWeek();
+    final planStart = widget.plan?.startDate;
     final currentWeekNumber =
-        currentWeek?.number ?? _fallbackWeekNumber(DateTime.now());
+        currentWeek?.number ??
+        (planStart != null
+            ? math.max(1, _weeksSince(planStart, DateTime.now()))
+            : _fallbackWeekNumber(DateTime.now()));
     final totalWeeks = widget.plan?.totalWeeks ?? 0;
     final loggedDays = currentWeek?.done ?? 0;
     final requiredDays = currentWeek != null && currentWeek.required > 0
@@ -462,9 +468,12 @@ class _DashboardHeroHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = palette;
     final topPad = MediaQuery.paddingOf(context).top;
-    final weekLabel = totalWeeks > 0
-        ? 'Week $weekNumber of $totalWeeks'
-        : 'Week $weekNumber';
+    final hasDates = plan?.startDate != null;
+    final weekLabel = !hasDates
+        ? 'Internship dates not set'
+        : (totalWeeks > 0
+              ? 'Week $weekNumber of $totalWeeks'
+              : 'Week $weekNumber');
     final subtitle = '${_shortTodayDate(DateTime.now())} · $weekLabel';
     final segments = _buildWeekSegments(p);
 
@@ -635,7 +644,9 @@ class _DashboardHeroHeader extends StatelessWidget {
                       children: [
                         Flexible(
                           child: Text(
-                            'Week $weekNumber progress',
+                            hasDates
+                                ? 'Week $weekNumber progress'
+                                : 'This week',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -2345,6 +2356,20 @@ String _shortTodayDate(DateTime date) {
 
 String _dateKey(DateTime date) =>
     '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+int _weeksSince(DateTime start, DateTime date) {
+  final startMonday = DateTime(
+    start.year,
+    start.month,
+    start.day,
+  ).subtract(Duration(days: start.weekday - 1));
+  final dateMonday = DateTime(
+    date.year,
+    date.month,
+    date.day,
+  ).subtract(Duration(days: date.weekday - 1));
+  return dateMonday.difference(startMonday).inDays ~/ 7 + 1;
+}
 
 int _fallbackWeekNumber(DateTime date) {
   final firstMonday = date.subtract(Duration(days: date.weekday - 1));

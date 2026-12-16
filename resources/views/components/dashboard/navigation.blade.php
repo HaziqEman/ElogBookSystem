@@ -24,9 +24,12 @@
                 <i class="fa-solid {{ $item['icon'] }}"></i>
             </span>
             <span class="messages-nav-label truncate">{{ $item['label'] }}</span>
+            @if (! empty($item['badge']))
+                <span class="ml-auto inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-amber-400 px-1.5 text-[10px] font-bold leading-5 text-slate-900">{{ $item['badge'] }}</span>
+            @endif
             <i
                 data-nav-indicator
-                class="fa-solid fa-chevron-right ml-auto text-[10px] text-indigo-100/75"></i>
+                class="fa-solid fa-chevron-right {{ empty($item['badge']) ? 'ml-auto' : 'ml-1' }} text-[10px] text-indigo-100/75"></i>
         </a>
     @endforeach
 </nav>

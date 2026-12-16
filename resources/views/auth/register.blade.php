@@ -857,7 +857,8 @@
                                         id="internship_start"
                                         type="date"
                                         name="internship_start"
-                                        value="{{ old('internship_start') }}"
+                                        required
+                                        value="{{ old('internship_start', now()->timezone(\App\Models\Attendance::TIMEZONE)->toDateString()) }}"
                                         class="{{ $errors->has('internship_start') ? 'border-rose-300 focus:border-rose-400 focus:ring-rose-500/15' : 'border-slate-200 focus:border-blue-500 focus:ring-blue-500/15' }} w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition focus:outline-none focus:ring-4"
                                     >
                                     @error('internship_start')

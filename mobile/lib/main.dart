@@ -145,6 +145,24 @@ class ELogbookApp extends StatelessWidget {
   }
 }
 
+/// Builds a first plan from the registration data so dates and working days
+/// show correctly before the planner endpoint answers.
+LogbookPlan _seedPlanFromStudent(JsonMap student) {
+  final rawDays = student['working_days'];
+  final days = rawDays is List
+      ? rawDays.whereType<num>().map((d) => d.toInt()).toList()
+      : <int>[];
+  final weeks = student['internship_weeks'];
+  return LogbookPlan(
+    startDate: DateTime.tryParse(
+      (student['internship_start'] as String?) ?? '',
+    ),
+    totalWeeks: weeks is num ? weeks.toInt() : 0,
+    workingDays: days,
+    weeks: const [],
+  );
+}
+
 class StudentShell extends StatefulWidget {
   const StudentShell({
     required this.api,
@@ -179,12 +197,7 @@ class _StudentShellState extends State<StudentShell>
   late final AnimationController _tabTransitionController;
   late JsonMap _student = Map<String, dynamic>.from(widget.student);
   List<LogbookEntry> _entries = [];
-  LogbookPlan _logbookPlan = const LogbookPlan(
-    startDate: null,
-    totalWeeks: 0,
-    workingDays: [],
-    weeks: [],
-  );
+  late LogbookPlan _logbookPlan = _seedPlanFromStudent(widget.student);
   JsonMap _dashboard = {};
   JsonMap _attendance = {};
   String _attendanceWeek = 'recent';
@@ -392,6 +405,7 @@ class _StudentShellState extends State<StudentShell>
         ),
       ),
     );
+    if (mounted) unawaited(_refresh(showLoading: false));
   }
 
   Future<void> _openNotifications() async {
