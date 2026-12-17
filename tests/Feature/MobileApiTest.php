@@ -186,6 +186,19 @@ class MobileApiTest extends TestCase
             ->assertJsonPath('timeline.0.image.name', 'calendar-proof.png');
 
         $this->withToken($token)
+            ->deleteJson('/api/mobile/calendar/notes/images', [
+                'image_ids' => [$image->daily_note_image_id],
+            ])
+            ->assertOk()
+            ->assertJsonPath('deleted.0.id', $image->daily_note_image_id);
+
+        $this->withToken($token)
+            ->getJson('/api/mobile/calendar/day?date=2026-12-17')
+            ->assertOk()
+            ->assertJsonCount(0, 'images')
+            ->assertJsonPath('timeline.0.image', null);
+
+        $this->withToken($token)
             ->getJson('/api/mobile/calendar/day?date=invalid')
             ->assertUnprocessable()
             ->assertJsonValidationErrors('date');

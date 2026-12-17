@@ -3991,12 +3991,18 @@ class _DraftAttachment {
     this.upload,
     this.fromCalendar = false,
     this.previewUrl,
+    this.sourceCalendarDate,
+    this.sourceCalendarImageId,
+    this.sourceCalendarUrl,
   });
 
   final String name;
   final MobileUpload? upload;
   final bool fromCalendar;
   final String? previewUrl;
+  final String? sourceCalendarDate;
+  final int? sourceCalendarImageId;
+  final String? sourceCalendarUrl;
 
   bool get isLoading => upload == null && previewUrl != null;
 }
@@ -4426,7 +4432,7 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
         }
       }
 
-      final calImages = <({String name, String url})>[];
+      final calImages = <({String name, String url, int? id})>[];
       final seenImgNames = <String>{};
       void pushImage(dynamic rawImg) {
         if (rawImg is! Map) return;
@@ -4434,8 +4440,10 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
         if (url.isEmpty) return;
         final name = (rawImg['name'] as String? ?? 'calendar-attachment.png')
             .trim();
+        final rawId = rawImg['id'];
+        final id = rawId is num ? rawId.toInt() : null;
         if (seenImgNames.add(name.toLowerCase())) {
-          calImages.add((name: name, url: url));
+          calImages.add((name: name, url: url, id: id));
         }
       }
 
@@ -4448,6 +4456,28 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
           pushImage(rawItem['image']);
         }
       }
+
+      final calendarDate =
+          '${_selectedDate.year}-${_selectedDate.month.toString().padLeft(2, '0')}-${_selectedDate.day.toString().padLeft(2, '0')}';
+      final calendarImageIds = {
+        for (final image in calImages)
+          if (image.id != null) image.id!,
+      };
+      final calendarImageUrls = {for (final image in calImages) image.url};
+      final calendarImageNames = {
+        for (final image in calImages) image.name.toLowerCase(),
+      };
+      _attachments.removeWhere((attachment) {
+        if (!attachment.fromCalendar) return false;
+        if (attachment.sourceCalendarDate == null) {
+          return !calendarImageNames.contains(attachment.name.toLowerCase());
+        }
+        if (attachment.sourceCalendarDate != calendarDate) return false;
+        final sourceId = attachment.sourceCalendarImageId;
+        return sourceId != null
+            ? !calendarImageIds.contains(sourceId)
+            : !calendarImageUrls.contains(attachment.sourceCalendarUrl);
+      });
 
       if (itemsToMerge.isEmpty && calImages.isEmpty) {
         _setFeedback(
@@ -4486,13 +4516,20 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
           .where((image) => !currentNames.contains(image.name.toLowerCase()))
           .take(availableSlots)
           .toList();
-      final pendingImages = <({({String name, String url}) image, _DraftAttachment draft})>[];
+      final pendingImages =
+          <({
+            ({String name, String url, int? id}) image,
+            _DraftAttachment draft,
+          })>[];
       setState(() {
         for (final image in imagesToLoad) {
           final draft = _DraftAttachment(
             name: image.name,
             fromCalendar: true,
             previewUrl: image.url,
+            sourceCalendarDate: calendarDate,
+            sourceCalendarImageId: image.id,
+            sourceCalendarUrl: image.url,
           );
           _attachments.add(draft);
           pendingImages.add((image: image, draft: draft));
@@ -4518,6 +4555,9 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
                 name: pending.image.name,
                 upload: MobileUpload(name: pending.image.name, bytes: bytes),
                 fromCalendar: true,
+                sourceCalendarDate: calendarDate,
+                sourceCalendarImageId: pending.image.id,
+                sourceCalendarUrl: pending.image.url,
               );
               addedAttCount++;
             });

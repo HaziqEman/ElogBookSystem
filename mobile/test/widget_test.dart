@@ -2270,8 +2270,8 @@ void main() {
       final api = _FakeMobileApi()
         ..calendarWithNote = true
         ..calendarImagesOverride = [
-          {'name': 'calendar-one.png', 'url': '/calendar-one.png'},
-          {'name': 'calendar-two.png', 'url': '/calendar-two.png'},
+          {'id': 801, 'name': 'calendar-one.png', 'url': '/calendar-one.png'},
+          {'id': 802, 'name': 'calendar-two.png', 'url': '/calendar-two.png'},
         ]
         ..plannerResponse = {
           'start_date': todayKey,
@@ -2410,6 +2410,24 @@ void main() {
       expect(find.textContaining('2 attachments'), findsOneWidget);
       expect(find.byKey(const Key('entry-check-feedback')), findsOneWidget);
 
+      // Re-merging removes a Calendar photo that was deleted after the first merge.
+      api.calendarImagesOverride.removeAt(0);
+      await tester.ensureVisible(
+        find.byKey(const Key('entry-merge-calendar-btn')),
+      );
+      await tester.tap(find.byKey(const Key('entry-merge-calendar-btn')));
+      await tester.pumpAndSettle();
+      expect(api.calendarDayCalls, 2);
+      expect(
+        find.byKey(const ValueKey('calendar-attachment-calendar-one.png')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('calendar-attachment-calendar-two.png')),
+        findsOneWidget,
+      );
+      expect(find.text('Bottom attachments (1)'), findsOneWidget);
+
       // Enable AI consent and trigger AI Help with role & background.
       await tester.enterText(
         find.byKey(const Key('entry-role-field')),
@@ -2420,6 +2438,7 @@ void main() {
         'IT Department',
       );
       await tester.ensureVisible(find.byKey(const Key('ai-consent-checkbox')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('ai-consent-checkbox')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('entry-ai-help-btn')));
