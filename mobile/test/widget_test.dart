@@ -2374,13 +2374,29 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('entry-merge-calendar-btn')));
-      await tester.pumpAndSettle();
+      await tester.pump();
       expect(api.calendarDayCalls, 1);
       expect(api.lastCalendarDayRequested, todayKey);
       expect(api.attachmentBytesCalls, 2);
       expect(find.text('Merging…'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('calendar-attachment-calendar-one.png')),
+        findsOneWidget,
+      );
+      expect(find.text('Loading…'), findsNWidgets(2));
       api.pendingAttachmentBytes['/calendar-one.png']!.complete(
         Uint8List.fromList([1, 2, 3]),
+      );
+      await tester.pump();
+      expect(find.text('Loading…'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(
+            const ValueKey('calendar-attachment-calendar-one.png'),
+          ),
+          matching: find.text('Calendar'),
+        ),
+        findsOneWidget,
       );
       api.pendingAttachmentBytes['/calendar-two.png']!.complete(
         Uint8List.fromList([4, 5, 6]),

@@ -3986,10 +3986,19 @@ class _DashedRRectPainter extends CustomPainter {
 }
 
 class _DraftAttachment {
-  const _DraftAttachment({required this.upload, this.fromCalendar = false});
+  const _DraftAttachment({
+    required this.name,
+    this.upload,
+    this.fromCalendar = false,
+    this.previewUrl,
+  });
 
-  final MobileUpload upload;
+  final String name;
+  final MobileUpload? upload;
   final bool fromCalendar;
+  final String? previewUrl;
+
+  bool get isLoading => upload == null && previewUrl != null;
 }
 
 class NewEntrySheet extends StatefulWidget {
@@ -4224,6 +4233,7 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
       }
       _attachments.add(
         _DraftAttachment(
+          name: item.name,
           upload: MobileUpload(name: item.name, bytes: item.bytes),
         ),
       );
@@ -4329,7 +4339,7 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
     });
     try {
       final uploads = <MobileUpload>[
-        for (final item in _attachments) item.upload,
+        for (final item in _attachments) ?item.upload,
       ];
       for (final existing in _existingAttachments) {
         if (uploads.length >= 5) break;
@@ -4469,46 +4479,57 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
 
       final currentNames = <String>{
         for (final a in _existingAttachments) a.name.toLowerCase(),
-        for (final a in _attachments) a.upload.name.toLowerCase(),
+        for (final a in _attachments) a.name.toLowerCase(),
       };
       final availableSlots = (5 - _totalAttachmentCount).clamp(0, 5);
       final imagesToLoad = calImages
           .where((image) => !currentNames.contains(image.name.toLowerCase()))
           .take(availableSlots)
           .toList();
+      final pendingImages = <({({String name, String url}) image, _DraftAttachment draft})>[];
+      setState(() {
+        for (final image in imagesToLoad) {
+          final draft = _DraftAttachment(
+            name: image.name,
+            fromCalendar: true,
+            previewUrl: image.url,
+          );
+          _attachments.add(draft);
+          pendingImages.add((image: image, draft: draft));
+        }
+      });
+
       var failedAttachmentCount = 0;
-      final downloadedImages = await Future.wait(
-        imagesToLoad.map((image) async {
+      var addedAttCount = 0;
+      await Future.wait(
+        pendingImages.map((pending) async {
           try {
-            final bytes = await widget.api.attachmentBytes(image.url);
-            if (bytes.isEmpty) {
-              failedAttachmentCount++;
-              return (image: image, bytes: null);
-            }
-            return (image: image, bytes: bytes);
+            final bytes = await widget.api.attachmentBytes(pending.image.url);
+            if (!mounted) return;
+            setState(() {
+              final index = _attachments.indexOf(pending.draft);
+              if (index < 0) return;
+              if (bytes.isEmpty) {
+                _attachments.removeAt(index);
+                failedAttachmentCount++;
+                return;
+              }
+              _attachments[index] = _DraftAttachment(
+                name: pending.image.name,
+                upload: MobileUpload(name: pending.image.name, bytes: bytes),
+                fromCalendar: true,
+              );
+              addedAttCount++;
+            });
           } catch (_) {
             failedAttachmentCount++;
-            return (image: image, bytes: null);
+            if (!mounted) return;
+            setState(() => _attachments.remove(pending.draft));
           }
         }),
       );
       if (!mounted) return;
 
-      var addedAttCount = 0;
-      for (final result in downloadedImages) {
-        final bytes = result.bytes;
-        if (bytes == null || bytes.isEmpty) continue;
-        _attachments.add(
-          _DraftAttachment(
-            upload: MobileUpload(name: result.image.name, bytes: bytes),
-            fromCalendar: true,
-          ),
-        );
-        currentNames.add(result.image.name.toLowerCase());
-        addedAttCount++;
-      }
-
-      if (!mounted) return;
       final dateLabel =
           '${_selectedDate.day.toString().padLeft(2, '0')} ${_shortMonthName(_selectedDate.month)}';
       if (addedTextCount == 0 && addedAttCount == 0) {
@@ -4567,7 +4588,9 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
     }
 
     final weekNo = _weekForDate(_selectedDate);
-    final uploads = _attachments.map((a) => a.upload).toList();
+    final uploads = <MobileUpload>[
+      for (final item in _attachments) ?item.upload,
+    ];
     setState(() => _saving = true);
     try {
       final JsonMap response;
@@ -5016,7 +5039,9 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
                     foregroundColor: _aiConsent
                         ? _blue
                         : _mute.withValues(alpha: 0.65),
-                    onTap: _requestingAi || _saving ? null : _requestAiHelp,
+                    onTap: _requestingAi || _mergingCalendar || _saving
+                        ? null
+                        : _requestAiHelp,
                   ),
                   _SheetActionChip(
                     key: const Key('entry-guided-btn'),
@@ -5176,12 +5201,26 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
                       ),
                     for (final item in _attachments)
                       _DraftAttachmentTile(
-                        name: item.upload.name,
-                        kind: _inferAttachmentKind(item.upload.name),
-                        bytes: item.upload.bytes,
-                        badgeLabel: item.fromCalendar ? 'Calendar' : 'Pending',
+                        key: ValueKey('calendar-attachment-${item.name}'),
+                        name: item.name,
+                        kind: _inferAttachmentKind(item.name),
+                        bytes: item.upload?.bytes,
+                        previewUrl: item.previewUrl == null
+                            ? null
+                            : widget.api
+                                  .resolveAttachmentUri(item.previewUrl!)
+                                  .toString(),
+                        previewHeaders: item.previewUrl == null
+                            ? null
+                            : widget.api.attachmentHeadersFor(item.previewUrl!),
+                        isLoading: item.isLoading,
+                        badgeLabel: item.isLoading
+                            ? 'Loading…'
+                            : item.fromCalendar
+                            ? 'Calendar'
+                            : 'Pending',
                         badgeColor: item.fromCalendar ? _purple : _blue,
-                        onRemove: _saving
+                        onRemove: _saving || item.isLoading
                             ? null
                             : () => setState(() => _attachments.remove(item)),
                       ),
@@ -5229,7 +5268,7 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
               const SizedBox(height: 16),
               FilledButton(
                 key: const Key('save-entry'),
-                onPressed: _saving ? null : _save,
+                onPressed: _saving || _mergingCalendar ? null : _save,
                 style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(48),
                   backgroundColor: _blue,
@@ -5363,12 +5402,16 @@ class _SheetActionChip extends StatelessWidget {
 
 class _DraftAttachmentTile extends StatelessWidget {
   const _DraftAttachmentTile({
+    super.key,
     required this.name,
     required this.kind,
     required this.badgeLabel,
     required this.badgeColor,
     required this.onRemove,
     this.bytes,
+    this.previewUrl,
+    this.previewHeaders,
+    this.isLoading = false,
   });
 
   final String name;
@@ -5377,6 +5420,9 @@ class _DraftAttachmentTile extends StatelessWidget {
   final Color badgeColor;
   final VoidCallback? onRemove;
   final Uint8List? bytes;
+  final String? previewUrl;
+  final Map<String, String>? previewHeaders;
+  final bool isLoading;
 
   @override
   Widget build(BuildContext context) {
@@ -5399,8 +5445,34 @@ class _DraftAttachmentTile extends StatelessWidget {
               alignment: Alignment.topCenter,
               errorBuilder: (_, _, _) => _fallbackBody(isPdf, isDoc),
             )
+          else if (previewUrl != null && !isPdf && !isDoc)
+            Image.network(
+              previewUrl!,
+              headers: previewHeaders,
+              fit: BoxFit.cover,
+              alignment: Alignment.topCenter,
+              loadingBuilder: (context, child, progress) =>
+                  progress == null ? child : _fallbackBody(isPdf, isDoc),
+              errorBuilder: (_, _, _) => _fallbackBody(isPdf, isDoc),
+            )
           else
             _fallbackBody(isPdf, isDoc),
+          if (isLoading)
+            Positioned.fill(
+              child: ColoredBox(
+                color: Colors.black.withValues(alpha: 0.18),
+                child: const Center(
+                  child: SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(
+                      color: Colors.white,
+                      strokeWidth: 2,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (badgeLabel != null)
             Positioned(
               top: 4,

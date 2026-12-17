@@ -698,13 +698,9 @@ class MobileApi {
   }) => _request('DELETE', 'logbooks/$entryId/attachments/$attachmentId');
 
   Future<Uint8List> attachmentBytes(String value) async {
-    final baseUri = Uri.parse(serverUrl);
-    final uri = Uri.parse(value);
-    final resolved = uri.hasAuthority ? uri : baseUri.resolve(value);
-    final request = http.Request('GET', resolved)..headers['Accept'] = '*/*';
-    if (resolved.origin == baseUri.origin && _token != null) {
-      request.headers['Authorization'] = 'Bearer $_token';
-    }
+    final resolved = resolveAttachmentUri(value);
+    final request = http.Request('GET', resolved)
+      ..headers.addAll(attachmentHeadersFor(value));
 
     final response = await http.Response.fromStream(
       await _client.send(request),
@@ -718,6 +714,22 @@ class MobileApi {
       );
     }
     return response.bodyBytes;
+  }
+
+  Uri resolveAttachmentUri(String value) {
+    final baseUri = Uri.parse(serverUrl);
+    final uri = Uri.parse(value);
+    return uri.hasAuthority ? uri : baseUri.resolve(value);
+  }
+
+  Map<String, String> attachmentHeadersFor(String value) {
+    final baseUri = Uri.parse(serverUrl);
+    final resolved = resolveAttachmentUri(value);
+    return {
+      'Accept': '*/*',
+      if (resolved.origin == baseUri.origin && _token != null)
+        'Authorization': 'Bearer $_token',
+    };
   }
 
   Future<JsonMap> saveCalendarNote({
