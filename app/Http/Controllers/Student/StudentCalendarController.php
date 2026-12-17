@@ -22,6 +22,51 @@ use Illuminate\Support\Str;
 
 class StudentCalendarController extends Controller
 {
+    public function dayData(Request $request)
+    {
+        $data = $request->validate([
+            'date' => ['required', 'date_format:Y-m-d'],
+        ]);
+        $student = Auth::guard('student')->user();
+        $date = $data['date'];
+        $note = CalendarDailyNote::where('student_id', $student->student_id)
+            ->whereDate('note_date', $date)
+            ->with('images')
+            ->first();
+        $tasks = Todo::where('student_id', $student->student_id)
+            ->whereDate('due_date', $date)
+            ->get(['todo_id', 'title']);
+        $timeline = CalendarScheduleItem::where('student_id', $student->student_id)
+            ->whereDate('scheduled_date', $date)
+            ->with('image')
+            ->orderBy('start_time')
+            ->get();
+
+        return response()->json([
+            'date' => $date,
+            'note' => [
+                'body' => $note?->body ?? '',
+            ],
+            'images' => $note?->images->map(fn (CalendarDailyNoteImage $image) => [
+                'id' => (int) $image->daily_note_image_id,
+                'url' => $image->url,
+                'name' => $image->file_name,
+            ])->values()->all() ?? [],
+            'tasks' => $tasks->map(fn (Todo $todo) => [
+                'title' => $todo->title,
+            ])->values()->all(),
+            'timeline' => $timeline->map(fn (CalendarScheduleItem $item) => [
+                'title' => $item->title,
+                'body' => $item->body ?? '',
+                'image' => $item->image ? [
+                    'id' => (int) $item->image->daily_note_image_id,
+                    'name' => $item->image->file_name,
+                    'url' => $item->image->url,
+                ] : null,
+            ])->values()->all(),
+        ]);
+    }
+
     public function index(Request $request)
     {
         $student = Auth::guard('student')->user();

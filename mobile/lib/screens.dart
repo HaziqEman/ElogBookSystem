@@ -4380,34 +4380,8 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
     setState(() => _mergingCalendar = true);
 
     try {
-      final data = await widget.api.calendar(_selectedDate);
+      final dayEntry = await widget.api.calendarDay(_selectedDate);
       if (!mounted) return;
-      final dateStr = _dateKey(_selectedDate);
-      JsonMap? dayEntry;
-
-      for (final rawWeek in data['weeks'] as List<dynamic>? ?? const []) {
-        if (rawWeek is! List) continue;
-        for (final rawDay in rawWeek) {
-          if (rawDay is! Map) continue;
-          final map = Map<String, dynamic>.from(rawDay);
-          final payload = map['payload'] is Map
-              ? Map<String, dynamic>.from(map['payload'] as Map)
-              : map;
-          if (payload['date'] == dateStr || map['date'] == dateStr) {
-            dayEntry = payload;
-            break;
-          }
-        }
-        if (dayEntry != null) break;
-      }
-
-      if (dayEntry == null) {
-        _setFeedback(
-          'No calendar notes, tasks, or attachments found for this day.',
-          tone: 'warning',
-        );
-        return;
-      }
 
       final itemsToMerge = <String>[];
       final seenText = <String>{};
@@ -4497,25 +4471,41 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
         for (final a in _existingAttachments) a.name.toLowerCase(),
         for (final a in _attachments) a.upload.name.toLowerCase(),
       };
+      final availableSlots = (5 - _totalAttachmentCount).clamp(0, 5);
+      final imagesToLoad = calImages
+          .where((image) => !currentNames.contains(image.name.toLowerCase()))
+          .take(availableSlots)
+          .toList();
+      var failedAttachmentCount = 0;
+      final downloadedImages = await Future.wait(
+        imagesToLoad.map((image) async {
+          try {
+            final bytes = await widget.api.attachmentBytes(image.url);
+            if (bytes.isEmpty) {
+              failedAttachmentCount++;
+              return (image: image, bytes: null);
+            }
+            return (image: image, bytes: bytes);
+          } catch (_) {
+            failedAttachmentCount++;
+            return (image: image, bytes: null);
+          }
+        }),
+      );
+      if (!mounted) return;
+
       var addedAttCount = 0;
-      for (final img in calImages) {
-        if (_totalAttachmentCount >= 5) break;
-        if (currentNames.contains(img.name.toLowerCase())) continue;
-        try {
-          final bytes = await widget.api.attachmentBytes(img.url);
-          if (!mounted) return;
-          if (bytes.isEmpty) continue;
-          _attachments.add(
-            _DraftAttachment(
-              upload: MobileUpload(name: img.name, bytes: bytes),
-              fromCalendar: true,
-            ),
-          );
-          currentNames.add(img.name.toLowerCase());
-          addedAttCount++;
-        } catch (_) {
-          // Skip unavailable calendar image safely without failing text merge.
-        }
+      for (final result in downloadedImages) {
+        final bytes = result.bytes;
+        if (bytes == null || bytes.isEmpty) continue;
+        _attachments.add(
+          _DraftAttachment(
+            upload: MobileUpload(name: result.image.name, bytes: bytes),
+            fromCalendar: true,
+          ),
+        );
+        currentNames.add(result.image.name.toLowerCase());
+        addedAttCount++;
       }
 
       if (!mounted) return;
@@ -4523,8 +4513,10 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
           '${_selectedDate.day.toString().padLeft(2, '0')} ${_shortMonthName(_selectedDate.month)}';
       if (addedTextCount == 0 && addedAttCount == 0) {
         _setFeedback(
-          'Calendar notes, tasks, and attachments for $dateLabel are already merged.',
-          tone: 'info',
+          failedAttachmentCount > 0
+              ? 'Calendar text was already merged, but $failedAttachmentCount attachment${failedAttachmentCount == 1 ? '' : 's'} could not be loaded.'
+              : 'Calendar notes, tasks, and attachments for $dateLabel are already merged.',
+          tone: failedAttachmentCount > 0 ? 'warning' : 'info',
         );
       } else {
         final parts = <String>[
@@ -4533,9 +4525,12 @@ class _NewEntrySheetState extends State<NewEntrySheet> {
           if (addedAttCount > 0)
             '$addedAttCount ${addedAttCount == 1 ? 'attachment' : 'attachments'}',
         ];
+        final attachmentWarning = failedAttachmentCount > 0
+            ? ' $failedAttachmentCount attachment${failedAttachmentCount == 1 ? '' : 's'} could not be loaded.'
+            : '';
         _setFeedback(
-          'Merged ${parts.join(' and ')} from Calendar ($dateLabel).',
-          tone: 'success',
+          'Merged ${parts.join(' and ')} from Calendar ($dateLabel).$attachmentWarning',
+          tone: failedAttachmentCount > 0 ? 'warning' : 'success',
         );
       }
     } catch (error) {

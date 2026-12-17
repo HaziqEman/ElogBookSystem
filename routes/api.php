@@ -38,6 +38,7 @@ Route::prefix('mobile')->group(function (): void {
         Route::delete('/logbooks/{id}', [LogbookController::class, 'destroy'])->whereNumber('id');
         Route::post('/logbook/ai-help', [LogbookController::class, 'aiHelp'])
             ->middleware(['throttle:5,1', LimitAiHelp::class]);
+        Route::get('/calendar/day', [StudentCalendarController::class, 'dayData']);
         Route::get('/calendar', [StudentCalendarController::class, 'index']);
         Route::post('/calendar/notes', [StudentCalendarController::class, 'saveDailyNote']);
         Route::put('/calendar/pin', [StudentCalendarPinController::class, 'store']);

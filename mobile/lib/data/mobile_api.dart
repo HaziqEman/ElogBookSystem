@@ -314,6 +314,15 @@ class MobileApi {
     query: {'month': '${month.year}-${month.month.toString().padLeft(2, '0')}'},
   );
 
+  Future<JsonMap> calendarDay(DateTime date) => _request(
+    'GET',
+    'calendar/day',
+    query: {
+      'date':
+          '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
+    },
+  );
+
   Future<JsonMap> saveCalendarPin({
     required String date,
     required String type,

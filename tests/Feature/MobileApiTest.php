@@ -5,12 +5,15 @@ namespace Tests\Feature;
 use App\Events\MessageSent;
 use App\Models\Admin;
 use App\Models\CalendarDailyNote;
+use App\Models\CalendarDailyNoteImage;
+use App\Models\CalendarScheduleItem;
 use App\Models\Conversation;
 use App\Models\Feedback;
 use App\Models\Lecturer;
 use App\Models\Logbook;
 use App\Models\Student;
 use App\Models\Supervisor;
+use App\Models\Todo;
 use App\Models\University;
 use App\Models\UserNotification;
 use App\Services\ChatUploader;
@@ -133,6 +136,59 @@ class MobileApiTest extends TestCase
             ->getJson('/api/mobile/messages/lecturer')
             ->assertOk()
             ->assertJsonPath('partner.role', 'lecturer');
+    }
+
+    public function test_calendar_day_merge_returns_only_selected_day_content(): void
+    {
+        $student = $this->createStudent();
+        $token = $student->createToken('mobile', ['mobile'])->plainTextToken;
+        $note = CalendarDailyNote::create([
+            'student_id' => $student->student_id,
+            'note_date' => '2026-12-17',
+            'body' => 'Prepare the release notes.',
+        ]);
+        $image = CalendarDailyNoteImage::create([
+            'daily_note_id' => $note->daily_note_id,
+            'file_name' => 'calendar-proof.png',
+            'file_path' => 'uploads/calendar-proof.png',
+        ]);
+        CalendarScheduleItem::create([
+            'student_id' => $student->student_id,
+            'scheduled_date' => '2026-12-17',
+            'kind' => 'task',
+            'title' => 'Daily stand-up',
+            'body' => 'Discuss progress.',
+            'start_time' => '09:00:00',
+            'end_time' => '09:30:00',
+            'daily_note_image_id' => $image->daily_note_image_id,
+        ]);
+        Todo::create([
+            'student_id' => $student->student_id,
+            'title' => 'Review the release build',
+            'due_date' => '2026-12-17',
+        ]);
+        Todo::create([
+            'student_id' => $student->student_id,
+            'title' => 'Tomorrow task',
+            'due_date' => '2026-12-18',
+        ]);
+
+        $this->withToken($token)
+            ->getJson('/api/mobile/calendar/day?date=2026-12-17')
+            ->assertOk()
+            ->assertJsonPath('date', '2026-12-17')
+            ->assertJsonPath('note.body', 'Prepare the release notes.')
+            ->assertJsonPath('images.0.name', 'calendar-proof.png')
+            ->assertJsonPath('images.0.url', '/uploads/calendar-proof.png')
+            ->assertJsonPath('tasks.0.title', 'Review the release build')
+            ->assertJsonCount(1, 'tasks')
+            ->assertJsonPath('timeline.0.title', 'Daily stand-up')
+            ->assertJsonPath('timeline.0.image.name', 'calendar-proof.png');
+
+        $this->withToken($token)
+            ->getJson('/api/mobile/calendar/day?date=invalid')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('date');
     }
 
     public function test_mobile_logbook_planner_uses_the_student_schedule_and_can_update_it(): void

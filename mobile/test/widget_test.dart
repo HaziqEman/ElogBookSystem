@@ -125,6 +125,36 @@ void main() {
     },
   );
 
+  test('calendar day merge requests only the selected date', () async {
+    final requests = <http.Request>[];
+    final api = MobileApi(
+      client: MockClient((request) async {
+        requests.add(request);
+        if (request.url.path.endsWith('/login')) {
+          return http.Response(
+            '{"token":"test-token","student":{"id":7}}',
+            200,
+          );
+        }
+        return http.Response(
+          '{"date":"2026-12-17","note":{"body":"Plan"},"tasks":[],"timeline":[]}',
+          200,
+        );
+      }),
+      credentialStore: _MemoryCredentialStore(),
+    );
+
+    await api.signIn(
+      serverUrl: 'https://api.example.test',
+      email: 'student@example.test',
+      password: 'password',
+    );
+    await api.calendarDay(DateTime(2026, 12, 17));
+
+    expect(requests.last.url.path, '/api/mobile/calendar/day');
+    expect(requests.last.url.queryParameters, {'date': '2026-12-17'});
+  });
+
   test(
     'saved local server address is ignored in favor of the Render service',
     () async {
@@ -2239,6 +2269,10 @@ void main() {
           '${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
       final api = _FakeMobileApi()
         ..calendarWithNote = true
+        ..calendarImagesOverride = [
+          {'name': 'calendar-one.png', 'url': '/calendar-one.png'},
+          {'name': 'calendar-two.png', 'url': '/calendar-two.png'},
+        ]
         ..plannerResponse = {
           'start_date': todayKey,
           'total_weeks': 1,
@@ -2265,6 +2299,8 @@ void main() {
             },
           ],
         };
+      api.pendingAttachmentBytes['/calendar-one.png'] = Completer<Uint8List>();
+      api.pendingAttachmentBytes['/calendar-two.png'] = Completer<Uint8List>();
 
       await tester.pumpWidget(_appWithShell(api));
       await tester.pumpAndSettle();
@@ -2339,11 +2375,23 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('entry-merge-calendar-btn')));
       await tester.pumpAndSettle();
+      expect(api.calendarDayCalls, 1);
+      expect(api.lastCalendarDayRequested, todayKey);
+      expect(api.attachmentBytesCalls, 2);
+      expect(find.text('Merging…'), findsOneWidget);
+      api.pendingAttachmentBytes['/calendar-one.png']!.complete(
+        Uint8List.fromList([1, 2, 3]),
+      );
+      api.pendingAttachmentBytes['/calendar-two.png']!.complete(
+        Uint8List.fromList([4, 5, 6]),
+      );
+      await tester.pumpAndSettle();
       expect(
         descField.controller?.text,
         contains('Calendar note from the API'),
       );
       expect(descField.controller?.text, contains('Calendar task'));
+      expect(find.textContaining('2 attachments'), findsOneWidget);
       expect(find.byKey(const Key('entry-check-feedback')), findsOneWidget);
 
       // Enable AI consent and trigger AI Help with role & background.
@@ -5020,6 +5068,10 @@ class _FakeMobileApi extends MobileApi {
   int registerCalls = 0;
   String? dashboardError;
   bool calendarWithNote = false;
+  List<JsonMap> calendarImagesOverride = [];
+  final Map<String, Completer<Uint8List>> pendingAttachmentBytes = {};
+  int calendarDayCalls = 0;
+  String? lastCalendarDayRequested;
   JsonMap? attendanceOverride;
   JsonMap? profileOverride;
   JsonMap? lastClockIn;
@@ -5046,8 +5098,24 @@ class _FakeMobileApi extends MobileApi {
   @override
   Future<Uint8List> attachmentBytes(String value) async {
     attachmentBytesCalls++;
+    final pending = pendingAttachmentBytes[value];
+    if (pending != null) return pending.future;
     if (attachmentBytesOverride != null) return attachmentBytesOverride!;
     return Uint8List(0);
+  }
+
+  @override
+  Future<JsonMap> calendarDay(DateTime date) async {
+    calendarDayCalls++;
+    lastCalendarDayRequested =
+        '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+    return {
+      'date': lastCalendarDayRequested,
+      'note': {'body': calendarWithNote ? 'Calendar note from the API' : ''},
+      'images': List<JsonMap>.from(calendarImagesOverride),
+      'tasks': calendarWithNote ? List<JsonMap>.from(_calendarTasks) : <JsonMap>[],
+      'timeline': <JsonMap>[],
+    };
   }
 
   @override
