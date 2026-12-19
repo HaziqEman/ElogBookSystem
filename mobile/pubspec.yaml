@@ -47,6 +47,7 @@ dependencies:
   geolocator: ^14.0.1
   share_plus: ^13.3.1
   web: ^1.1.2
+  audioplayers: ^6.8.1
 
 dev_dependencies:
   flutter_test:
@@ -71,7 +72,11 @@ flutter:
   # the material Icons class.
   uses-material-design: true
   assets:
-    - assets/animations/pulse.json
+    # Register splash animation, audio, and Catat logo assets.
+    - assets/animations/
+    - assets/audio/
+    - assets/images/catat-logo/png/
+    - assets/images/catat-logo/svg/
   fonts:
     - family: Jost
       fonts:
@@ -100,8 +105,19 @@ flutter_launcher_icons:
   android: true
   ios: true
   image_path: assets/icon/app_icon.png
-  adaptive_icon_background: "#0058BC"
-  adaptive_icon_foreground: assets/icon/app_icon.png
+  remove_alpha_ios: true
+  adaptive_icon_background: "#2B59FF"
+  adaptive_icon_foreground: assets/images/catat-logo/png/catat-symbol-white-1024.png
+
+flutter_native_splash:
+  color: "#F8FAFC"
+  color_dark: "#F8FAFC"
+  image: assets/images/catat-logo/png/catat-original-lockup-light-2048.png
+  android_12:
+    color: "#F8FAFC"
+    color_dark: "#F8FAFC"
+    image: assets/images/catat-logo/png/catat-original-icon-1024.png
+    icon_background_color: "#2B59FF"
 
   # To add assets to your application, add an assets section, like this:
   # assets:

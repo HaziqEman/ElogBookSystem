@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'package:elogbook_mobile/catat_splash_screen.dart';
 import 'package:elogbook_mobile/data/mobile_api.dart';
 import 'package:elogbook_mobile/dashboard_screen.dart';
 import 'package:elogbook_mobile/main.dart';
@@ -17,6 +18,63 @@ import 'package:elogbook_mobile/services/pdf_exporter.dart';
 import 'package:elogbook_mobile/widgets/apple_physics.dart';
 import 'package:elogbook_mobile/widgets/app_status_dialog.dart';
 import 'package:elogbook_mobile/widgets/whatsapp_media_preview.dart';
+
+class _FakeSplashAudioController implements SplashAudioController {
+  _FakeSplashAudioController({this.playError, this.splitCues = false});
+
+  bool configured = false;
+  bool prepared = false;
+  final bool splitCues;
+  int introCueCount = 0;
+  int bookCueCount = 0;
+  int meowCueCount = 0;
+  Exception? playError;
+  int stopCount = 0;
+  bool disposed = false;
+
+  @override
+  bool get hasSplitCues => splitCues;
+
+  @override
+  Future<void> configure() async {
+    configured = true;
+  }
+
+  @override
+  Future<void> prepare() async {
+    prepared = true;
+  }
+
+  @override
+  Future<void> playIntroCue() async {
+    introCueCount++;
+    final error = playError;
+    if (error != null) {
+      playError = null;
+      throw error;
+    }
+  }
+
+  @override
+  Future<void> playBookSpreadCue() async {
+    bookCueCount++;
+  }
+
+  @override
+  Future<void> playMeowCue() async {
+    meowCueCount++;
+  }
+
+  @override
+  Future<void> stop() async {
+    stopCount++;
+  }
+
+  @override
+  Future<void> dispose() async {
+    disposed = true;
+  }
+}
 
 void main() {
   test(
@@ -402,7 +460,12 @@ void main() {
   );
 
   testWidgets('app uses no-stretch bouncing scroll behavior', (tester) async {
-    await tester.pumpWidget(ELogbookApp(api: _FakeMobileApi()));
+    await tester.pumpWidget(
+      ELogbookApp(
+        api: _FakeMobileApi(),
+        splashAudioController: _FakeSplashAudioController(),
+      ),
+    );
     await tester.pumpAndSettle();
 
     final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
@@ -412,7 +475,12 @@ void main() {
 
   testWidgets('sign-in connects to the student dashboard', (tester) async {
     final api = _FakeMobileApi();
-    await tester.pumpWidget(ELogbookApp(api: api));
+    await tester.pumpWidget(
+      ELogbookApp(
+        api: api,
+        splashAudioController: _FakeSplashAudioController(),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Sign in with your eLogBook account.'), findsOneWidget);
@@ -432,10 +500,54 @@ void main() {
   });
 
   testWidgets('splash transitions to the real sign-in screen', (tester) async {
-    await tester.pumpWidget(ELogbookApp(api: _FakeMobileApi()));
+    final splashAudio = _FakeSplashAudioController();
+    await tester.pumpWidget(
+      ELogbookApp(api: _FakeMobileApi(), splashAudioController: splashAudio),
+    );
 
     expect(find.byKey(const Key('splash-screen')), findsOneWidget);
     expect(find.byKey(const Key('mobile-sign-in-screen')), findsNothing);
+
+    await tester.pump();
+    for (var frame = 0; frame < 20 && !splashAudio.prepared; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(splashAudio.prepared, isTrue);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    final splashOpacity = tester
+        .widget<FadeTransition>(find.byKey(const Key('splash-entrance-fade')))
+        .opacity
+        .value;
+    final splashScale = tester
+        .widget<ScaleTransition>(find.byKey(const Key('splash-entrance-scale')))
+        .scale
+        .value;
+    expect(splashOpacity, greaterThan(0));
+    expect(splashOpacity, lessThan(1));
+    expect(splashScale, greaterThan(0.94));
+    expect(splashScale, lessThan(1));
+
+    for (var frame = 0; frame < 300; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      final exitOpacity = tester
+          .widget<FadeTransition>(find.byKey(const Key('splash-exit-fade')))
+          .opacity
+          .value;
+      if (exitOpacity < 1) break;
+    }
+    final splashExitOpacity = tester
+        .widget<FadeTransition>(find.byKey(const Key('splash-exit-fade')))
+        .opacity
+        .value;
+    final splashExitScale = tester
+        .widget<ScaleTransition>(find.byKey(const Key('splash-exit-scale')))
+        .scale
+        .value;
+    expect(splashExitOpacity, greaterThan(0));
+    expect(splashExitOpacity, lessThan(1));
+    expect(splashExitScale, greaterThan(0.9));
+    expect(splashExitScale, lessThan(1));
 
     await tester.pumpAndSettle();
 
@@ -444,6 +556,73 @@ void main() {
     expect(find.byKey(const Key('server-url')), findsNothing);
     expect(find.byKey(const Key('email-field')), findsOneWidget);
     expect(find.byKey(const Key('password-field')), findsOneWidget);
+    expect(splashAudio.configured, isTrue);
+    expect(splashAudio.prepared, isTrue);
+    expect(splashAudio.introCueCount, 1);
+    expect(splashAudio.bookCueCount, 0);
+    expect(splashAudio.meowCueCount, 0);
+    expect(splashAudio.stopCount, 1);
+    expect(splashAudio.disposed, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('splash continues when audio playback is blocked', (
+    tester,
+  ) async {
+    final splashAudio = _FakeSplashAudioController(
+      playError: Exception('NotAllowedError'),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CatatSplashScreen(
+          audioController: splashAudio,
+          nextScreenBuilder: () async =>
+              const Scaffold(body: Text('Splash finished')),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('splash-enable-audio')), findsNothing);
+    expect(find.text('Splash finished'), findsOneWidget);
+    expect(splashAudio.introCueCount, 1);
+    expect(tester.takeException(), isNotNull);
+  });
+
+  testWidgets('split splash cues fire once at their animation progress', (
+    tester,
+  ) async {
+    final splashAudio = _FakeSplashAudioController(splitCues: true);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CatatSplashScreen(
+          audioController: splashAudio,
+          nextScreenBuilder: () async =>
+              const Scaffold(body: Text('Splash finished')),
+        ),
+      ),
+    );
+
+    await tester.pump();
+    for (var frame = 0; frame < 20 && !splashAudio.prepared; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(splashAudio.prepared, isTrue);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 850));
+    expect(splashAudio.introCueCount, 0);
+    expect(splashAudio.bookCueCount, 1);
+    expect(splashAudio.meowCueCount, 0);
+
+    await tester.pump(const Duration(milliseconds: 1450));
+    expect(splashAudio.bookCueCount, 1);
+    expect(splashAudio.meowCueCount, 1);
+
+    await tester.pumpAndSettle();
+    expect(splashAudio.bookCueCount, 1);
+    expect(splashAudio.meowCueCount, 1);
+    expect(find.text('Splash finished'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -4225,7 +4404,12 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       final api = _FakeMobileApi();
-      await tester.pumpWidget(ELogbookApp(api: api));
+      await tester.pumpWidget(
+        ELogbookApp(
+          api: api,
+          splashAudioController: _FakeSplashAudioController(),
+        ),
+      );
       await tester.pumpAndSettle();
 
       // Upgraded sign-in screen shows Keep me signed in + Create an account link.

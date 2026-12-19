@@ -15,7 +15,7 @@ import 'models/logbook_entry.dart';
 import 'models/logbook_plan.dart';
 import 'screens.dart';
 import 'services/clock_in_location.dart';
-import 'splash_screen.dart';
+import 'catat_splash_screen.dart';
 import 'widgets/app_feedback_snackbar.dart';
 import 'widgets/apple_physics.dart';
 import 'widgets/daily_brief_overlay.dart';
@@ -28,9 +28,14 @@ void main() {
 }
 
 class ELogbookApp extends StatelessWidget {
-  ELogbookApp({super.key, MobileApi? api}) : api = api ?? MobileApi();
+  ELogbookApp({
+    super.key,
+    MobileApi? api,
+    this.splashAudioController,
+  }) : api = api ?? MobileApi();
 
   final MobileApi api;
+  final SplashAudioController? splashAudioController;
 
   @override
   Widget build(BuildContext context) {
@@ -122,7 +127,10 @@ class ELogbookApp extends StatelessWidget {
           actionTextColor: primary,
         ),
       ),
-      home: SplashScreen(nextScreenBuilder: _initialAuthScreen),
+      home: CatatSplashScreen(
+        nextScreenBuilder: _initialAuthScreen,
+        audioController: splashAudioController,
+      ),
     );
   }
 
